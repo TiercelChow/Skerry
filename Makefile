@@ -34,8 +34,19 @@ uninstall:
 	@echo "Uninstalled."
 
 # Cross-compile for Windows x86_64 (requires: rustup target add x86_64-pc-windows-gnu; brew install mingw-w64).
+#
+# The windows-gnu std ships with a *rustup* toolchain, while `rustc` on PATH may be
+# a Homebrew build that has no cross targets — invoking `cargo` alone then fails with
+# "can't find crate for `core`". Pick the rustup toolchain that actually owns the
+# target and put its bin first so `cargo` resolves the matching `rustc`.
+WIN_TOOLCHAIN ?= $(shell for t in $$(rustup toolchain list 2>/dev/null | awk '{print $$1}'); do \
+	rustup target list --installed --toolchain $$t 2>/dev/null | grep -qx x86_64-pc-windows-gnu \
+		&& { echo $$t; break; }; done)
+WIN_ENV = $(if $(WIN_TOOLCHAIN),PATH="$(HOME)/.rustup/toolchains/$(WIN_TOOLCHAIN)/bin:$$PATH",)
+
 build-windows: frontend
-	cd backend && cargo build --release --target x86_64-pc-windows-gnu
+	@test -n "$(WIN_TOOLCHAIN)" || echo "warning: no rustup toolchain has x86_64-pc-windows-gnu; run 'rustup target add x86_64-pc-windows-gnu'"
+	cd backend && $(WIN_ENV) cargo build --release --target x86_64-pc-windows-gnu
 	@echo "Windows binary: backend/target/x86_64-pc-windows-gnu/release/obsidian-brain.exe"
 
 # Clean build artifacts.
