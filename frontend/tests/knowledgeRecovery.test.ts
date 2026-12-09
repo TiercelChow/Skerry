@@ -185,3 +185,12 @@ test('model capabilities preserve unknown capacity and reject invalid or input-s
   }
   assert.match(validateModelCapabilities({ context_window: null, max_output_tokens: null, reasoning_policy: 'bogus' }), /推理/)
 })
+
+
+test('research writing capacity errors offer model settings while editorial rejection remains a content issue', () => {
+  for (const code of ['research_author_output_limit', 'research_editorial_input_limit', 'research_editorial_output_limit']) {
+    assert.equal(researchTaskCapacityFailure({ status: 'failed', result_summary: `执行未完成：(${code}) 当前配置容量不足` }), true)
+    assert.equal(researchTaskCapacityFailure({ status: 'failed', result_summary: `执行未完成：需要编辑\n\n历史材料提到 (${code})` }), false)
+  }
+  assert.equal(researchTaskCapacityFailure({ status: 'failed', result_summary: '执行未完成：(research_editorial_revision_limit) 内容仍未通过编辑' }), false)
+})

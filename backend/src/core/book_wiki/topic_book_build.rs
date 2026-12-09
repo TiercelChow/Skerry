@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 
-use futures::{stream::FuturesUnordered, StreamExt};
+use futures::{stream::FuturesUnordered, FutureExt, StreamExt};
 use serde_json::json;
 
 use super::topic_pages::{
@@ -66,9 +67,11 @@ impl BookWikiService {
         build.error = None;
         build.stop_requested = false;
         let mut snapshot = claim.snapshot;
-        if let Err(error) = self
-            .build_topic_book(base_id, &mut build, &mut snapshot)
-            .await
+        if let Err(error) =
+            AssertUnwindSafe(self.build_topic_book(base_id, &mut build, &mut snapshot))
+                .catch_unwind()
+                .await
+                .unwrap_or_else(|panic| Err(super::wiki_execution_panic(panic)))
         {
             build.status = if build.pages.iter().any(|page| page.revision_id.is_some()) {
                 "partial"
@@ -295,14 +298,15 @@ impl BookWikiService {
                             };
                             let runner = &runner;
                             results.push(async move {
-                                let result = runner
-                                    .compile_planned_topic(
-                                        base_id,
-                                        request.clone(),
-                                        &plan,
-                                        retry.as_ref(),
-                                    )
-                                    .await;
+                                let result = AssertUnwindSafe(runner.compile_planned_topic(
+                                    base_id,
+                                    request.clone(),
+                                    &plan,
+                                    retry.as_ref(),
+                                ))
+                                .catch_unwind()
+                                .await
+                                .unwrap_or_else(|panic| Err(super::wiki_execution_panic(panic)));
                                 (position, request, plan, retry.is_some(), result)
                             });
                         }

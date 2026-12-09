@@ -176,8 +176,25 @@ fn author_generation(conn: &Connection, task: &str) -> Result<String, BrainError
         .query_map([base], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(stable_id(
-        "research-long-form-v1",
-        &encode(&(plan, brief, notes, config))?,
+        "research-reader-author-v3",
+        &encode(&(
+            plan,
+            brief,
+            notes,
+            config,
+            stable_id(
+                "author-rules",
+                include_str!("../../../prompts/wiki/research-long.md"),
+            ),
+            stable_id(
+                "research-rules",
+                include_str!("../../../prompts/wiki/research.md"),
+            ),
+            stable_id(
+                "outline-editorial-rules",
+                include_str!("../../../prompts/wiki/report-outline-review.md"),
+            ),
+        ))?,
     ))
 }
 
@@ -237,6 +254,77 @@ fn chapter_output(chapter: &ResearchChapter) -> Result<ResearchSectionOutput, Br
 }
 
 impl BookWikiStore {
+    pub(crate) fn has_research_author_chapters(
+        &self,
+        task: &str,
+        generation: &str,
+    ) -> Result<bool, BrainError> {
+        self.db.with_connection(|conn| {
+            conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM agent_runs WHERE status='completed'
+                AND json_extract(input_json,'$.knowledge_task_id')=?1
+                AND json_extract(input_json,'$.research_stage_key')='synthesis'
+                AND json_extract(input_json,'$.research_author_checkpoint.generation')=?2
+                AND json_extract(input_json,'$.research_author_checkpoint.slot') LIKE 'chapter:%'
+                AND json_type(output_json,'$.research_author_deliverable')='object')",
+                params![task, generation],
+                |row| row.get(0),
+            )
+            .map_err(Into::into)
+        })
+    }
+
+    /// Diagnostic projection of chapters saved by the failed-stage Run boundary.
+    /// It never publishes a synthesis, relabels citations into a shared ledger,
+    /// or treats an editorial draft as evidence for a later model call.
+    pub(super) fn unpublished_research_author_draft(
+        &self,
+        task: &str,
+        run: &str,
+    ) -> Result<Option<ResearchUnpublishedOutput>, BrainError> {
+        use crate::models::book_wiki::ResearchAuthorDraftChapter;
+        self.db.with_connection(|conn| {
+            let generation: Option<String> = conn.query_row(
+                "SELECT json_extract(input_json,'$.research_author_checkpoint.generation')
+                 FROM agent_runs WHERE id=?1 AND json_extract(input_json,'$.knowledge_task_id')=?2
+                   AND json_extract(input_json,'$.research_stage_key')='synthesis'",
+                params![run,task], |row| row.get(0),
+            ).optional()?.flatten();
+            let Some(generation) = generation else { return Ok(None) };
+            let rows = conn.prepare("SELECT r.id,json_extract(r.input_json,'$.research_author_checkpoint.slot'),
+                    json_extract(r.output_json,'$.research_author_deliverable')
+                 FROM agent_runs r JOIN agent_runs failed ON failed.id=?1
+                 WHERE r.rowid<=failed.rowid AND r.status='completed'
+                   AND r.knowledge_base_id=failed.knowledge_base_id
+                   AND json_extract(r.input_json,'$.knowledge_task_id')=?2
+                   AND json_extract(r.input_json,'$.research_stage_key')='synthesis'
+                   AND json_extract(r.input_json,'$.research_author_checkpoint.generation')=?3
+                   AND json_extract(r.input_json,'$.research_author_checkpoint.slot') LIKE 'chapter:%'
+                   AND json_type(r.output_json,'$.research_author_deliverable')='object'
+                 ORDER BY r.rowid")?
+                .query_map(params![run,task,generation], |row| Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?)))?
+                .collect::<Result<Vec<_>,_>>()?;
+            let mut positions = HashMap::new();
+            let mut chapters = Vec::new();
+            for (chapter_run, slot, raw) in rows {
+                let Some(id) = slot.strip_prefix("chapter:").map(|value| value.split(":edit:").next().unwrap_or(value)) else { continue };
+                let chapter: ResearchChapter = decode(&raw)?;
+                let position = *positions.entry(id.to_owned()).or_insert(chapters.len());
+                let value = (chapter_run, chapter);
+                if position == chapters.len() { chapters.push(value) } else { chapters[position]=value }
+            }
+            if chapters.is_empty() { return Ok(None) }
+            let mut body = String::from("> [!warning] 未审定成稿：以下是这次失败之前已保存的章节快照，尚未通过完整编辑与事实审校，不是正式研究报告。各章来源编号只属于该章的原始运行；请通过章节的来源运行查看证据。失败原因与原始输出仍可在本次运行中查看。\n\n");
+            let mut origins = Vec::with_capacity(chapters.len());
+            for (chapter_run, chapter) in chapters {
+                append_author_draft_chapter(&mut body,&chapter.title,&chapter.content_md)?;
+                origins.push(ResearchAuthorDraftChapter {run_id:chapter_run,title:chapter.title});
+            }
+            Ok(Some(ResearchUnpublishedOutput {run_id:run.into(),kind:"author_draft".into(),text:body,
+                stop_reason:None,author_chapters:origins}))
+        })
+    }
+
     pub(crate) fn research_author_generation(&self, task: &str) -> Result<String, BrainError> {
         self.db
             .with_connection(|conn| author_generation(conn, task))
@@ -291,6 +379,132 @@ impl BookWikiStore {
             .optional()
             .map_err(Into::into)
         })
+    }
+
+    /// Once writing starts, recover the durable approval and its candidate from
+    /// before the first saved chapter. Later planning attempts remain history.
+    pub(crate) fn written_research_author_outline<O: DeserializeOwned, R: DeserializeOwned>(
+        &self,
+        task: &str,
+        generation: &str,
+    ) -> Result<Option<(O, R)>, BrainError> {
+        self.db.with_connection(|conn| {
+            let first_chapter: Option<i64> = conn.query_row(
+                "SELECT MIN(r.rowid)
+                 FROM agent_runs r JOIN knowledge_tasks t ON t.id=?1 AND t.knowledge_base_id=r.knowledge_base_id
+                 WHERE r.status='completed' AND json_extract(r.input_json,'$.knowledge_task_id')=?1
+                   AND json_extract(r.input_json,'$.research_stage_key')='synthesis'
+                   AND json_extract(r.input_json,'$.research_author_checkpoint.generation')=?2
+                   AND json_extract(r.input_json,'$.research_author_checkpoint.slot') LIKE 'chapter:%'
+                   AND json_type(r.output_json,'$.research_author_deliverable')='object'",
+                params![task,generation], |row| row.get(0),
+            )?;
+            let Some(first_chapter) = first_chapter else { return Ok(None) };
+            let approval: Option<(i64, String, String)> = conn.query_row(
+                "SELECT r.rowid,json_extract(r.output_json,'$.research_author_deliverable'),
+                        json_extract(r.output_json,'$.research_author_evidence')
+                 FROM agent_runs r JOIN knowledge_tasks t ON t.id=?1 AND t.knowledge_base_id=r.knowledge_base_id
+                 WHERE r.rowid<?3 AND r.status='completed' AND json_extract(r.input_json,'$.knowledge_task_id')=?1
+                   AND json_extract(r.input_json,'$.research_stage_key')='synthesis'
+                   AND json_extract(r.input_json,'$.research_author_checkpoint.generation')=?2
+                   AND json_extract(r.input_json,'$.research_author_checkpoint.slot') LIKE 'outline-editorial:%'
+                   AND json_type(r.output_json,'$.research_author_deliverable')='object'
+                   AND json_extract(r.output_json,'$.research_author_deliverable.verdict')='pass'
+                 ORDER BY r.rowid DESC LIMIT 1",
+                params![task,generation,first_chapter], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?)),
+            ).optional()?;
+            let (approval_row, review, review_evidence) = approval
+                .ok_or_else(|| conflict("已写章节缺少持久化的批准大纲，不能重新编排后复用旧正文"))?;
+            let candidate: Option<(String, String)> = conn.query_row(
+                "SELECT json_extract(r.output_json,'$.research_author_deliverable'),
+                        json_extract(r.output_json,'$.research_author_evidence')
+                 FROM agent_runs r JOIN knowledge_tasks t ON t.id=?1 AND t.knowledge_base_id=r.knowledge_base_id
+                 WHERE r.rowid<?3 AND r.status='completed' AND json_extract(r.input_json,'$.knowledge_task_id')=?1
+                   AND json_extract(r.input_json,'$.research_stage_key')='synthesis'
+                   AND json_extract(r.input_json,'$.research_author_checkpoint.generation')=?2
+                   AND (json_extract(r.input_json,'$.research_author_checkpoint.slot')='outline'
+                     OR substr(json_extract(r.input_json,'$.research_author_checkpoint.slot'),1,13)='outline:edit:')
+                   AND json_type(r.output_json,'$.research_author_deliverable')='object'
+                 ORDER BY r.rowid DESC LIMIT 1",
+                params![task,generation,approval_row], |row| Ok((row.get(0)?,row.get(1)?)),
+            ).optional()?;
+            let (outline, outline_evidence) = candidate
+                .ok_or_else(|| conflict("已写章节的批准大纲缺少对应候选，不能混入后来的大纲"))?;
+            let base: String = conn.query_row("SELECT knowledge_base_id FROM knowledge_tasks WHERE id=?1",[task],|row|row.get(0))?;
+            for raw in [&outline_evidence, &review_evidence] {
+                for reference in decode::<Vec<ResearchEvidenceReference>>(raw)? {
+                    if !current_reference(conn, &base, &reference)? {
+                        return Err(conflict("已写章节的批准大纲所用来源已变化，不能复用旧正文"));
+                    }
+                }
+            }
+            Ok(Some((decode(&outline)?, decode(&review)?)))
+        })
+    }
+
+    /// Before writing, resume the latest validated candidate, including completed
+    /// structural revisions. A candidate is not a durable writing approval.
+    pub(crate) fn latest_research_author_outline<T: DeserializeOwned>(
+        &self,
+        task: &str,
+        generation: &str,
+    ) -> Result<Option<(String, T)>, BrainError> {
+        let slot: Option<String> = self.db.with_connection(|conn| {
+            conn.query_row(
+                "SELECT json_extract(r.input_json,'$.research_author_checkpoint.slot')
+                 FROM agent_runs r JOIN knowledge_tasks t ON t.id=?1 AND t.knowledge_base_id=r.knowledge_base_id
+                 WHERE r.status='completed' AND json_extract(r.input_json,'$.knowledge_task_id')=?1
+                   AND json_extract(r.input_json,'$.research_stage_key')='synthesis'
+                   AND json_extract(r.input_json,'$.research_author_checkpoint.generation')=?2
+                   AND (json_extract(r.input_json,'$.research_author_checkpoint.slot')='outline'
+                     OR substr(json_extract(r.input_json,'$.research_author_checkpoint.slot'),1,13)='outline:edit:')
+                   AND json_type(r.output_json,'$.research_author_deliverable')='object'
+                 ORDER BY r.rowid DESC LIMIT 1",
+                params![task,generation],|row|row.get(0),
+            ).optional().map_err(Into::into)
+        })?;
+        let Some(slot) = slot else { return Ok(None) };
+        self.get_research_author_checkpoint(
+            task,
+            &ResearchAuthorCheckpoint {
+                generation: generation.to_owned(),
+                slot,
+            },
+        )
+    }
+
+    /// A resumed editor starts from the most recent validated chapter, including
+    /// completed rewrites. Raw model answers are never resume receipts.
+    pub(crate) fn latest_research_author_chapter(
+        &self,
+        task: &str,
+        generation: &str,
+        chapter: &str,
+    ) -> Result<Option<(String, ResearchChapter)>, BrainError> {
+        let initial = format!("chapter:{chapter}");
+        let edits = format!("{initial}:edit:");
+        let slot: Option<String> = self.db.with_connection(|conn| {
+            conn.query_row(
+                "SELECT json_extract(r.input_json,'$.research_author_checkpoint.slot')
+                 FROM agent_runs r JOIN knowledge_tasks t ON t.id=?1 AND t.knowledge_base_id=r.knowledge_base_id
+                 WHERE r.status='completed' AND json_extract(r.input_json,'$.knowledge_task_id')=?1
+                   AND json_extract(r.input_json,'$.research_stage_key')='synthesis'
+                   AND json_extract(r.input_json,'$.research_author_checkpoint.generation')=?2
+                   AND (json_extract(r.input_json,'$.research_author_checkpoint.slot')=?3
+                     OR substr(json_extract(r.input_json,'$.research_author_checkpoint.slot'),1,length(?4))=?4)
+                   AND json_type(r.output_json,'$.research_author_deliverable')='object'
+                 ORDER BY r.rowid DESC LIMIT 1",
+                params![task, generation, initial, edits], |row| row.get(0),
+            ).optional().map_err(Into::into)
+        })?;
+        let Some(slot) = slot else { return Ok(None) };
+        self.get_research_author_checkpoint(
+            task,
+            &ResearchAuthorCheckpoint {
+                generation: generation.to_owned(),
+                slot,
+            },
+        )
     }
 
     pub(crate) fn read_research_author_chapter_page(
@@ -432,13 +646,6 @@ impl BookWikiStore {
 
     /// Sample every question before seeking additional passages from any one.
     /// Only ranges actually opened during the question's earlier run qualify.
-    pub(crate) fn research_author_sources(
-        &self,
-        task: &str,
-    ) -> Result<Vec<ResearchAuthorSource>, BrainError> {
-        self.research_author_sources_in(task, None)
-    }
-
     pub(crate) fn research_author_sources_in(
         &self,
         task: &str,
@@ -643,6 +850,15 @@ impl BookWikiStore {
     }
 }
 
+fn append_author_draft_chapter(
+    body: &mut String,
+    title: &str,
+    content: &str,
+) -> Result<(), BrainError> {
+    append_report_section(body, title, "", &neutral_section_text(content)?);
+    Ok(())
+}
+
 fn append_snapshot_value(
     snapshot: &mut Value,
     field: &str,
@@ -658,4 +874,31 @@ fn append_snapshot_value(
         values.push(value);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod draft_projection_tests {
+    use super::*;
+
+    #[test]
+    fn test_author_draft_projection_removes_only_exact_repeated_first_heading() {
+        let original = "# 机制原理\n\n## 原路径\n成本需要解释。[S1]\n\n## 条件\n必要条件保留。";
+        let mut result = String::new();
+        append_author_draft_chapter(&mut result, "机制原理", original).unwrap();
+        assert_eq!(result.matches("机制原理").count(), 1);
+        assert!(result.starts_with("## 机制原理\n\n### 原路径"));
+        assert!(result.contains("### 条件\n必要条件保留。"));
+        assert!(result.contains("【旧章节引用1，非本轮证据】"));
+        assert!(original.contains("# 机制原理") && original.contains("[S1]"));
+    }
+
+    #[test]
+    fn test_author_draft_projection_preserves_distinct_first_heading_and_nested_content() {
+        let original = "# 实际执行路径\n\n第一段保留。[S2]\n\n## 例外条件\n不同条件仍有阅读职责。";
+        let mut result = String::new();
+        append_author_draft_chapter(&mut result, "机制原理", original).unwrap();
+        assert!(result.starts_with("## 机制原理\n\n### 实际执行路径"));
+        assert!(result.contains("#### 例外条件\n不同条件仍有阅读职责。"));
+        assert!(result.contains("第一段保留。【旧章节引用2，非本轮证据】"));
+    }
 }

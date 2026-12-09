@@ -79,7 +79,7 @@ let revision = 0
 
 const layoutLabels: Record<string, string> = {
   statement: '论点', split: '对照', process: '步骤', metric: '指标', chart: '图表',
-  relationship: '关系图', quote: '引语', evidence: '证据', summary: '收束',
+  state_change: '前后状态', timeline: '时序', relationship: '关系图', quote: '引语', evidence: '证据', summary: '收束',
 }
 const selectedPage = computed(() => outline.value?.pages.find(page => page.page === pageNumber.value))
 const visibleSources = computed(() => outline.value?.sources.filter(source =>

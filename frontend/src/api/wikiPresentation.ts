@@ -40,8 +40,7 @@ export interface PresentationOutlinePreview {
     max_total: number
     speaking_seconds_limit: number | null
   }
-  reference_total: number
-  tight: boolean
+  storyboard_pending: boolean
   sections: Array<{ title: string; finding_start: number; finding_end: number }>
   findings: Array<{ finding: string; status: string; citation_indices: number[]; limitations: string[] }>
   sources: PresentationSourceReference[]

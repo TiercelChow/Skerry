@@ -16,7 +16,7 @@
     </label>
     <label v-if="pagination.mode === 'fixed'" class="research-brief-field">
       <span>总页数（含封面和附录）</span>
-      <el-input-number :model-value="pagination.total_slides" :min="3" :max="24" :precision="0"
+      <el-input-number :model-value="pagination.total_slides" :min="3" :max="80" :precision="0"
         aria-label="演示总页数" @update:model-value="changePages" />
     </label>
     <label v-if="pagination.mode === 'duration'" class="research-brief-field">

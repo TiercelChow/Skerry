@@ -1,6 +1,23 @@
 use crate::core::book_wiki::topic_page_tests::Fixture;
 
 #[tokio::test]
+async fn test_panicking_book_build_finishes_and_can_be_started_again() {
+    use crate::core::book_wiki::{execution_recovery_tests::PanickingRuntime, BookWikiService};
+    let fixture = Fixture::new();
+    let store = fixture.service.store().clone();
+    let service = BookWikiService::new(store.clone(), std::sync::Arc::new(PanickingRuntime));
+    assert!(service.build_topic_book_now(&fixture.base).await.is_err());
+    let failed = store.topic_book_build(&fixture.base).unwrap().unwrap();
+    assert_eq!(failed.status, "failed");
+    assert_eq!(failed.phase, "finished");
+    assert!(failed.error.unwrap().contains("执行意外中止"));
+    assert!(store
+        .claim_topic_book_build(&fixture.base)
+        .unwrap()
+        .is_some());
+}
+
+#[tokio::test]
 async fn test_whole_book_build_syncs_every_file_and_reuses_successful_work() {
     let fixture = Fixture::new();
     std::fs::write(

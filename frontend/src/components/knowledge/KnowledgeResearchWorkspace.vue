@@ -44,13 +44,18 @@
         <KnowledgeAnswerMarkdown v-if="selected.content_md" :content="selected.content_md" :evidence-count="evidenceCount" @citation="openCitation" />
         <p v-else class="stage-notice">此阶段尚未保存完整成果。失败、排队和运行中的内容不会冒充已完成报告。</p>
         <section v-if="rawOutputExpanded" class="stage-raw-output" aria-label="未保存的模型原始输出">
-          <h4>未保存的模型原始输出</h4>
-          <p>仅供排查中断或校验失败；不是已校验的阶段成果或可引用证据，也不会进入最终报告。</p>
+          <h4>{{ rawOutput?.kind === 'author_draft' ? '未审定成稿（章节快照）' : '未保存的模型原始输出' }}</h4>
+          <p v-if="rawOutput?.kind === 'author_draft'">已写章节保留在此，仍待编辑与事实审校。各章引用仅对应章内所列的来源运行。</p>
+          <p v-else>仅供排查中断或校验失败；不是已校验的阶段成果或可引用证据，也不会进入最终报告。</p>
           <p v-if="rawOutputLoading" role="status">正在读取本次运行…</p>
           <p v-else-if="rawOutputError" role="alert">{{ rawOutputError }}</p>
           <template v-else-if="rawOutput">
-            <small>{{ rawOutput.kind === 'interrupted' ? '运行中断时留下的草稿' : '已生成但未通过阶段保存的原文' }}<template v-if="rawOutput.stop_reason"> · {{ rawOutput.stop_reason }}</template></small>
-            <pre>{{ rawOutput.text }}</pre>
+            <small>{{ rawOutput.kind === 'author_draft' ? '已完成写作但尚未通过审查的章节' : rawOutput.kind === 'interrupted' ? '运行中断时留下的草稿' : '已生成但未通过阶段保存的原文' }}<template v-if="rawOutput.stop_reason"> · {{ rawOutput.stop_reason }}</template></small>
+            <KnowledgeAnswerMarkdown v-if="rawOutput.kind === 'author_draft'" :content="rawOutput.text" :evidence-count="0" />
+            <pre v-else>{{ rawOutput.text }}</pre>
+            <div v-if="rawOutput.author_chapters?.length" class="stage-controls">
+              <button v-for="chapter in rawOutput.author_chapters" :key="chapter.run_id" type="button" @click="emit('inspect', chapter.run_id)">查看章节运行：{{ chapter.title }}</button>
+            </div>
           </template>
           <p v-else>本次运行没有留下可查看的正文；可能是在模型开始输出前失败。</p>
         </section>

@@ -16,12 +16,16 @@ use std::collections::{HashMap, HashSet};
 
 #[path = "research_author.rs"]
 mod author;
+#[path = "presentation_recovery.rs"]
+mod presentation_recovery;
 #[path = "report_review.rs"]
 mod report_review;
 pub(crate) use author::{
     ResearchAuthorCheckpoint, ResearchAuthorSource, ResearchChapter, ResearchManuscript,
 };
-pub(crate) use report_review::{apply_report_review_edits, ReportReviewApproval, ReportReviewEdit};
+pub(crate) use report_review::{
+    apply_report_review_edits, ReportReviewApproval, ReportReviewEdit, ReportReviewReplay,
+};
 
 /// A stage completion must still own this exact attempt and claim. A stale
 /// worker cannot save after lease recovery even if its model eventually returns.
@@ -179,6 +183,12 @@ fn nest_report_headings(content: &str) -> String {
 
 /// Suppress exact wrapper duplication and nest distinct headings. The original
 /// saved stage and its summary remain available independently in stage metadata.
+pub(crate) fn research_chapter_reader_view(title: &str, content: &str) -> String {
+    let mut body = String::new();
+    append_report_section(&mut body, title, "", content);
+    body
+}
+
 fn append_report_section(body: &mut String, title: &str, summary: &str, content: &str) {
     let content = content.trim_matches('\n');
     let (first_line, rest) = content.split_once('\n').unwrap_or((content, ""));
@@ -580,14 +590,23 @@ fn section_evidence_with_limits(
     content_limit: usize,
     finding_limit: usize,
 ) -> Result<Vec<ResearchEvidenceReference>, BrainError> {
-    if !text(&output.summary, 2000)
-        || !text(&output.content_md, content_limit)
-        || output.findings.is_empty()
-        || output.findings.len() > finding_limit
-    {
-        return Err(invalid(
-            "章节必须有完整正文、概述与证据矩阵，不能通过截尾或空成果推进阶段",
-        ));
+    if !text(&output.summary, 2000) {
+        return Err(invalid(&format!(
+            "研究概述应为 1–2000 字，当前 {} 字；完整输出保留供检查",
+            output.summary.chars().count()
+        )));
+    }
+    if !text(&output.content_md, content_limit) {
+        return Err(invalid(&format!(
+            "研究正文应为 1–{content_limit} 字，当前 {} 字；不能截尾或用空成果推进阶段",
+            output.content_md.chars().count()
+        )));
+    }
+    if output.findings.is_empty() || output.findings.len() > finding_limit {
+        return Err(invalid(&format!(
+            "本次成果允许 1–{finding_limit} 条发现，当前 {} 条；完整输出保留供检查",
+            output.findings.len()
+        )));
     }
     let mut indices = body_indices(&output.content_md)?;
     indices.extend(body_indices(&output.summary)?);
@@ -659,6 +678,35 @@ fn read_content(
         findings: decode(&findings)?,
         evidence: decode(&evidence)?,
     })
+}
+
+pub(super) fn interrupt_research_stages(
+    conn: &Connection,
+    task: &str,
+    error: &str,
+    cancelled: bool,
+    now: &str,
+) -> Result<(), BrainError> {
+    let mut query = conn.prepare(
+        "SELECT stage_key FROM knowledge_research_stages WHERE task_id=?1 AND status='running'",
+    )?;
+    let keys = query
+        .query_map([task], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    let error = error.chars().take(2000).collect::<String>();
+    if !keys.is_empty() {
+        conn.execute(
+            "UPDATE knowledge_research_workspaces SET updated_at=?2 WHERE task_id=?1",
+            params![task, now],
+        )?;
+    }
+    for key in keys {
+        preserve(conn, task, &key, now)?;
+        conn.execute("UPDATE knowledge_research_stages SET status=?3,error=?4,claim_id=NULL,claimed_attempt=NULL,revision=revision+1,updated_at=?5 WHERE task_id=?1 AND stage_key=?2 AND status='running'",
+            params![task,key,if cancelled {"cancelled"} else {"failed"},error,now])?;
+        preserve(conn, task, &key, now)?;
+    }
+    Ok(())
 }
 
 fn preserve(conn: &Connection, task: &str, key: &str, now: &str) -> Result<(), BrainError> {
@@ -1043,6 +1091,11 @@ impl BookWikiStore {
         {
             return Err(invalid("未保存输出的运行记录与当前书籍任务不匹配"));
         }
+        if stage_key == "synthesis" {
+            if let Some(draft) = self.unpublished_research_author_draft(task_id, run_id)? {
+                return Ok(Some(draft));
+            }
+        }
         let output = run.output.as_ref();
         let partial = output
             .and_then(|value| value.get("partial_answer"))
@@ -1059,6 +1112,7 @@ impl BookWikiStore {
                     .and_then(|value| value.get("stop_reason"))
                     .and_then(Value::as_str)
                     .map(str::to_string),
+                author_chapters: Vec::new(),
             }));
         }
         let answer = output
@@ -1071,6 +1125,7 @@ impl BookWikiStore {
                 kind: "rejected".into(),
                 text: text.into(),
                 stop_reason: None,
+                author_chapters: Vec::new(),
             })
         } else {
             None
@@ -1214,6 +1269,17 @@ impl BookWikiStore {
         claim: &ResearchStageClaim,
         run: &str,
     ) -> Result<(), BrainError> {
+        self.attach_research_stage_run_with_progress(claim, run, None)
+    }
+
+    /// Replace the previous phase's summary atomically with the active Run.
+    /// A lost claim cannot relabel a newer execution's progress.
+    pub(crate) fn attach_research_stage_run_with_progress(
+        &self,
+        claim: &ResearchStageClaim,
+        run: &str,
+        progress: Option<&str>,
+    ) -> Result<(), BrainError> {
         self.db.transaction(|conn| {
             owned_stage(conn, claim, false)?;
             check_run(conn, claim, run, false)?;
@@ -1226,8 +1292,8 @@ impl BookWikiStore {
                 return Err(conflict("本阶段已关联其他运行，不能替换来源身份"));
             }
             conn.execute(
-                "UPDATE knowledge_research_stages SET run_id=?3 WHERE task_id=?1 AND stage_key=?2",
-                params![claim.task_id, claim.stage_key, run],
+                "UPDATE knowledge_research_stages SET run_id=?3,summary=COALESCE(?4,summary) WHERE task_id=?1 AND stage_key=?2",
+                params![claim.task_id, claim.stage_key, run, progress],
             )?;
             Ok(())
         })
@@ -1586,6 +1652,9 @@ impl BookWikiStore {
         self.db.transaction(|conn| {
             if live_task(conn,task,true)?.1!=attempt {return Err(invalid("旧研究执行器不能改变新尝试的失败状态"))}
             let (cancelled,max_attempts,presentation,retry_count):(bool,i64,bool,i64)=conn.query_row("SELECT cancel_requested,max_attempts,deliverable_type='presentation',attempt_count FROM knowledge_tasks WHERE id=?1",[task],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?)))?;
+            let now_text=now.to_rfc3339();
+            interrupt_research_stages(conn,task,error,cancelled,&now_text)?;
+            super::execution_recovery::interrupt_task_runs(conn,task,error,&now_text)?;
             let report:Option<String>=conn.query_row("SELECT content_md FROM knowledge_research_stages WHERE task_id=?1 AND stage_key='report' AND content_md<>''",[task],|row|row.get(0)).optional()?;
             let reason=error.chars().take(2000).collect::<String>();
             let summary=if let Some(report)=report {format!("> [!warning] 后续交付未完成，完整研究报告和已保存阶段仍保留。\n> 原因：{reason}\n\n{report}")} else {format!("执行未完成：{reason}；已保存阶段保留，重试从未完成阶段恢复。")};
@@ -2157,6 +2226,114 @@ mod tests {
                     },
                 )
                 .unwrap();
+        }
+    }
+
+    pub(super) type ReportReviewFixture = (
+        BookWikiStore,
+        tempfile::TempDir,
+        String,
+        String,
+        String,
+        ResearchStageClaim,
+        String,
+    );
+
+    pub(super) fn report_review_fixture() -> ReportReviewFixture {
+        let (store, dir, base, task) = fixture();
+        setup_plan(&store, &base, &task);
+        complete_section(&store, &base, &task, "section:mechanism");
+        complete_section(&store, &base, &task, "section:boundary");
+        let report_claim = store.claim_research_stage(&task, "report").unwrap();
+        let report_run = attach(&store, &base, &task, &report_claim);
+        store
+            .assemble_research_report(&report_claim, &report_run)
+            .unwrap();
+        let claim = store.claim_research_stage(&task, "validation").unwrap();
+        let validation = attach(&store, &base, &task, &claim);
+        (store, dir, base, task, report_run, claim, validation)
+    }
+
+    #[test]
+    fn test_ten_chapter_manuscript_keeps_seventy_findings_and_enforces_each_chapter_limit() {
+        use crate::models::book_wiki::ResearchSectionCheck;
+        for per_chapter in [7, 65] {
+            let (store, _dir, base, task) = fixture();
+            setup_plan(&store, &base, &task);
+            complete_section_only(&store, &base, &task, "section:mechanism");
+            complete_section_only(&store, &base, &task, "section:boundary");
+            let checks = store.research_integration_manifest(&task).unwrap()["sections"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|section| ResearchSectionCheck {
+                    question_id: section["question_id"].as_str().unwrap().into(),
+                    revision: section["revision"].as_i64().unwrap(),
+                    assessment: "qualified".into(),
+                    note: "保留所读原文的条件差异".into(),
+                })
+                .collect();
+            let claim = store.claim_research_stage(&task, "synthesis").unwrap();
+            let run = attach(&store, &base, &task, &claim);
+            store
+                .record_visible_agent_evidence(
+                    &run,
+                    "source_span",
+                    "span",
+                    "version-doc",
+                    &json!({"content_md":"可追溯的来源正文。","offset_chars":0}),
+                )
+                .unwrap();
+            store
+                .complete_agent_run(&run, &json!({"answer":"完整成稿"}))
+                .unwrap();
+            let manuscript = ResearchManuscript {
+                summary: "跨章节研究，保留条件与缺口".into(),
+                section_checks: checks,
+                chapters: (1..=10)
+                    .map(|index| ResearchChapter {
+                        title: format!("机制与边界第{index}章"),
+                        summary: "同一原文的具体结论。[S1]".into(),
+                        content_md: format!(
+                            "本章解释适用条件，原文可追溯。[S1]\n\n第{index}章完整尾部"
+                        ),
+                        findings: (0..per_chapter)
+                            .map(|index| ResearchFinding {
+                                finding: format!("当前条件下的发现{index}"),
+                                status: "supported".into(),
+                                citation_indices: vec![1],
+                                limitations: vec![],
+                                baseline_entry_id: None,
+                                baseline_claim_id: None,
+                            })
+                            .collect(),
+                    })
+                    .collect(),
+            };
+            let saved = store.save_research_manuscript(&claim, &run, &manuscript);
+            if per_chapter > 64 {
+                assert!(saved.is_err(), "整稿容量不能取消每章的结构限制");
+                continue;
+            }
+            saved.unwrap();
+            let stage = store
+                .get_research_stage_content(&task, "synthesis", None)
+                .unwrap();
+            assert_eq!(stage.findings.len(), 70);
+            let report_claim = store.claim_research_stage(&task, "report").unwrap();
+            let report_run = attach(&store, &base, &task, &report_claim);
+            let report = store
+                .assemble_research_report(&report_claim, &report_run)
+                .unwrap();
+            assert_eq!(report.findings.len(), 70);
+            assert!(report.content_md.contains("第10章完整尾部"));
+            assert_eq!(
+                store.get_agent_run(&report_run).unwrap().output.unwrap()["section_ranges"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                10
+            );
         }
     }
 

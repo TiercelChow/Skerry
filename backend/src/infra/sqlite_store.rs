@@ -395,6 +395,11 @@ const MIGRATIONS: &[Migration] = &[
         description: "resume presentation regeneration without rerunning research",
         sql: include_str!("../../migrations/069_presentation_regeneration.sql"),
     },
+    Migration {
+        version: 70,
+        description: "reader-oriented report editing and reviewed presentation storyboards",
+        sql: include_str!("../../migrations/070_research_editorial_workflow.sql"),
+    },
 ];
 
 #[cfg(test)]
@@ -663,7 +668,24 @@ fn overwrite_selected_harness_wiki_skills(
                 "内置 Skill {skill_id} 当前版本不完整，不能执行迁移"
             )));
         }
-        if current_version_id != version_id {
+        // Some installations published the repository's earlier stock body
+        // under v4 (1bf24d0). Match its actual content, never the version label
+        // alone, so a user-authored v4 remains untouched.
+        let stock_research_v4 = if skill_id == "skill-book-research"
+            && current_version_id == "skill-version-book-research-v4"
+        {
+            let body: String = conn.query_row(
+                "SELECT content_text FROM skill_files
+                WHERE skill_version_id=?1 AND relative_path='SKILL.md'",
+                [&current_version_id],
+                |row| row.get(0),
+            )?;
+            hex::encode(Sha256::digest(body.as_bytes()))
+                == "0341b7fd4fc46c812ca9f78fbaffb442d3f89f7bee0c7a553e3311c151052d52"
+        } else {
+            false
+        };
+        if current_version_id != version_id && !stock_research_v4 {
             tracing::info!(
                 skill_id,
                 current_version_id,
@@ -671,7 +693,8 @@ fn overwrite_selected_harness_wiki_skills(
             );
             continue;
         }
-        // The stock v3 body is being replaced in place, so quality results
+        let version_id = current_version_id.as_str();
+        // The stock body is being replaced in place, so quality results
         // calculated against its former content are no longer valid. A later
         // published revision belongs to the user and must be left untouched.
         conn.execute(
@@ -996,6 +1019,8 @@ impl SqliteStore {
                 )));
             }
             let seed_result = match migration.version {
+                70 => overwrite_selected_harness_wiki_skills(&conn, Some("skill-book-research"))
+                    .and_then(|()| overwrite_structured_presentation_skill(&conn)),
                 65 => ensure_topic_links_column(&conn),
                 59 => {
                     let has_revision = conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('memos') WHERE name='revision')", [], |row| row.get::<_,bool>(0));
@@ -1354,19 +1379,32 @@ impl SqliteStore {
     where
         F: FnOnce(&Connection) -> Result<T, BrainError>,
     {
-        let conn = self.conn.lock().unwrap();
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|error| BrainError::Internal(format!("SQLite 锁已损坏: {error}")))?;
         conn.execute_batch("BEGIN IMMEDIATE;")
             .map_err(|e| BrainError::Internal(format!("事务开始失败: {e}")))?;
 
-        match f(&conn) {
-            Ok(result) => {
-                conn.execute_batch("COMMIT;")
-                    .map_err(|e| BrainError::Internal(format!("事务提交失败: {e}")))?;
+        // Catch while the connection guard remains outside the unwind. Roll
+        // back first, release the guard normally, then let the caller's execution
+        // boundary handle the panic without poisoning every subsequent request.
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&conn))) {
+            Ok(Ok(result)) => {
+                if let Err(error) = conn.execute_batch("COMMIT;") {
+                    let _ = conn.execute_batch("ROLLBACK;");
+                    return Err(BrainError::Internal(format!("事务提交失败: {error}")));
+                }
                 Ok(result)
             }
-            Err(e) => {
+            Ok(Err(e)) => {
                 let _ = conn.execute_batch("ROLLBACK;");
                 Err(e)
+            }
+            Err(panic) => {
+                let _ = conn.execute_batch("ROLLBACK;");
+                drop(conn);
+                std::panic::resume_unwind(panic)
             }
         }
     }
@@ -1380,7 +1418,9 @@ impl SqliteStore {
             .conn
             .lock()
             .map_err(|error| BrainError::Internal(format!("SQLite 锁已损坏: {error}")))?;
-        f(&conn)
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&conn)));
+        drop(conn);
+        result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     }
 
     // ── App state helpers ──
@@ -1704,6 +1744,49 @@ impl SqliteStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_transaction_panic_rolls_back_and_preserves_shared_connection() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SqliteStore::new(&dir.path().join("panic.db")).unwrap();
+        let interrupted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _: Result<(), BrainError> = store.transaction(|conn| {
+                conn.execute(
+                    "INSERT INTO app_state(key,value) VALUES('interrupted','uncommitted')",
+                    [],
+                )?;
+                panic!("injected transaction panic");
+            });
+        }));
+        assert!(interrupted.is_err());
+        assert_eq!(store.get_state("interrupted").unwrap(), None);
+        store
+            .transaction(|conn| {
+                conn.execute(
+                    "INSERT INTO app_state(key,value) VALUES('next','committed')",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            store.get_state("next").unwrap().as_deref(),
+            Some("committed")
+        );
+    }
+
+    #[test]
+    fn test_connection_callback_panic_does_not_poison_shared_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SqliteStore::new(&dir.path().join("connection-panic.db")).unwrap();
+        let interrupted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _: Result<(), BrainError> =
+                store.with_connection(|_| panic!("injected read panic"));
+        }));
+        assert!(interrupted.is_err());
+        assert!(store.health_check());
+        store.set_state("next", "healthy").unwrap();
+    }
 
     #[test]
     fn test_migration_058_refreshes_all_stock_skills_and_is_idempotent() {
@@ -2036,6 +2119,73 @@ mod tests {
             )
             .unwrap();
         assert_eq!(actual, (version_id.into(), content.into()));
+    }
+
+    #[test]
+    fn test_migration_070_upgrades_known_stock_research_v4_and_preserves_custom_v4() {
+        for (body, stock) in [
+            (
+                include_str!("../../tests/fixtures/research-skill-stock-legacy.md"),
+                true,
+            ),
+            ("用户已经发布的研究指引，必须保留。", false),
+        ] {
+            let dir = TempDir::new().unwrap();
+            let path = dir.path().join("research-v4-editorial.db");
+            let store = SqliteStore::new(&path).unwrap();
+            store.with_connection(|conn|{
+                let hash=hex::encode(Sha256::digest(body.as_bytes()));
+                conn.execute("INSERT INTO skill_versions(id,skill_id,revision,content_hash,release_state,created_at)
+                    VALUES('skill-version-book-research-v4','skill-book-research',4,?1,'published',CURRENT_TIMESTAMP)",[&hash])?;
+                conn.execute("INSERT INTO skill_files(skill_version_id,relative_path,media_type,content_text,content_hash,size_bytes)
+                    VALUES('skill-version-book-research-v4','SKILL.md','text/markdown',?1,?2,?3)",params![body,hash,body.len() as i64])?;
+                conn.execute("UPDATE skills SET current_version_id='skill-version-book-research-v4' WHERE id='skill-book-research'",[])?;
+                // Match deployed compacted databases: only the published v4
+                // remains, rather than a freshly seeded post-upgrade v3 body.
+                conn.execute("DELETE FROM skill_versions WHERE id='skill-version-book-research-v3'",[])?;
+                conn.execute("DELETE FROM _migrations WHERE version=70",[])?;Ok(())
+            }).unwrap();
+            drop(store);
+            let upgraded = SqliteStore::new(&path).unwrap();
+            upgraded.with_connection(|conn|{
+                let (id,actual,hash):(String,String,String)=conn.query_row("SELECT s.current_version_id,f.content_text,f.content_hash FROM skills s
+                    JOIN skill_files f ON f.skill_version_id=s.current_version_id AND f.relative_path='SKILL.md' WHERE s.id='skill-book-research'",[],
+                    |row|Ok((row.get(0)?,row.get(1)?,row.get(2)?)))?;
+                assert_eq!(id,"skill-version-book-research-v4");
+                assert_eq!(actual,if stock {include_str!("../../skills/book-research/SKILL.md")}else{body});
+                assert_eq!(hash,hex::encode(Sha256::digest(actual.as_bytes())));Ok(())
+            }).unwrap();
+        }
+    }
+
+    #[test]
+    fn test_migration_070_refreshes_research_and_presentation_without_rewriting_other_skills() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("editorial-workflow-upgrade.db");
+        let store = SqliteStore::new(&path).unwrap();
+        let unchanged=store.with_connection(|conn| {
+            conn.execute("DELETE FROM _migrations WHERE version=70",[])?;
+            conn.execute("UPDATE skill_files SET content_text='former prompt',content_hash='former',size_bytes=13
+                WHERE relative_path='SKILL.md' AND skill_version_id IN
+                ('skill-version-book-research-v3','skill-version-book-presentation-v3')",[])?;
+            conn.query_row("SELECT content_text FROM skill_files WHERE skill_version_id='skill-version-book-query-v3' AND relative_path='SKILL.md'",[],|row|row.get::<_,String>(0)).map_err(BrainError::from)
+        }).unwrap();
+        drop(store);
+        let upgraded = SqliteStore::new(&path).unwrap();
+        upgraded.with_connection(|conn|{
+            for (id,expected) in [("skill-version-book-research-v3",include_str!("../../skills/book-research/SKILL.md")),
+                ("skill-version-book-presentation-v3",include_str!("../../skills/book-presentation/SKILL.md"))] {
+                let (body,file_hash,version_hash):(String,String,String)=conn.query_row(
+                    "SELECT f.content_text,f.content_hash,v.content_hash FROM skill_files f JOIN skill_versions v ON v.id=f.skill_version_id WHERE v.id=?1 AND f.relative_path='SKILL.md'",[id],
+                    |row|Ok((row.get(0)?,row.get(1)?,row.get(2)?)))?;
+                assert_eq!(body,expected);
+                let expected_hash=hex::encode(Sha256::digest(expected.as_bytes()));
+                assert_eq!(file_hash,expected_hash);assert_eq!(version_hash,expected_hash);
+            }
+            let query:String=conn.query_row("SELECT content_text FROM skill_files WHERE skill_version_id='skill-version-book-query-v3' AND relative_path='SKILL.md'",[],|row|row.get(0))?;
+            assert_eq!(query,unchanged);
+            Ok(())
+        }).unwrap();
     }
 
     #[test]

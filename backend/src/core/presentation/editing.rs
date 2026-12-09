@@ -27,6 +27,11 @@ pub(crate) fn page_editing_content(slide: &PresentationSlide) -> PresentationPag
     field("/eyebrow".into(), "眉题".into(), &slide.eyebrow);
     field("/title".into(), "标题".into(), &slide.title);
     field("/takeaway".into(), "本页要点".into(), &slide.takeaway);
+    field(
+        "/speaker_notes".into(),
+        "讲者说明".into(),
+        &slide.speaker_notes,
+    );
     for (index, text) in slide.body.iter().enumerate() {
         field(
             format!("/body/{index}"),
@@ -118,6 +123,63 @@ pub(crate) fn page_editing_content(slide: &PresentationSlide) -> PresentationPag
             );
         }
     }
+    if let Some(change) = &slide.state_change {
+        for (name, label, panel) in [
+            ("before", "改变前", &change.before),
+            ("after", "改变后", &change.after),
+        ] {
+            field(
+                format!("/state_change/{name}/title"),
+                format!("{label}状态"),
+                &panel.title,
+            );
+            for (index, text) in panel.points.iter().enumerate() {
+                field(
+                    format!("/state_change/{name}/points/{index}"),
+                    format!("{label}说明 {}", index + 1),
+                    text,
+                );
+            }
+        }
+        field(
+            "/state_change/change".into(),
+            "机制改变".into(),
+            &change.change,
+        );
+        field(
+            "/state_change/effect".into(),
+            "改变的影响".into(),
+            &change.effect,
+        );
+    }
+    if let Some(timeline) = &slide.timeline {
+        field(
+            "/timeline/context".into(),
+            "时序示意口径".into(),
+            &timeline.context,
+        );
+        for (index, column) in timeline.columns.iter().enumerate() {
+            field(
+                format!("/timeline/columns/{index}"),
+                format!("阶段 {}", index + 1),
+                column,
+            );
+        }
+        for (lane_index, lane) in timeline.lanes.iter().enumerate() {
+            field(
+                format!("/timeline/lanes/{lane_index}/label"),
+                format!("资源泳道 {}", lane_index + 1),
+                &lane.label,
+            );
+            for (block_index, block) in lane.blocks.iter().enumerate() {
+                field(
+                    format!("/timeline/lanes/{lane_index}/blocks/{block_index}/label"),
+                    format!("泳道 {} 内容 {}", lane_index + 1, block_index + 1),
+                    &block.label,
+                );
+            }
+        }
+    }
     if !slide.quote.is_empty() {
         fixed_text.push(slide.quote.clone());
     }
@@ -172,40 +234,127 @@ pub(crate) fn edit_page_text(
     Ok(())
 }
 
-/// Transfer the package with exactly one slide XML part replaced. Copying the
-/// remaining parts preserves older renderer output and other pages byte for byte.
+/// Replace only the selected slide and its speaker notes. Other pages retain
+/// their original XML, including output produced by an older renderer.
 pub(crate) fn render_pptx_page_revision(
     spec: &PresentationSpec,
     original: &Path,
     output: &Path,
     page: usize,
 ) -> Result<(), BrainError> {
+    validate_page_text_fit(spec, page)?;
+    render_revision(spec, original, output, page, true)
+}
+
+/// A speaker-note change does not redraw a previously saved visual page.
+pub(crate) fn render_pptx_notes_revision(
+    spec: &PresentationSpec,
+    original: &Path,
+    output: &Path,
+    page: usize,
+) -> Result<(), BrainError> {
+    render_revision(spec, original, output, page, false)
+}
+
+fn render_revision(
+    spec: &PresentationSpec,
+    original: &Path,
+    output: &Path,
+    page: usize,
+    redraw_page: bool,
+) -> Result<(), BrainError> {
     let slide = page
         .checked_sub(2)
         .and_then(|index| spec.slides.get(index))
         .ok_or_else(|| validation_error("请选择一张正文或附录页"))?;
-    let palette = Palette::for_theme(spec.theme);
-    let xml = slide_document(
-        palette.background,
-        &content_slide_shapes(slide, &palette),
-        page,
-        spec.slides.len() + 1,
-    );
     let target = format!("ppt/slides/slide{page}.xml");
     let zip_error = |error| BrainError::Internal(format!("PPTX 页面复制失败: {error}"));
     let mut source = ZipArchive::new(File::open(original)?).map_err(zip_error)?;
     source.by_name(&target).map_err(zip_error)?;
+    let mut replacements = BTreeMap::new();
+    if redraw_page {
+        let palette = Palette::for_theme(spec.theme);
+        let xml = slide_document(
+            palette.background,
+            &content_slide_shapes(slide, &palette),
+            page,
+            spec.slides.len() + 1,
+        );
+        replacements.insert(target, xml);
+    }
+    let note_target = format!("ppt/notesSlides/notesSlide{page}.xml");
+    let existing_parts = source
+        .file_names()
+        .map(str::to_owned)
+        .collect::<HashSet<_>>();
+    if existing_parts.contains(&note_target) {
+        replacements.insert(note_target, notes::document(&notes::content(slide)));
+    } else if !slide.speaker_notes.trim().is_empty() || !slide.source_notes.is_empty() {
+        // A text edit to an old deck may add its first speaker explanation.
+        // Add the necessary notes package parts without rerendering other pages.
+        add_first_page_notes(&mut source, page, slide, &mut replacements)?;
+    }
     let mut destination = ZipWriter::new(File::create(output)?);
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
     for index in 0..source.len() {
         let entry = source.by_index(index).map_err(zip_error)?;
-        if entry.name() == target {
-            write_part(&mut destination, options, &target, &xml)?;
+        if let Some(xml) = replacements.remove(entry.name()) {
+            write_part(&mut destination, options, entry.name(), &xml)?;
         } else {
             destination.raw_copy_file(entry).map_err(zip_error)?;
         }
     }
+    for (name, xml) in replacements {
+        write_part(&mut destination, options, &name, &xml)?;
+    }
     destination.finish().map_err(zip_error)?;
+    Ok(())
+}
+
+fn add_first_page_notes(
+    source: &mut ZipArchive<File>,
+    page: usize,
+    slide: &PresentationSlide,
+    replacements: &mut BTreeMap<String, String>,
+) -> Result<(), BrainError> {
+    let mut read = |name: &str| -> Result<String, BrainError> {
+        let mut text = String::new();
+        source
+            .by_name(name)
+            .map_err(|error| BrainError::Internal(format!("PPTX 备注接入失败: {error}")))?
+            .read_to_string(&mut text)?;
+        Ok(text)
+    };
+    let slide_rels = format!("ppt/slides/_rels/slide{page}.xml.rels");
+    let rels = read(&slide_rels)?.replace("</Relationships>", &format!(r#"<Relationship Id="rIdNotes" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide{page}.xml"/></Relationships>"#));
+    replacements.insert(slide_rels, rels);
+    let mut types = read("[Content_Types].xml")?;
+    let note_path = format!("/ppt/notesSlides/notesSlide{page}.xml");
+    types = types.replace("</Types>", &format!(r#"<Override PartName="{note_path}" ContentType="application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml"/></Types>"#));
+    if !types.contains("/ppt/notesMasters/notesMaster1.xml") {
+        types = types.replace("</Types>", r#"<Override PartName="/ppt/notesMasters/notesMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml"/></Types>"#);
+        let presentation = read("ppt/presentation.xml")?.replace("</p:sldMasterIdLst>", "</p:sldMasterIdLst><p:notesMasterIdLst><p:notesMasterId r:id=\"rIdNotesMaster\"/></p:notesMasterIdLst>");
+        replacements.insert("ppt/presentation.xml".into(), presentation);
+        let rels = read("ppt/_rels/presentation.xml.rels")?.replace("</Relationships>", r#"<Relationship Id="rIdNotesMaster" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster" Target="notesMasters/notesMaster1.xml"/></Relationships>"#);
+        replacements.insert("ppt/_rels/presentation.xml.rels".into(), rels);
+        replacements.insert(
+            "ppt/notesMasters/notesMaster1.xml".into(),
+            notes::MASTER.into(),
+        );
+        replacements.insert(
+            "ppt/notesMasters/_rels/notesMaster1.xml.rels".into(),
+            notes::MASTER_RELS.into(),
+        );
+    }
+    replacements.insert("[Content_Types].xml".into(), types);
+    replacements.insert(
+        format!("ppt/notesSlides/notesSlide{page}.xml"),
+        notes::document(&notes::content(slide)),
+    );
+    replacements.insert(
+        format!("ppt/notesSlides/_rels/notesSlide{page}.xml.rels"),
+        notes::relationships(page),
+    );
     Ok(())
 }
 

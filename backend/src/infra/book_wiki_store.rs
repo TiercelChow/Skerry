@@ -50,7 +50,10 @@ pub struct AgentEvidenceRef {
 
 mod adaptive;
 mod evidence;
+mod execution_recovery;
 pub(crate) use evidence::AgentRunCitation;
+#[cfg(test)]
+mod execution_recovery_tests;
 mod topic_review;
 pub use adaptive::{AdaptiveBudgetPolicy, AdaptiveRunBudget};
 pub(crate) use topic_review::topic_review_snapshot;
@@ -59,8 +62,9 @@ mod presentation_edit;
 pub(crate) use presentation_edit::PresentationArtifactRevision;
 mod research;
 pub(crate) use research::{
-    apply_report_review_edits, validate_plan as validate_research_plan, ReportReviewApproval,
-    ReportReviewEdit, ResearchAuthorCheckpoint, ResearchAuthorSource, ResearchChapter,
+    apply_report_review_edits, research_chapter_reader_view,
+    validate_plan as validate_research_plan, ReportReviewApproval, ReportReviewEdit,
+    ReportReviewReplay, ResearchAuthorCheckpoint, ResearchAuthorSource, ResearchChapter,
     ResearchManuscript, ResearchStageClaim,
 };
 mod source_impacts;
@@ -71,6 +75,7 @@ mod topic_pages;
 pub(crate) use source_impacts::backfill_source_impacts;
 pub(crate) use topic_book_build::TopicBookBuildClaim;
 pub(crate) use topic_catalog::read_topic_wiki_index;
+pub(crate) use topic_pages::TopicCompileClaim;
 pub(crate) use topic_pages::{read_topic_links, topic_id};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2358,29 +2363,17 @@ impl BookWikiStore {
 
     pub fn recover_interrupted_tasks(&self) -> Result<usize, BrainError> {
         let now = Utc::now().to_rfc3339();
-        self.db.with_connection(|conn| {
+        self.db.transaction(|conn| {
             conn.execute(
                 "UPDATE wiki_topic_pages SET running_attempt = NULL, attempt_deadline = NULL,
                    last_error = '服务重启中断了主题编译，可以重试' WHERE running_attempt IS NOT NULL",
                 [],
             )?;
             topic_book_build::mark_interrupted(conn, &now)?;
-            let recovered = conn.execute(
-                "UPDATE knowledge_tasks
-                 SET status = CASE WHEN cancel_requested = 1 THEN 'cancelled' ELSE 'queued' END,
-                     result_summary = CASE WHEN cancel_requested = 1
-                         THEN '任务在服务停止前收到取消请求' ELSE result_summary END,
-                     next_attempt_at = CASE WHEN cancel_requested = 1 THEN NULL ELSE ?1 END,
-                     lease_expires_at = NULL, last_heartbeat_at = NULL, updated_at = ?1
-                 WHERE status = 'running'",
-                params![now],
-            )?;
-            conn.execute(
-                "UPDATE agent_runs
-                 SET status = 'failed', error = '服务重启中断了本次运行', finished_at = ?1
-                 WHERE status = 'running'",
-                params![now],
-            )?;
+            let recovered = execution_recovery::recover_tasks(conn,false,&now)?;
+            let runs = conn.prepare("SELECT id FROM agent_runs WHERE status='running'")?
+                .query_map([], |row|row.get::<_,String>(0))?.collect::<Result<Vec<_>,_>>()?;
+            execution_recovery::interrupt_runs(conn,&runs,"服务重启中断了本次运行",&now)?;
             conn.execute(
                 "UPDATE skill_benchmark_runs
                  SET status = 'failed',
@@ -2449,21 +2442,8 @@ impl BookWikiStore {
 
     pub fn recover_expired_task_leases(&self) -> Result<usize, BrainError> {
         let now = Utc::now().to_rfc3339();
-        self.db.with_connection(|conn| {
-            Ok(conn.execute(
-                "UPDATE knowledge_tasks
-                 SET status = CASE WHEN cancel_requested = 1 THEN 'cancelled' ELSE 'queued' END,
-                     result_summary = CASE WHEN cancel_requested = 1
-                         THEN '任务在租约过期前收到取消请求'
-                         ELSE '上一次执行租约已过期，任务已重新排队' END,
-                     next_attempt_at = CASE WHEN cancel_requested = 1 THEN NULL ELSE ?1 END,
-                     lease_expires_at = NULL, last_heartbeat_at = NULL, updated_at = ?1
-                 WHERE status = 'running'
-                   AND lease_expires_at IS NOT NULL
-                   AND julianday(lease_expires_at) <= julianday(?1)",
-                params![now],
-            )?)
-        })
+        self.db
+            .transaction(|conn| execution_recovery::recover_tasks(conn, true, &now))
     }
 
     pub fn retry_or_fail_task_execution(

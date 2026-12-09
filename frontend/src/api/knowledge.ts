@@ -263,7 +263,8 @@ export interface ResearchStageContent {
 
 export interface ResearchUnpublishedOutput {
   run_id: string
-  kind: 'interrupted' | 'rejected'
+  kind: 'interrupted' | 'rejected' | 'author_draft'
+  author_chapters?: Array<{ run_id: string; title: string }>
   text: string
   stop_reason: string | null
 }

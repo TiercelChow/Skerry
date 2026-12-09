@@ -177,16 +177,39 @@ impl ResearchResources {
         }
     }
 
-    /// The final synthesis has one required `section_check` per saved chapter.
-    /// Unlike ordinary sections, its structural cost follows chapter count,
-    /// not the four evidence-coverage categories used by the tool budget.
-    pub fn fit_synthesis_output(
+    /// Whole-manuscript review returns one chapter decision and one check per
+    /// research topic. These cannot be dropped to fit a single output request.
+    pub fn fit_editorial_review_output(
         &mut self,
         profile: &RuntimeProfile,
         section_count: usize,
     ) -> Result<(), BrainError> {
+        self.fit_review_output(profile, section_count, 8192, 65536)
+    }
+
+    /// A scoped argument review has four checks and localized issues, rather
+    /// than one integration record per research note. Reserve only its scope.
+    pub fn fit_argument_review_output(
+        &mut self,
+        profile: &RuntimeProfile,
+        chapter_count: usize,
+        manuscript_tokens: u64,
+    ) -> Result<(), BrainError> {
+        // A compact verdict can require reading a long technical argument.
+        // This bounded planning allowance is not measured model reasoning use.
+        let reading_margin = manuscript_tokens.saturating_mul(3).clamp(2048, 16_384) as u32;
+        self.fit_review_output(profile, chapter_count, reading_margin, 16_384)
+    }
+
+    fn fit_review_output(
+        &mut self,
+        profile: &RuntimeProfile,
+        section_count: usize,
+        reasoning_floor: u32,
+        reasoning_ceiling: u32,
+    ) -> Result<(), BrainError> {
         let sections = u32::try_from(section_count.max(1)).map_err(|_| {
-            BrainError::KnowledgeValidation("研究主题数量超出综合输出预算的安全范围".into())
+            BrainError::KnowledgeValidation("编辑项目数量超出输出预算的安全范围".into())
         })?;
         let context = profile
             .provider_config
@@ -206,12 +229,12 @@ impl ResearchResources {
         let reasoning_margin = if reasoning_off {
             0
         } else {
-            (cap / 4).min(8192)
+            (cap / 4).min(reasoning_floor)
         };
         let body_room = cap.saturating_sub(structure.saturating_add(reasoning_margin));
         if body_room < minimum_body {
             return Err(BrainError::KnowledgeValidation(format!(
-                "(research_synthesis_output_hard_limit) {} 个研究主题的综合至少需要约 {} token 正文、{} token JSON/逐章对照结构与 {} token 推理规划余量，但当前单次有效输出上限仅 {}；已完成章节保留。请提高供应商最大输出、调整推理策略或把研究范围拆成独立任务，不能发送注定截断的同预算请求",
+                "(research_editorial_output_limit) {} 个章节/取证主题的全篇编辑至少需要约 {} token 正文、{} token JSON/逐项检查结构与 {} token 推理规划余量，但当前单次有效输出上限仅 {}；已完成章节保留。请提高供应商最大输出、调整推理策略或把研究范围拆成独立任务，不能发送注定截断的同预算请求",
                 sections, minimum_body, structure, reasoning_margin, cap,
             )));
         }
@@ -219,7 +242,8 @@ impl ResearchResources {
         let preferred_reasoning = if reasoning_off {
             0
         } else {
-            body.saturating_mul(2).clamp(8192, 65536)
+            body.saturating_mul(2)
+                .clamp(reasoning_floor, reasoning_ceiling)
         };
         let reasoning = preferred_reasoning.min(cap.saturating_sub(body.saturating_add(structure)));
         let output = body.saturating_add(structure).saturating_add(reasoning);
@@ -345,7 +369,7 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
-    fn test_synthesis_output_budget_adapts_to_section_count_or_fails_before_model_call() {
+    fn test_editorial_output_budget_adapts_to_item_count_or_fails_before_model_call() {
         let dir = tempfile::tempdir().unwrap();
         let store = BookWikiStore::new(Arc::new(
             SqliteStore::new(&dir.path().join("synthesis-output.db")).unwrap(),
@@ -378,7 +402,7 @@ mod tests {
             target_entry_ids: vec![],
         };
         let mut small = ResearchResources::new(&profile, None, Some(&question), 0);
-        small.fit_synthesis_output(&profile, 2).unwrap();
+        small.fit_editorial_review_output(&profile, 2).unwrap();
         assert_eq!(small.structure_output_tokens, 768);
         assert_eq!(small.content_output_tokens, 1_280);
         assert_eq!(small.output_tokens, 2_048);
@@ -389,17 +413,25 @@ mod tests {
         profile.provider_config = Some(provider.clone());
         let mut many = ResearchResources::new(&profile, None, Some(&question), 0);
         assert!(many
-            .fit_synthesis_output(&profile, 24)
+            .fit_editorial_review_output(&profile, 24)
             .unwrap_err()
             .to_string()
-            .contains("research_synthesis_output_hard_limit"));
+            .contains("research_editorial_output_limit"));
 
         provider.max_output_tokens = Some(65_536);
         profile.provider_config = Some(provider);
         let mut large = ResearchResources::new(&profile, None, Some(&question), 0);
-        large.fit_synthesis_output(&profile, 24).unwrap();
+        large.fit_editorial_review_output(&profile, 24).unwrap();
         assert!(large.output_tokens < 65_536);
         assert!(large.content_output_tokens >= 3_072);
+        let mut scoped = ResearchResources::new(&profile, None, Some(&question), 0);
+        scoped
+            .fit_argument_review_output(&profile, 1, 1024)
+            .unwrap();
+        assert_eq!(scoped.structure_output_tokens, 640);
+        assert_eq!(scoped.reasoning_output_tokens, 6_144);
+        assert!(scoped.output_tokens < large.output_tokens);
+        assert!(scoped.content_output_tokens >= 3_072);
     }
 
     #[test]

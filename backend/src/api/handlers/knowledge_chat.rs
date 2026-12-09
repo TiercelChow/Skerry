@@ -1,11 +1,12 @@
 use std::convert::Infallible;
+use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::State;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::Json;
-use futures::Stream;
+use futures::{FutureExt, Stream};
 use serde::Deserialize;
 
 use crate::core::book_wiki::KnowledgeChatStreamEvent;
@@ -34,26 +35,31 @@ pub async fn stream_knowledge_chat(
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let (events, receiver) = tokio::sync::mpsc::unbounded_channel();
     tokio::spawn(async move {
-        let result = if let Some(run_id) = request.resume_run_id.as_deref() {
-            ctx.book_wiki_service
-                .resume_qa_streaming(
-                    &request.knowledge_base_id,
-                    &request.question,
-                    request.conversation_id.as_deref(),
-                    run_id,
-                    events.clone(),
-                )
-                .await
-        } else {
-            ctx.book_wiki_service
-                .ask_streaming(
-                    &request.knowledge_base_id,
-                    &request.question,
-                    request.conversation_id.as_deref(),
-                    events.clone(),
-                )
-                .await
-        };
+        let result = AssertUnwindSafe(async {
+            if let Some(run_id) = request.resume_run_id.as_deref() {
+                ctx.book_wiki_service
+                    .resume_qa_streaming(
+                        &request.knowledge_base_id,
+                        &request.question,
+                        request.conversation_id.as_deref(),
+                        run_id,
+                        events.clone(),
+                    )
+                    .await
+            } else {
+                ctx.book_wiki_service
+                    .ask_streaming(
+                        &request.knowledge_base_id,
+                        &request.question,
+                        request.conversation_id.as_deref(),
+                        events.clone(),
+                    )
+                    .await
+            }
+        })
+        .catch_unwind()
+        .await
+        .unwrap_or_else(|panic| Err(crate::core::book_wiki::wiki_execution_panic(panic)));
         let terminal = match result {
             Ok(result) => KnowledgeChatStreamEvent::Completed { result },
             Err(error) => KnowledgeChatStreamEvent::Error {

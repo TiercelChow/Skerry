@@ -1,14 +1,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-use pulldown_cmark::{Event, Options, Parser, Tag};
+use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::{estimated_tokens, model_json, topic_pages, BookWikiService};
 use crate::error::BrainError;
 use crate::infra::book_wiki_store::{
-    AgentRunCitation, ReportReviewApproval, ReportReviewEdit, ResearchStageClaim,
+    AgentRunCitation, ReportReviewApproval, ReportReviewEdit, ReportReviewReplay,
+    ResearchStageClaim,
 };
 use crate::models::book_wiki::{KnowledgeTask, ResearchPlan, ResearchStageContent, RuntimeProfile};
 
@@ -18,6 +19,32 @@ const REVIEW_INPUT_LIMIT: u64 = 22_000;
 const REVIEW_OUTPUT_TOKENS: u32 = 8_192;
 const REVIEW_BLOCK_CHARACTERS: usize = 2_400;
 const REVIEW_PACKET_BLOCKS: usize = 24;
+const REVIEW_CONFIRMATION_PASSES: usize = 3;
+
+struct ReviewPolicy {
+    output_tokens: u32,
+    input_limit: u64,
+    timeout_seconds: u64,
+    bounded_extraction: bool,
+}
+
+fn review_policy(round: i64) -> ReviewPolicy {
+    if round == 1 {
+        ReviewPolicy {
+            output_tokens: REVIEW_OUTPUT_TOKENS,
+            input_limit: REVIEW_INPUT_LIMIT,
+            timeout_seconds: 180,
+            bounded_extraction: true,
+        }
+    } else {
+        ReviewPolicy {
+            output_tokens: 16_384,
+            input_limit: 96_000,
+            timeout_seconds: 480,
+            bounded_extraction: false,
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 struct ReviewBlock<'a> {
@@ -27,6 +54,8 @@ struct ReviewBlock<'a> {
     text: &'a str,
     table: bool,
     editable: bool,
+    section_start: usize,
+    section: &'a str,
 }
 
 #[derive(Deserialize)]
@@ -60,6 +89,18 @@ struct ReviewRound {
     issues: Vec<ReportIssue>,
 }
 
+struct ReviewSourceRead {
+    citation_index: usize,
+    text: String,
+}
+
+struct ReviewPacketPrompt {
+    prompt: String,
+    sources: BTreeMap<usize, String>,
+    limited: bool,
+    source_reads: Vec<ReviewSourceRead>,
+}
+
 struct ReportReviewContext<'a> {
     task: &'a KnowledgeTask,
     plan: &'a ResearchPlan,
@@ -68,6 +109,7 @@ struct ReportReviewContext<'a> {
     validation_run: &'a str,
     report_run: &'a str,
     citations: &'a [AgentRunCitation],
+    full_sources: &'a [AgentRunCitation],
 }
 
 fn invalid(message: impl Into<String>) -> BrainError {
@@ -76,6 +118,25 @@ fn invalid(message: impl Into<String>) -> BrainError {
 
 fn review_blocks(report: &str) -> Vec<ReviewBlock<'_>> {
     let mut blocks = Vec::new();
+    // Keep the title and preamble with the first authored chapter. Later H2
+    // chapters establish independent evidence scopes, including uncited rows.
+    let mut sections = vec![0];
+    let mut first_chapter = true;
+    for (event, range) in Parser::new_ext(report, Options::ENABLE_TABLES).into_offset_iter() {
+        if matches!(
+            event,
+            Event::Start(Tag::Heading {
+                level: HeadingLevel::H2,
+                ..
+            })
+        ) {
+            if first_chapter {
+                first_chapter = false;
+            } else {
+                sections.push(range.start);
+            }
+        }
+    }
     let mut covered_until = 0;
     let mut cursor = 0;
     let mut line = 1;
@@ -116,6 +177,10 @@ fn review_blocks(report: &str) -> Vec<ReviewBlock<'_>> {
                     &first[..end]
                 }
             };
+            let section = sections
+                .partition_point(|&offset| offset <= start)
+                .saturating_sub(1);
+            let section_start = sections[section];
             blocks.push(ReviewBlock {
                 id: blocks.len() + 1,
                 line,
@@ -123,6 +188,9 @@ fn review_blocks(report: &str) -> Vec<ReviewBlock<'_>> {
                 text,
                 table,
                 editable,
+                section_start,
+                section: &report
+                    [section_start..sections.get(section + 1).copied().unwrap_or(report.len())],
             });
             start += text.len();
         }
@@ -130,20 +198,23 @@ fn review_blocks(report: &str) -> Vec<ReviewBlock<'_>> {
     blocks
 }
 
-fn review_input_limit(profile: &RuntimeProfile) -> u64 {
-    let cap = super::effective_output_cap(profile, Some(REVIEW_OUTPUT_TOKENS))
-        .unwrap_or(REVIEW_OUTPUT_TOKENS);
+fn review_input_limit(profile: &RuntimeProfile, output_tokens: u32, input_limit: u64) -> u64 {
+    let cap = super::effective_output_cap(profile, Some(output_tokens)).unwrap_or(output_tokens);
     let context = profile
         .provider_config
         .as_ref()
-        .and_then(|provider| provider.context_window)
-        .unwrap_or(32_768);
-    let reserve = cap.min(context / 3);
-    u64::from(context.saturating_sub(reserve).saturating_sub(2_048)).min(REVIEW_INPUT_LIMIT)
+        .and_then(|provider| provider.context_window);
+    let capacity = crate::models::agent_budget::context_capacity(context);
+    let reserve = u64::from(cap).min(capacity.saturating_sub(4_096));
+    capacity
+        .saturating_sub(reserve)
+        .saturating_sub(2_048)
+        .min(input_limit)
 }
 
 fn block_card(block: &ReviewBlock<'_>) -> Value {
-    json!({"block":block.id,"line":block.line,"text":block.text})
+    json!({"block":block.id,"line":block.line,"text":block.text,
+        "section_citations":topic_pages::citation_numbers(block.section)})
 }
 
 fn packet_ranges(blocks: &[ReviewBlock<'_>], budget: u64) -> Vec<Range<usize>> {
@@ -152,7 +223,11 @@ fn packet_ranges(blocks: &[ReviewBlock<'_>], budget: u64) -> Vec<Range<usize>> {
     let mut size = 0;
     for (index, block) in blocks.iter().enumerate() {
         let cost = estimated_tokens(&block_card(block).to_string()) + 2;
-        if index > start && (size + cost > budget || index - start == REVIEW_PACKET_BLOCKS) {
+        if index > start
+            && (size + cost > budget
+                || index - start == REVIEW_PACKET_BLOCKS
+                || block.section_start != blocks[start].section_start)
+        {
             ranges.push(start..index);
             start = index;
             size = 0;
@@ -180,7 +255,7 @@ fn packet_prompt(
     limit: u64,
     confirmation: bool,
     reconsideration: bool,
-) -> Result<(String, BTreeMap<usize, String>, bool), BrainError> {
+) -> Result<ReviewPacketPrompt, BrainError> {
     let cards = blocks.iter().map(block_card).collect::<Vec<_>>();
     let task = context.task;
     let requested_scope: String = task.description.chars().take(1_000).collect();
@@ -199,7 +274,8 @@ fn packet_prompt(
     if confirmation {
         prefix.push_str("本轮复核已经改过的文字。只评价每段 revised 中的修改是否有原文依据，是否与该段剩余文字相接，是否留下原来要解决的事实错误。text 的其他内容提供上下文。\n\n");
     } else if reconsideration {
-        prefix.push_str("上一轮留下了暂时未能修改的怀疑，见 review_reconsideration。逐项核对被指出的原句和实际原文。若原文确实支持现稿，撤回误判。公式按输入逐步复算，再判断是否与原文矛盾。若查到确切错误，给出能直接放回原处的修订。仍无法确认的实质缺口保留为意见。\n\n");
+        prefix.push_str("本轮终审裁决快筛提出的全部怀疑和修订建议，见 review_reconsideration。意见与建议不是事实证明，须重新对照原句、完整的本轮来源和实际限制。撤回原文支持的内容及快筛误判；也不能把快筛的修订不加核对地照抄。算式先按单位、取整和前提逐步复算，注意等价的拆分写法；书内的实验、开发或假设编号是对象标识，不等同于本报告的 [S<n>] 引用。若有确切错误，给出能直接放回原处且原文支持的修订。来源只是节选时，不以缺少某个细节证明整份报告错误；仍无法确认的实质缺口保留为意见。\n\n");
+        prefix.push_str("对于没有依据的精确数值、对象编号、实现细节或收益状态，先查找本轮所有实际提供的来源，而不只读原句旁边的编号。若原文已支持核心机制、但未确认某个附加细节，可以给出有正向原文引语支持的限定性修订，并明确该细节尚待核对；不得把未知说成已证实错误，也不得用泛化或删除研究目标所必需的条件来掩盖实质证据缺口。\n\n");
     }
     prefix.push_str("<report_review>\n");
     let mut remaining = limit
@@ -207,19 +283,62 @@ fn packet_prompt(
         .ok_or_else(|| invalid("报告审稿输入超过当前模型容量，已保存报告草稿"))?;
     let referenced = blocks
         .iter()
+        .flat_map(|block| topic_pages::citation_numbers(block.section))
+        .collect::<BTreeSet<_>>();
+    let direct = blocks
+        .iter()
         .flat_map(|block| topic_pages::citation_numbers(block.text))
         .collect::<BTreeSet<_>>();
     let mut sources = BTreeMap::new();
     let mut sent_cards = Vec::new();
     let mut excerpts_limited = false;
-    let mut ordered: Vec<_> = context.citations.iter().collect();
-    ordered.sort_by_key(|citation| !referenced.contains(&citation.citation_index));
+    let expanded = confirmation || reconsideration;
+    let mut source_reads = Vec::new();
+    let available = if expanded {
+        context.full_sources
+    } else {
+        context.citations
+    };
+    let mut ordered: Vec<_> = available.iter().collect();
+    ordered.sort_by_key(|citation| {
+        (
+            !direct.contains(&citation.citation_index),
+            !referenced.contains(&citation.citation_index),
+        )
+    });
+    let mut previews = ordered
+        .iter()
+        .filter(|source| referenced.contains(&source.citation_index))
+        .map(|source| {
+            let cited = blocks
+                .iter()
+                .filter(|block| {
+                    topic_pages::citation_numbers(block.text).contains(&source.citation_index)
+                })
+                .map(|block| block.text)
+                .collect::<Vec<_>>();
+            let focus = if cited.is_empty() {
+                blocks.iter().map(|block| block.text).collect::<Vec<_>>()
+            } else {
+                cited
+            }
+            .join("\n");
+            let excerpt = super::topic_review::review_excerpt(&focus, &source.content_md);
+            let cost = estimated_tokens(&source_card(source, &excerpt).to_string()) + 2;
+            (source.citation_index, (excerpt, cost))
+        })
+        .collect::<BTreeMap<_, _>>();
+    let mut reserved = previews.values().map(|(_, cost)| cost).sum::<u64>();
     let mut mandatory_left = referenced.len();
     for citation in ordered {
         let mandatory = referenced.contains(&citation.citation_index);
+        let preview = previews.remove(&citation.citation_index);
         let full = source_card(citation, &citation.content_md);
         let max_cost = if mandatory {
-            let allowed = remaining / mandatory_left.max(1) as u64;
+            reserved = reserved.saturating_sub(preview.as_ref().map_or(0, |(_, cost)| *cost));
+            let allowed = remaining
+                .saturating_sub(reserved)
+                .max(remaining / mandatory_left.max(1) as u64);
             mandatory_left = mandatory_left.saturating_sub(1);
             allowed
         } else {
@@ -229,33 +348,38 @@ fn packet_prompt(
         if full_cost <= max_cost {
             sent_cards.push(full);
             sources.insert(citation.citation_index, citation.content_md.clone());
+            if expanded && citation.kind != "external" {
+                source_reads.push(ReviewSourceRead {
+                    citation_index: citation.citation_index,
+                    text: citation.content_md.clone(),
+                });
+            }
             remaining -= full_cost;
         } else if mandatory {
             excerpts_limited = true;
-            let focus = blocks
-                .iter()
-                .filter(|block| {
-                    topic_pages::citation_numbers(block.text).contains(&citation.citation_index)
-                })
-                .map(|block| block.text)
-                .collect::<Vec<_>>()
-                .join("\n");
-            let excerpt = super::topic_review::review_excerpt(&focus, &citation.content_md);
+            let (excerpt, _) = preview.ok_or_else(|| invalid("报告来源节选目录不完整"))?;
             let card = source_card(citation, &excerpt);
             let cost = estimated_tokens(&card.to_string()) + 2;
             if cost <= max_cost && !excerpt.trim().is_empty() {
                 sent_cards.push(card);
-                sources.insert(citation.citation_index, excerpt);
+                sources.insert(citation.citation_index, excerpt.clone());
+                if expanded && citation.kind != "external" {
+                    source_reads.push(ReviewSourceRead {
+                        citation_index: citation.citation_index,
+                        text: excerpt,
+                    });
+                }
                 remaining -= cost;
             }
         }
     }
     input["sources"] = json!(sent_cards);
-    Ok((
-        format!("{prefix}{input}\n</report_review>"),
+    Ok(ReviewPacketPrompt {
+        prompt: format!("{prefix}{input}\n</report_review>"),
         sources,
-        excerpts_limited,
-    ))
+        limited: excerpts_limited,
+        source_reads,
+    })
 }
 
 fn without_repeated_context<'a>(replacement: &'a str, before: &str, after: &str) -> &'a str {
@@ -287,6 +411,31 @@ fn matches_source_quote(mut source: &str, quote: &str) -> bool {
         source = &source[offset + part.len()..];
         true
     })
+}
+
+fn table_signature(row: &str) -> (usize, bool, bool) {
+    let row = row.trim();
+    let (mut separators, mut first, mut last) = (0, false, false);
+    let mut escaped = false;
+    for (offset, character) in row.char_indices() {
+        if character == '\\' {
+            escaped = !escaped;
+            continue;
+        }
+        if character == '|' && !escaped {
+            separators += 1;
+            first |= offset == 0;
+            last = offset + 1 == row.len();
+        }
+        escaped = false;
+    }
+    (separators, first, last)
+}
+
+fn preserves_table_row(block: &ReviewBlock<'_>, location: Range<usize>, replacement: &str) -> bool {
+    let mut revised = block.text.to_owned();
+    revised.replace_range(location, replacement);
+    table_signature(block.text) == table_signature(&revised)
 }
 
 fn parse_review(
@@ -333,7 +482,7 @@ fn parse_review(
                 _ => return Err(invalid_locator()),
             };
             if issue.citation.is_some() && grounded.is_none() {
-                return Err(invalid_locator());
+                return Err(invalid(format!("审稿第 {} 项的 source_quote 未能在本轮提供的 [S{}] 原文中逐字定位。请重新复制原文，保留空格、代码标记与标点；无法确认时撤回修订或将 citation、source_quote、replacement 全部填 null。",issue.block,issue.citation.unwrap_or_default())));
             }
             let start = block.start + offset;
             let location = start..start + issue.quote.len();
@@ -371,7 +520,7 @@ fn parse_review(
                         || replacement.chars().count() > 500
                         || replacement.contains(['\n', '\r'])
                         || issue.quote.contains(['\n', '\r'])
-                        || (block.table && (replacement.contains('|') || issue.quote.contains('|')))
+                        || (block.table && !preserves_table_row(block, offset..offset + issue.quote.len(), &replacement))
                         || (changes_references && (!new_references.contains(&source_index)
                             || new_references.difference(&old_references).any(|number|*number != source_index)))
                     {
@@ -382,7 +531,7 @@ fn parse_review(
                         end: location.end,
                         expected: issue.quote,
                         replacement,
-                        source_index,
+                        source_indices: BTreeSet::from([source_index]),
                     })
                 })
                 .transpose()?;
@@ -394,6 +543,27 @@ fn parse_review(
             })
         })
         .collect()
+}
+
+fn parse_review_packet(
+    answer: &str,
+    blocks: &[ReviewBlock<'_>],
+    sources: &BTreeMap<usize, String>,
+    markdown: &str,
+) -> Result<Vec<ReportIssue>, BrainError> {
+    let issues = parse_review(answer, blocks, sources)?;
+    let mut edits = issues
+        .iter()
+        .filter_map(|issue| issue.edit.clone())
+        .collect::<Vec<_>>();
+    edits.sort_by_key(|edit| edit.start);
+    edits.dedup();
+    if !edits.is_empty() {
+        // Reject markup changes and overlapping edits inside this packet's
+        // repair loop, before paying to review the remaining report packets.
+        crate::infra::book_wiki_store::apply_report_review_edits(markdown, &edits)?;
+    }
+    Ok(issues)
 }
 
 fn revised_ranges(edits: &[ReportReviewEdit]) -> Vec<Range<usize>> {
@@ -408,6 +578,54 @@ fn revised_ranges(edits: &[ReportReviewEdit]) -> Vec<Range<usize>> {
             start..revised_end
         })
         .collect()
+}
+
+fn refine_review_edits(
+    original: &str,
+    edits: &[ReportReviewEdit],
+    candidate: &str,
+    corrections: &[ReportReviewEdit],
+) -> Result<Vec<ReportReviewEdit>, BrainError> {
+    use crate::infra::book_wiki_store::apply_report_review_edits;
+    if apply_report_review_edits(original, edits)? != candidate {
+        return Err(invalid("复核修订的初稿版本不一致"));
+    }
+    let corrected = apply_report_review_edits(candidate, corrections)?;
+    if corrected == candidate {
+        return Err(invalid("复核修订没有产生有效变化，已保留当前稿和取证"));
+    }
+    let mut refined = edits.to_vec();
+    let mut located = 0;
+    for (edit, range) in refined.iter_mut().zip(revised_ranges(edits)) {
+        let mut replacement = String::new();
+        let mut offset = 0;
+        for correction in corrections
+            .iter()
+            .filter(|correction| range.start <= correction.start && correction.end <= range.end)
+        {
+            let start = correction.start - range.start;
+            let end = correction.end - range.start;
+            if offset > start
+                || edit.replacement.get(start..end) != Some(correction.expected.as_str())
+            {
+                return Err(invalid("复核修订重叠或无法定位到当前修改"));
+            }
+            replacement.push_str(&edit.replacement[offset..start]);
+            replacement.push_str(&correction.replacement);
+            offset = end;
+            edit.source_indices.extend(&correction.source_indices);
+            located += 1;
+        }
+        replacement.push_str(&edit.replacement[offset..]);
+        edit.replacement = replacement;
+    }
+    if located != corrections.len() {
+        return Err(invalid("复核修订超出原修改范围，已保留当前稿和取证"));
+    }
+    if apply_report_review_edits(original, &refined)? != corrected {
+        return Err(invalid("复核修订无法与原报告安全合并"));
+    }
+    Ok(refined)
 }
 
 fn overlaps(left: &Range<usize>, right: &Range<usize>) -> bool {
@@ -437,6 +655,9 @@ impl BookWikiService {
             return Ok(None);
         }
         let citations = self.store.list_agent_run_citations(report_run)?;
+        let full_sources =
+            self.store
+                .prepare_report_review_sources(claim, validation_run, report_run)?;
         let context = ReportReviewContext {
             task,
             plan,
@@ -445,23 +666,19 @@ impl BookWikiService {
             validation_run,
             report_run,
             citations: &citations,
+            full_sources: &full_sources,
         };
         let mut round = self
             .review_report_round(&context, &report.content_md, &[], &[])
             .await?;
-        let (mut repairable, blockers): (Vec<_>, Vec<_>) = round
-            .issues
-            .into_iter()
-            .partition(|issue| issue.edit.is_some());
-        if !blockers.is_empty() {
+        if !round.issues.is_empty() {
             let checked = self
-                .review_report_round(&context, &report.content_md, &[], &blockers)
+                .review_report_round(&context, &report.content_md, &[], &round.issues)
                 .await?;
-            repairable.extend(checked.issues);
+            round.issues = checked.issues;
             round.runs.extend(checked.runs);
             round.excerpts_limited |= checked.excerpts_limited;
         }
-        round.issues = repairable;
         let mut edits = Vec::new();
         for issue in &round.issues {
             let Some(edit) = &issue.edit else {
@@ -472,19 +689,40 @@ impl BookWikiService {
         edits.sort_by_key(|edit| edit.start);
         edits.dedup();
         if !edits.is_empty() {
-            let candidate = crate::infra::book_wiki_store::apply_report_review_edits(
-                &report.content_md,
-                &edits,
-            )?;
-            let changed = revised_ranges(&edits);
-            let checked = self
-                .review_report_round(&context, &candidate, &changed, &[])
-                .await?;
-            if !checked.issues.is_empty() {
-                return Err(review_blocked(&checked.issues));
+            for pass in 0..REVIEW_CONFIRMATION_PASSES {
+                self.store.append_agent_run_event(validation_run,"run.phase_changed",Some("validating"),
+                    &format!("正在进行修订复核第 {}/{} 轮",pass+1,REVIEW_CONFIRMATION_PASSES),
+                    &json!({"review_confirmation_pass":pass+1,"max_passes":REVIEW_CONFIRMATION_PASSES}))?;
+                let candidate = crate::infra::book_wiki_store::apply_report_review_edits(
+                    &report.content_md,
+                    &edits,
+                )?;
+                let changed = revised_ranges(&edits);
+                let checked = self
+                    .review_report_round(&context, &candidate, &changed, &[])
+                    .await?;
+                round.runs.extend(checked.runs);
+                round.excerpts_limited |= checked.excerpts_limited;
+                if checked.issues.is_empty() {
+                    break;
+                }
+                if pass + 1 == REVIEW_CONFIRMATION_PASSES {
+                    return Err(review_blocked(&checked.issues));
+                }
+                let mut corrections = checked
+                    .issues
+                    .iter()
+                    .map(|issue| {
+                        issue
+                            .edit
+                            .clone()
+                            .ok_or_else(|| review_blocked(&checked.issues))
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                corrections.sort_by_key(|edit| edit.start);
+                corrections.dedup();
+                edits = refine_review_edits(&report.content_md, &edits, &candidate, &corrections)?;
             }
-            round.runs.extend(checked.runs);
-            round.excerpts_limited |= checked.excerpts_limited;
         }
         Ok(Some(ReportReviewApproval {
             report_run_id: report_run.to_owned(),
@@ -529,19 +767,12 @@ impl BookWikiService {
         if blocks.is_empty() {
             return Err(invalid("报告缺少可审查的 Markdown 正文"));
         }
-        let limit = review_input_limit(context.profile);
+        let policy = review_policy(round);
+        let limit = review_input_limit(context.profile, policy.output_tokens, policy.input_limit);
         let body_limit = limit.saturating_sub(estimated_tokens(REVIEW_RULES) + 384) * 2 / 3;
-        let (tables, prose): (Vec<_>, Vec<_>) = blocks
-            .iter()
-            .copied()
-            .partition(|block| blocks.len() > REVIEW_PACKET_BLOCKS && block.table);
-        let packets = [&tables[..], &prose[..]]
+        let packets = packet_ranges(&blocks, body_limit)
             .into_iter()
-            .flat_map(|blocks| {
-                packet_ranges(blocks, body_limit)
-                    .into_iter()
-                    .map(move |range| &blocks[range])
-            })
+            .map(|range| &blocks[range])
             .collect::<Vec<_>>();
         let packet_count = packets.len();
         let mut result = ReviewRound {
@@ -556,8 +787,12 @@ impl BookWikiService {
                 context.validation_run,
                 context.report_run,
             )?;
-            let (prompt, originals, limited) =
-                packet_prompt(context, slice, limit, confirmation, reconsideration)?;
+            let ReviewPacketPrompt {
+                prompt,
+                sources: originals,
+                limited,
+                source_reads,
+            } = packet_prompt(context, slice, limit, confirmation, reconsideration)?;
             let prompt = if confirmation {
                 let amendments = slice
                     .iter()
@@ -580,7 +815,7 @@ impl BookWikiService {
             } else if reconsideration {
                 let issues = blockers.iter().filter(|issue|slice.iter().any(|block|
                     overlaps(&issue.location, &(block.start..block.start+block.text.len()))))
-                    .map(|issue|json!({"line":issue.line,"quote":&markdown[issue.location.clone()],"reason":issue.reason}))
+                    .map(|issue|json!({"line":issue.line,"quote":&markdown[issue.location.clone()],"reason":issue.reason,"proposed_replacement":issue.edit.as_ref().map(|edit|&edit.replacement)}))
                     .collect::<Vec<_>>();
                 format!(
                     "{prompt}\n<review_reconsideration>\n{}\n</review_reconsideration>",
@@ -589,6 +824,35 @@ impl BookWikiService {
             } else {
                 prompt
             };
+            // Register only actual source text in this packet, not all bodies
+            // loaded as candidates. Existing report numbering is inherited.
+            for read in source_reads {
+                let source = context
+                    .full_sources
+                    .iter()
+                    .find(|source| source.citation_index == read.citation_index)
+                    .ok_or_else(|| invalid("报告补读来源编号不对应"))?;
+                let byte = source
+                    .content_md
+                    .find(&read.text)
+                    .ok_or_else(|| invalid("报告补读片段不是同版本原文的连续区间"))?;
+                let mut offset = source.content_md[..byte].chars().count();
+                let characters = read.text.chars().collect::<Vec<_>>();
+                for chunk in characters.chunks(12_000) {
+                    let text = chunk.iter().collect::<String>();
+                    let index = self.store.record_visible_agent_evidence(
+                        context.validation_run,
+                        &source.kind,
+                        &source.object_id,
+                        &source.version_id,
+                        &json!({"content_md":text,"offset_chars":offset,"origin":"report_review"}),
+                    )?;
+                    if index != source.citation_index {
+                        return Err(invalid("报告补读的引用编号发生变化"));
+                    }
+                    offset += chunk.len();
+                }
+            }
             let mut output = None;
             let mut retry = None;
             for attempt in 0..=1 {
@@ -601,7 +865,7 @@ impl BookWikiService {
                 let budget = topic_pages::topic_output_budget(
                     context.profile,
                     &prompt,
-                    REVIEW_OUTPUT_TOKENS,
+                    policy.output_tokens,
                 )?;
                 let input = json!({
                     "knowledge_task_id": context.task.id,
@@ -613,8 +877,8 @@ impl BookWikiService {
                     "review_packets": packet_count,
                     "review_packet_first_line": slice[0].line,
                     "request_max_output_tokens": budget,
-                    "request_timeout_seconds": 180,
-                    "bounded_extraction": context.profile.provider_config.as_ref()
+                    "request_timeout_seconds": policy.timeout_seconds,
+                    "bounded_extraction": policy.bounded_extraction && context.profile.provider_config.as_ref()
                         .is_some_and(|provider|provider.reasoning_policy=="auto"),
                 });
                 self.store.append_agent_run_event(
@@ -624,6 +888,52 @@ impl BookWikiService {
                     &format!("正在独立核对报告第 {}/{} 组段落", index + 1, packet_count),
                     &input,
                 )?;
+                for saved in self.store.find_saved_report_review_packets(
+                    &context.task.id,
+                    context.report_run,
+                    round,
+                    &prompt,
+                )? {
+                    let Some(answer) = saved
+                        .output
+                        .as_ref()
+                        .and_then(|value| value["answer"].as_str())
+                    else {
+                        continue;
+                    };
+                    let Ok(issues) = parse_review_packet(answer, slice, &originals, markdown)
+                    else {
+                        continue;
+                    };
+                    // Replayed repairs remain proposals: they go through the
+                    // same bounded refinement and final confirmation. Never
+                    // freeze an unresolved evidence gap into the checkpoint.
+                    if round != 1 && issues.iter().any(|issue| issue.edit.is_none()) {
+                        continue;
+                    }
+                    let run = self.store.replay_report_review_packet(
+                        context.claim,
+                        context.validation_run,
+                        context.report_run,
+                        ReportReviewReplay {
+                            source_run: &saved.id,
+                            prompt: &prompt,
+                            input: &input,
+                        },
+                    )?;
+                    self.store.append_agent_run_event(
+                        context.validation_run,
+                        "run.phase_changed",
+                        Some("validating"),
+                        &format!("已本地复验并复用审稿第 {}/{} 组", index + 1, packet_count),
+                        &json!({"revalidated_review_run_id":saved.id,"run_id":run}),
+                    )?;
+                    output = Some((run, issues));
+                    break;
+                }
+                if output.is_some() {
+                    break;
+                }
                 let (run, answer) = self
                     .run_audited(
                         &context.task.knowledge_base_id,
@@ -634,7 +944,7 @@ impl BookWikiService {
                         None,
                     )
                     .await?;
-                match parse_review(&answer, slice, &originals) {
+                match parse_review_packet(&answer, slice, &originals, markdown) {
                     Ok(mut issues) => {
                         issues.retain(|issue| in_scope(&issue.location));
                         output = Some((run, issues));
@@ -680,9 +990,131 @@ fn review_blocked(issues: &[ReportIssue]) -> BrainError {
 mod tests {
     use super::*;
 
+    #[test]
+    fn test_review_adjudication_and_confirmation_allow_reasoning_with_larger_budgets() {
+        let screening = review_policy(1);
+        assert!(screening.bounded_extraction);
+        for round in [2, 3] {
+            let policy = review_policy(round);
+            assert!(!policy.bounded_extraction);
+            assert!(policy.output_tokens > screening.output_tokens);
+            assert!(policy.input_limit > screening.input_limit);
+            assert!(policy.timeout_seconds > screening.timeout_seconds);
+        }
+    }
+
+    #[test]
+    fn test_review_evidence_budget_uses_declared_capacity_and_reserves_the_reply_space() {
+        let fixture = crate::core::book_wiki::topic_page_tests::Fixture::new();
+        let mut profile = fixture.service.active_runtime_profile().unwrap();
+        profile.provider_config = Some(crate::models::book_wiki::ModelProviderProfile {
+            provider_id: "test".into(),
+            display_name: "test".into(),
+            api_protocol: "openai-completions".into(),
+            base_url: "https://never-contact.example/v1".into(),
+            model: "test".into(),
+            credential_source: "environment".into(),
+            api_key_env: "UNUSED".into(),
+            api_key_configured: false,
+            enabled: true,
+            context_window: Some(1_000_000),
+            max_output_tokens: Some(65_536),
+            reasoning_policy: "auto".into(),
+            revision: 1,
+            updated_at: String::new(),
+        });
+        let policy = review_policy(3);
+        assert_eq!(
+            review_input_limit(&profile, policy.output_tokens, policy.input_limit),
+            96_000
+        );
+        profile.provider_config.as_mut().unwrap().context_window = None;
+        assert_eq!(
+            review_input_limit(&profile, policy.output_tokens, policy.input_limit),
+            96_000,
+            "未声明容量应复用统一的应用预算，不能暗中退回 32k"
+        );
+        profile.provider_config.as_mut().unwrap().context_window = Some(32_768);
+        let limit = review_input_limit(&profile, policy.output_tokens, policy.input_limit);
+        assert!(limit + u64::from(policy.output_tokens) + 2_048 <= 32_768);
+    }
+
     const BAD: &str = "过期读取与策略选择无关";
     const FIX: &str = "过期校验由读路径负责，改变淘汰策略是否影响过期读取率仍待实测";
     const SOURCE: &str = "切换淘汰策略不能替代 TTL 修复";
+
+    #[test]
+    fn test_review_refinement_composes_utf8_ranges_and_keeps_both_grounding_sources() {
+        let original = "中文起点。错误判断。[S1]\n\n尾巴";
+        let start = original.find("错误判断").unwrap();
+        let edits = vec![ReportReviewEdit {
+            start,
+            end: start + "错误判断".len(),
+            expected: "错误判断".into(),
+            replacement: "中间判断：无条件有效[S2]".into(),
+            source_indices: BTreeSet::from([2]),
+        }];
+        let candidate =
+            crate::infra::book_wiki_store::apply_report_review_edits(original, &edits).unwrap();
+        let start = candidate.find("无条件有效").unwrap();
+        let correction = ReportReviewEdit {
+            start,
+            end: start + "无条件有效".len(),
+            expected: "无条件有效".into(),
+            replacement: "只有证据满足时有效[S3]".into(),
+            source_indices: BTreeSet::from([3]),
+        };
+        let refined = refine_review_edits(
+            original,
+            &edits,
+            &candidate,
+            std::slice::from_ref(&correction),
+        )
+        .unwrap();
+        assert_eq!(refined[0].source_indices, BTreeSet::from([2, 3]));
+        assert_eq!(
+            crate::infra::book_wiki_store::apply_report_review_edits(original, &refined).unwrap(),
+            "中文起点。中间判断：只有证据满足时有效[S3][S2]。[S1]\n\n尾巴"
+        );
+        assert!(refine_review_edits(
+            original,
+            &edits,
+            &candidate,
+            &[correction.clone(), correction]
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn test_review_refinement_rejects_no_progress_and_edits_outside_the_revised_span() {
+        let original = "错误判断。[S1]\n\n保留的邻段。";
+        let edits = vec![ReportReviewEdit {
+            start: 0,
+            end: "错误判断".len(),
+            expected: "错误判断".into(),
+            replacement: "带条件的判断".into(),
+            source_indices: BTreeSet::from([1]),
+        }];
+        let candidate =
+            crate::infra::book_wiki_store::apply_report_review_edits(original, &edits).unwrap();
+        let noop = ReportReviewEdit {
+            start: 0,
+            end: "带条件的判断".len(),
+            expected: "带条件的判断".into(),
+            replacement: "带条件的判断".into(),
+            source_indices: BTreeSet::from([1]),
+        };
+        assert!(refine_review_edits(original, &edits, &candidate, &[noop]).is_err());
+        let start = candidate.find("保留的邻段").unwrap();
+        let outside = ReportReviewEdit {
+            start,
+            end: start + "保留的邻段".len(),
+            expected: "保留的邻段".into(),
+            replacement: "不应被修改".into(),
+            source_indices: BTreeSet::from([1]),
+        };
+        assert!(refine_review_edits(original, &edits, &candidate, &[outside]).is_err());
+    }
 
     #[test]
     fn test_report_audit_keeps_neighboring_clauses_and_punctuation_once() {
@@ -735,6 +1167,181 @@ mod tests {
         assert_eq!(&report[edit.start..edit.end], BAD);
         assert_eq!(edit.replacement, FIX);
         assert_eq!(affected.line, 7);
+    }
+
+    #[test]
+    fn test_report_audit_accepts_a_grounded_row_revision_without_changing_columns() {
+        let report = "| 对象 | 机制 | 证据状态 |\n| --- | --- | --- |\n| 北辰 Cache | 降低查询延迟 | 已证实 [S1] |\n";
+        let blocks = review_blocks(report);
+        let row = blocks.last().unwrap();
+        let source = "机制推测降低查询延迟，尚未测量收益。";
+        let response = json!({"issues":[{"block":row.id,"quote":"北辰 Cache | 降低查询延迟 | 已证实",
+            "reason":"机制判断未经过收益测量。","citation":1,"source_quote":source,
+            "replacement":"北辰 Cache | 降低查询延迟 | 待验证"}]});
+        let issues = parse_review(
+            &response.to_string(),
+            &blocks,
+            &BTreeMap::from([(1, source.into())]),
+        )
+        .unwrap();
+        let edited = crate::infra::book_wiki_store::apply_report_review_edits(
+            report,
+            &[issues[0].edit.clone().unwrap()],
+        )
+        .unwrap();
+        assert!(edited.contains("| 北辰 Cache | 降低查询延迟 | 待验证 [S1] |"));
+        assert_eq!(edited.lines().count(), report.lines().count());
+    }
+
+    #[test]
+    fn test_report_audit_rejects_row_revisions_that_add_remove_or_escape_a_separator() {
+        let report = "| 对象 | 状态 |\n| --- | --- |\n| 北辰 Cache | 已证实 [S1] |\n";
+        let blocks = review_blocks(report);
+        let source = "机制仍待验证。";
+        for replacement in [
+            "北辰 Cache | 待验证 | 新列",
+            "北辰 Cache 待验证",
+            "北辰 Cache \\| 待验证",
+            "北辰 Cache | 待验证\n新行",
+        ] {
+            let response = json!({"issues":[{"block":blocks.last().unwrap().id,"quote":"北辰 Cache | 已证实",
+                "reason":"机制仍待验证。","citation":1,"source_quote":source,"replacement":replacement}]});
+            assert!(
+                parse_review(
+                    &response.to_string(),
+                    &blocks,
+                    &BTreeMap::from([(1, source.into())])
+                )
+                .is_err(),
+                "{replacement}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_report_audit_counts_escaped_table_separators_and_keeps_outer_boundaries() {
+        assert_eq!(table_signature("| A\\|B | 条件 |"), (3, true, true));
+        assert_eq!(table_signature("| A\\\\|B | 条件 |"), (4, true, true));
+        assert_eq!(table_signature("| 条件 | A\\|"), (2, true, false));
+        assert_ne!(table_signature("| A | B |"), table_signature("A | B | C |"));
+    }
+
+    #[test]
+    fn test_report_review_packets_keep_section_context_for_uncited_table_rows() {
+        let markdown = "# 报告\n\n## 延迟\n\n延迟实测见 [S9]。\n\n| 机制 | 状态 |\n| --- | --- |\n| 缓存 | 实测 |\n\n## 时效\n\n| 条件 | 状态 |\n| --- | --- |\n| TTL | 待测 |\n\n时效边界与限制见 [S3]。\n";
+        let blocks = review_blocks(markdown);
+        let row = blocks
+            .iter()
+            .find(|block| block.text.contains("TTL"))
+            .unwrap();
+        assert_eq!(block_card(row)["section_citations"], json!([3]));
+        assert_eq!(packet_ranges(&blocks, u64::MAX).len(), 2);
+    }
+
+    #[test]
+    fn test_report_audit_checks_markup_inside_the_current_packet_repair_boundary() {
+        let report = "| 条件 | 结论 |\n| --- | --- |\n| 线上 | 待验证 [S1] |";
+        let blocks = review_blocks(report);
+        let source = "该场景仍需验证。";
+        let sources = BTreeMap::from([(1, source.into())]);
+        let response = json!({"issues":[{"block":blocks.last().unwrap().id,"quote":"待验证",
+            "reason":"不能添加未提供的网页内容。","citation":1,"source_quote":source,"replacement":"<img src=x>"}]});
+        assert!(parse_review(&response.to_string(), &blocks, &sources).is_ok());
+        assert!(parse_review_packet(&response.to_string(), &blocks, &sources, report).is_err());
+    }
+
+    #[test]
+    fn test_report_audit_accepts_grounded_inline_code_edits_without_allowing_new_links() {
+        let report = "使用 `cache` 时总能降低延迟。[S1]";
+        let blocks = review_blocks(report);
+        let source = "cache 仅在热点命中时减少重复计算，须检查命中条件。";
+        let sources = BTreeMap::from([(1, source.into())]);
+        let mut response = json!({"issues":[{"block":1,"quote":"使用 `cache` 时总能降低延迟",
+            "reason":"收益要求热点命中条件。","citation":1,"source_quote":source,
+            "replacement":"`cache` 仅在 `hot` 命中条件成立时减少重复计算"}]});
+        assert!(parse_review_packet(&response.to_string(), &blocks, &sources, report).is_ok());
+        response["issues"][0]["replacement"] = json!("请访问 [新页面](https://example.invalid)");
+        assert!(parse_review_packet(&response.to_string(), &blocks, &sources, report).is_err());
+    }
+
+    #[test]
+    #[ignore = "local diagnostic: revalidate a saved reviewer packet without model calls"]
+    fn test_revalidate_saved_review_packet() {
+        let path = std::path::PathBuf::from(std::env::var("WIKI_REVIEW_CASE").unwrap())
+            .canonicalize()
+            .unwrap();
+        assert!(
+            path.starts_with(std::env::temp_dir().canonicalize().unwrap())
+                || path.starts_with("/private/tmp")
+        );
+        let case: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let markdown = case["markdown"].as_str().unwrap();
+        let blocks = review_blocks(markdown)
+            .into_iter()
+            .filter(|block| {
+                case["block_ids"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!(block.id))
+            })
+            .collect::<Vec<_>>();
+        let sources: BTreeMap<usize, String> = case["sources"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(id, text)| (id.parse().unwrap(), text.as_str().unwrap().into()))
+            .collect();
+        let parsed = parse_review_packet(
+            case["answer"].as_str().unwrap(),
+            &blocks,
+            &sources,
+            markdown,
+        )
+        .unwrap();
+        println!(
+            "saved packet revalidation: {} located issues, {} structurally valid local edits",
+            parsed.len(),
+            parsed.iter().filter(|issue| issue.edit.is_some()).count()
+        );
+        if let Some(refinements) = case["refinements"].as_array() {
+            let mut edits = parsed
+                .into_iter()
+                .map(|issue| issue.edit.unwrap())
+                .collect::<Vec<_>>();
+            edits.sort_by_key(|edit| edit.start);
+            for refinement in refinements {
+                let candidate =
+                    crate::infra::book_wiki_store::apply_report_review_edits(markdown, &edits)
+                        .unwrap();
+                let blocks = review_blocks(&candidate)
+                    .into_iter()
+                    .filter(|block| {
+                        refinement["block_ids"]
+                            .as_array()
+                            .unwrap()
+                            .contains(&json!(block.id))
+                    })
+                    .collect::<Vec<_>>();
+                let issues = parse_review_packet(
+                    refinement["answer"].as_str().unwrap(),
+                    &blocks,
+                    &sources,
+                    &candidate,
+                )
+                .unwrap();
+                let mut corrections = issues
+                    .into_iter()
+                    .map(|issue| issue.edit.unwrap())
+                    .collect::<Vec<_>>();
+                corrections.sort_by_key(|edit| edit.start);
+                edits = refine_review_edits(markdown, &edits, &candidate, &corrections).unwrap();
+            }
+            println!(
+                "saved refinement revalidation: {} rounds safely composed into {} original ranges",
+                refinements.len(),
+                edits.len()
+            );
+        }
     }
 
     #[test]
@@ -801,6 +1408,8 @@ mod tests {
         use crate::infra::sqlite_store::SqliteStore;
         use crate::models::book_wiki::{BookKind, ReaderBook};
 
+        const INTERMEDIATE: &str = "过期校验由读路径负责，改变淘汰策略能降低过期读取率";
+
         struct ReviewerRuntime {
             audit_rounds: AtomicUsize,
             writing_calls: AtomicUsize,
@@ -814,6 +1423,20 @@ mod tests {
                     let material: Value = serde_json::from_str(payload).unwrap();
                     let round = self.audit_rounds.fetch_add(1, Ordering::SeqCst);
                     if round == 3 {
+                        assert!(payload.contains(INTERMEDIATE));
+                        assert!(!payload.contains(BAD));
+                        let block = material["blocks"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .find(|block| block["text"].as_str().unwrap().contains(INTERMEDIATE))
+                            .unwrap();
+                        return Ok(json!({"issues":[{"block":block["block"],
+                            "quote":"改变淘汰策略能降低过期读取率","reason":"原文未给出发生率实测。",
+                            "citation":1,"source_quote":SOURCE,
+                            "replacement":"改变淘汰策略是否影响过期读取率仍待实测"}]}).to_string());
+                    }
+                    if round == 4 {
                         assert!(payload.contains(FIX));
                         assert!(!payload.contains(BAD));
                         return Ok(json!({"issues":[]}).to_string());
@@ -830,7 +1453,7 @@ mod tests {
                         .contains(SOURCE));
                     return Ok(json!({"issues":[{
                         "block":block["block"],"quote":BAD,"reason":"能力归属不能断言事件率。",
-                        "citation":1,"source_quote":SOURCE,"replacement":if round<2 {None} else {Some(FIX)}
+                        "citation":1,"source_quote":SOURCE,"replacement":if round<2 {None} else {Some(INTERMEDIATE)}
                     }]}).to_string());
                 }
                 self.writing_calls.fetch_add(1, Ordering::SeqCst);
@@ -853,25 +1476,22 @@ mod tests {
                         "findings":[{"finding":"缺发生率数据","status":"partial","citation_indices":[1],"limitations":["需测试"]}]
                     }).to_string());
                 }
-                assert!(request
-                    .prompt
-                    .contains("<research_phase>synthesis</research_phase>"));
-                let scope = request
-                    .prompt
-                    .split_once("<phase_scope>\n")
-                    .unwrap()
-                    .1
-                    .split_once("\n</phase_scope>")
-                    .unwrap()
-                    .0;
-                let scope: Value = serde_json::from_str(scope).unwrap();
-                let section = &scope["integration_manifest"]["sections"][0];
-                Ok(json!({"summary":"需实测","chapters":[{
-                    "title":"过期读取与测量","summary":"保留对照实验",
-                    "content_md":format!("| 条件 | 判断 |\n| --- | --- |\n| 灰度 | {BAD} [S1] |\n\n两组指标仍缺实测。[S1]"),
-                    "findings":[{"finding":"缺发生率数据","status":"partial","citation_indices":[1],"limitations":["需测试"]}]
-                }],"section_checks":[{"question_id":section["question_id"],"revision":section["revision"],
-                    "assessment":"insufficient","note":"保持实验范围"}]}).to_string())
+                if let Some(answer) =
+                    super::super::research_workflow::tests::authored_report_answer(&request.prompt)
+                {
+                    if request
+                        .prompt
+                        .contains("<research_phase>report_chapter</research_phase>")
+                    {
+                        let mut chapter: Value = serde_json::from_str(&answer).unwrap();
+                        chapter["summary"] = json!("保留对照实验");
+                        chapter["content_md"]=json!(format!("| 条件 | 判断 |\n| --- | --- |\n| 灰度 | {BAD} [S1] |\n\n两组指标仍缺实测。[S1]"));
+                        chapter["findings"] = json!([{"finding":"缺发生率数据","status":"partial","citation_indices":[1],"limitations":["需测试"]}]);
+                        return Ok(chapter.to_string());
+                    }
+                    return Ok(answer);
+                }
+                panic!("unexpected report audit fixture request")
             }
         }
 
@@ -920,6 +1540,7 @@ mod tests {
             initial_error.to_string().contains("待复核"),
             "{initial_error}"
         );
+        let saved_authoring_calls = runtime.writing_calls.load(Ordering::SeqCst);
         let draft = service.get_task_result(&task.id).unwrap();
         assert!(!draft.report_verified);
         assert!(draft.task.result_summary.contains(BAD));
@@ -929,6 +1550,55 @@ mod tests {
             .stage
             .revision;
 
+        // A chapter's source directory must not divide the budget so evenly
+        // that the statement's actual source is clipped despite spare room.
+        {
+            let seed = store
+                .list_agent_run_citations(&draft.run_id)
+                .unwrap()
+                .remove(0);
+            let sources = (1..=10)
+                .map(|index| {
+                    let mut source = seed.clone();
+                    source.citation_index = index;
+                    source.content_md = if index == 1 {
+                        format!("{}末尾的边界必须保留。", "依据。\n".repeat(1_000))
+                    } else {
+                        "directory details\n".repeat(400)
+                    };
+                    source
+                })
+                .collect::<Vec<_>>();
+            let report = "核对机制。[S1]\n\n来源目录 [S2][S3][S4][S5][S6][S7][S8][S9][S10]";
+            let blocks = review_blocks(report);
+            let plan = store
+                .get_research_workspace(&task.id)
+                .unwrap()
+                .unwrap()
+                .plan
+                .unwrap();
+            let profile = service.active_runtime_profile().unwrap();
+            let claim = ResearchStageClaim {
+                task_id: task.id.clone(),
+                stage_key: "validation".into(),
+                claim_id: "fixture".into(),
+                attempt: 1,
+            };
+            let context = ReportReviewContext {
+                task: &task,
+                plan: &plan,
+                profile: &profile,
+                claim: &claim,
+                validation_run: "fixture",
+                report_run: &draft.run_id,
+                citations: &sources,
+                full_sources: &sources,
+            };
+            let packet = packet_prompt(&context, &blocks[..1], 20_000, false, true).unwrap();
+            assert!(packet.sources[&1].ends_with("末尾的边界必须保留。"));
+            assert!(estimated_tokens(&packet.prompt) <= 20_000);
+        }
+
         let result = service.execute_task(&task.id).await.unwrap();
         assert!(result.report_verified);
         assert_eq!(
@@ -937,8 +1607,12 @@ mod tests {
         );
         assert_ne!(result.run_id, draft.run_id);
         assert_eq!(result.evidence, draft.evidence);
-        assert_eq!(runtime.writing_calls.load(Ordering::SeqCst), 3);
-        assert_eq!(runtime.audit_rounds.load(Ordering::SeqCst), 4);
+        assert_eq!(
+            runtime.writing_calls.load(Ordering::SeqCst),
+            saved_authoring_calls,
+            "fact-audit resume must preserve the already completed writing and argument review"
+        );
+        assert_eq!(runtime.audit_rounds.load(Ordering::SeqCst), 5);
         assert!(store
             .get_research_stage_content(&task.id, "report", Some(old_revision))
             .unwrap()

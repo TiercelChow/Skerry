@@ -258,7 +258,8 @@ pub struct KnowledgeTask {
 }
 
 pub const MIN_PRESENTATION_SLIDES: usize = 3;
-pub const MAX_PRESENTATION_SLIDES: usize = 24;
+/// Package generation guard; automatic pagination is selected by the storyboard.
+pub const MAX_PRESENTATION_SLIDES: usize = 80;
 pub const MAX_PRESENTATION_MINUTES: u16 = 45;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -444,8 +445,10 @@ mod research_brief_tests {
 
     #[test]
     fn test_research_brief_rejects_unknown_presentation_theme() {
-        let mut brief = ResearchBrief::default();
-        brief.presentation_theme = "neon".into();
+        let brief = ResearchBrief {
+            presentation_theme: "neon".into(),
+            ..ResearchBrief::default()
+        };
         assert!(brief.validate().is_err());
     }
 
@@ -618,10 +621,19 @@ pub struct ResearchStageContent {
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct ResearchUnpublishedOutput {
     pub run_id: String,
-    /// interrupted: incomplete Run; rejected: complete model answer not saved as a stage.
+    /// interrupted: incomplete Run; rejected: unpublished complete answer;
+    /// author_draft: saved chapter snapshots, without a shared citation ledger.
     pub kind: String,
     pub text: String,
     pub stop_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub author_chapters: Vec<ResearchAuthorDraftChapter>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct ResearchAuthorDraftChapter {
+    pub run_id: String,
+    pub title: String,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]

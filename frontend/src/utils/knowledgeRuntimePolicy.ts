@@ -111,6 +111,15 @@ export function researchTaskQuestionFromPlanning(
 }
 
 /** The task summary can append an entire report; inspect only its failure header. */
+export function researchTaskFailureMessage(task: { result_summary: string }): string {
+  const header = task.result_summary.slice(0, 2000).replace(/[\uD800-\uDBFF]$/u, '').split(/\n\s*\n/, 1)[0]
+    .replace(/^>\s*\[!warning\][^\n]*\n?/i, '').replace(/^>\s?/gm, '').trim()
+  if (!header) return '任务未完成，请查看研究阶段'
+  const characters = Array.from(header)
+  return characters.length > 320 ? `${characters.slice(0, 320).join('')}…；详情见研究阶段` : header
+}
+
+/** The task summary can append an entire report; inspect only its failure header. */
 export function researchTaskTurnLimitFailure(task: { status: string; result_summary: string } | null): boolean {
   if (task?.status !== 'failed') return false
   const failureHeader = task.result_summary.split(/\n\s*\n/, 1)[0]
@@ -134,7 +143,7 @@ export function researchTaskStartupFailure(task: { status: string; result_summar
 export function researchTaskCapacityFailure(task: { status: string; result_summary: string } | null): boolean {
   if (task?.status !== 'failed') return false
   const failureHeader = task.result_summary.split(/\n\s*\n/, 1)[0]
-  return /\((?:research_(?:section_output|synthesis_output|integration|input|output)_hard_limit|research_output_retry_exhausted|presentation_output_(?:hard_limit|retry_exhausted))\)/.test(failureHeader)
+  return /\((?:research_(?:section_output|synthesis_output|integration|input|output)_hard_limit|research_(?:author_output|editorial_input|editorial_output)_limit|research_output_retry_exhausted|presentation_output_(?:hard_limit|retry_exhausted))\)/.test(failureHeader)
 }
 
 export const modelReasoningPolicies = ['auto', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const

@@ -72,6 +72,10 @@ try {
       }
     }
     assert.equal(wire.max_tokens ?? wire.max_completion_tokens, 10016)
+    if (label.startsWith('deepseek_')) {
+      assert.equal(wire.max_tokens, 10016, 'DeepSeek auto and off must both use the vendor output-limit field')
+      assert.equal(wire.max_completion_tokens, undefined)
+    }
     assert.ok(completed, 'Adapter must finish, not merely submit the HTTP request')
     console.log(JSON.stringify({ case: label, local_only: true, thinking: wire.thinking?.type ?? wire.enable_thinking ?? 'supplier_default', passed: true }))
   }

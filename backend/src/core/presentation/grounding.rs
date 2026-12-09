@@ -8,7 +8,7 @@ use crate::error::BrainError;
 
 static QUANTITY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)([+-]?[0-9]+(?:[,，][0-9]{3})*(?:\.[0-9]+)?)(?:[ \t]*(毫秒|微秒|纳秒|分钟|线程|请求|[％%秒次倍万亿个条]|GiB|MiB|KiB|GB|MB|KB|ns|ms|[µμu]s|s))?",
+        r"(?i)([+-]?[0-9]+(?:[,，][0-9]{3})*(?:\.[0-9]+)?)(?:[ \t]*(毫秒|微秒|纳秒|分钟|(?:[个条][ \t]*)?(?:线程|请求)|[％%秒次倍万亿个条项]|GiB|MiB|KiB|GB|MB|KB|ns|ms|[µμu]s|s))?",
     )
     .expect("valid presentation quantity expression")
 });
@@ -27,7 +27,15 @@ pub(crate) struct GroundingChecks {
 }
 
 fn unit_name(unit: &str) -> String {
-    match unit.trim().to_lowercase().as_str() {
+    let lower = unit.trim().to_lowercase();
+    let compact = lower.split_whitespace().collect::<String>();
+    match compact.as_str() {
+        "个请求" | "条请求" => return "请求".into(),
+        "个线程" | "条线程" => return "线程".into(),
+        _ => {}
+    }
+    match lower.as_str() {
+        "条" | "项" => "个".into(),
         "％" => "%".into(),
         "毫秒" => "ms".into(),
         "微秒" | "µs" | "μs" => "us".into(),
@@ -44,6 +52,10 @@ fn quantities(text: &str) -> Vec<Quantity> {
             let matched = captures.get(0)?;
             let before = &text[..matched.start()];
             let after = &text[matched.end()..];
+            let exponent = before.trim_end_matches('{').trim_end();
+            if exponent.ends_with('^') || exponent.ends_with("**") {
+                return None;
+            }
             let is_identifier = |ch: char| ch.is_ascii_alphanumeric() || ch == '_';
             if before.chars().next_back().is_some_and(is_identifier)
                 || after.chars().next().is_some_and(is_identifier)
@@ -60,10 +72,23 @@ fn quantities(text: &str) -> Vec<Quantity> {
             }
             let literal = captures.get(1)?.as_str().replace([',', '，'], "");
             let value = literal.parse::<f64>().ok()?.to_string();
-            let unit = captures
+            let mut unit = captures
                 .get(2)
                 .map(|unit| unit_name(unit.as_str()))
                 .unwrap_or_default();
+            // In "O=4 请求...", the spaced noun begins the next phrase;
+            // it is not the unit of the assignment's value. Physical units
+            // such as "latency=4 ms" remain attached and checked.
+            if before.trim_end().ends_with('=')
+                && matches!(unit.as_str(), "请求" | "线程" | "个")
+                && captures.get(2).is_some_and(|unit| {
+                    captures
+                        .get(1)
+                        .is_some_and(|number| unit.start() > number.end())
+                })
+            {
+                unit.clear();
+            }
             Some(Quantity {
                 value,
                 unit,
@@ -75,7 +100,10 @@ fn quantities(text: &str) -> Vec<Quantity> {
 
 fn matching_number(expected: &Quantity, evidence: &[Quantity]) -> bool {
     evidence.iter().any(|given| {
-        given.value == expected.value && (expected.unit.is_empty() || expected.unit == given.unit)
+        given.value == expected.value
+            && (expected.unit.is_empty()
+                || expected.unit == given.unit
+                || (expected.unit == "个" && given.unit.is_empty()))
     })
 }
 
@@ -241,7 +269,13 @@ pub(crate) fn validate_presentation_grounding(
             .iter()
             .flat_map(|text| quantities(text))
             .collect::<Vec<_>>();
-        let displayed = slide_text_fields(slide).into_iter().flat_map(quantities);
+        // Speaker explanations are delivered with the deck and must obey the
+        // same factual boundaries as projected text. Frozen source locations
+        // and version identifiers are metadata, not measurements.
+        let displayed = slide_text_fields(slide)
+            .into_iter()
+            .chain(std::iter::once(slide.speaker_notes.as_str()))
+            .flat_map(quantities);
         for amount in displayed.filter(|value| !value.unit.is_empty() || value.decimal) {
             if !matching_number(&amount, &source_numbers) {
                 let candidates = original_numbers
@@ -321,4 +355,52 @@ pub(crate) fn validate_presentation_grounding(
         ));
     }
     Ok(checks)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_quantities_distinguish_exponents_assignments_and_actual_measurements() {
+        let values = quantities("O=4 请求结束；因子为 2^-6 倍；延迟=-6 ms；总量 8 个请求。");
+        assert!(!values
+            .iter()
+            .any(|value| value.value == "4" && value.unit == "请求"));
+        assert!(!values
+            .iter()
+            .any(|value| value.value == "-6" && value.unit == "倍"));
+        assert!(values
+            .iter()
+            .any(|value| value.value == "-6" && value.unit == "ms"));
+        assert!(values
+            .iter()
+            .any(|value| value.value == "8" && value.unit == "请求"));
+    }
+
+    #[test]
+    fn test_quantity_classifiers_preserve_physical_and_specific_count_units() {
+        let amount = |text: &str| quantities(text).remove(0);
+        assert!(matching_number(
+            &amount("512 个位置"),
+            &quantities("最多选择 512 项")
+        ));
+        assert!(matching_number(
+            &amount("17 个 query"),
+            &quantities("total_q=17")
+        ));
+        assert!(matching_number(
+            &amount("8 请求"),
+            &quantities("每组 8 个请求")
+        ));
+        assert!(!matching_number(
+            &amount("8 请求"),
+            &quantities("每组 8 个线程")
+        ));
+        assert!(!matching_number(
+            &amount("17 ms"),
+            &quantities("total_q=17")
+        ));
+        assert!(!matching_number(&amount("17 ms"), &quantities("17 秒")));
+    }
 }

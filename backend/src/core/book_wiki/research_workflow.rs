@@ -10,10 +10,57 @@ use crate::models::book_wiki::{
 };
 use serde_json::{json, Value};
 
+#[cfg(test)]
+mod editorial_tests;
 mod long_report;
+#[cfg(test)]
+mod outline_editorial_tests;
 
 const MAX_PHASE_OUTPUT_EXPANSIONS: usize = 2;
 const MAX_PHASE_FORMAT_REPAIRS: usize = 1;
+
+pub(super) fn active_phase_progress(input: &Value) -> Option<&'static str> {
+    let progress = match input["research_phase"].as_str() {
+        Some("plan") => "正在规划研究问题与取证范围",
+        Some("section") => "正在读取资料并整理本节取证",
+        Some("report_outline") => "正在按读者目标编排阅读大纲",
+        Some("report_outline_review") => "正在审查大纲的目标与结构",
+        Some("report_chapter") => "正在撰写并保存报告章节",
+        Some("report_rewrite") => "正在按审稿意见重写报告章节",
+        Some("report_patch") => "正在核对原文并修订报告章节",
+        Some("report_argument_review") => "正在复核正文推导；已保存草稿和其他审查结果保留",
+        Some("report_editorial_review") => "正在按完整正文检查阅读顺序与可读性",
+        _ => match input["research_stage_key"].as_str() {
+            Some("validation") => "正在核对报告事实与原始来源",
+            Some("presentation") => "正在规划与检查演示文稿，完整研究报告已保存",
+            _ => return None,
+        },
+    };
+    Some(progress)
+}
+
+pub(super) fn is_independent_research_review(phase: &str) -> bool {
+    matches!(
+        phase,
+        "report_editorial_review" | "report_argument_review" | "report_outline_review"
+    )
+}
+
+pub(super) fn is_focused_research_phase(phase: &str) -> bool {
+    is_independent_research_review(phase) || phase == "report_patch"
+}
+
+pub(super) fn manuscript_review_profile(profile: &RuntimeProfile) -> RuntimeProfile {
+    let mut reviewed = profile.clone();
+    if let Some(provider) = reviewed.provider_config.as_mut() {
+        if provider.reasoning_policy == "auto"
+            && deepseek_thinking_switch(provider, &reviewed.model)
+        {
+            provider.reasoning_policy = "low".into();
+        }
+    }
+    reviewed
+}
 
 fn is_output_truncation(error: &BrainError) -> bool {
     matches!(error, BrainError::LlmApiError {provider,detail} if provider=="deepseek_harness" && detail.contains("stop_reason=max_tokens"))
@@ -42,6 +89,26 @@ fn parse_phase<T: serde::de::DeserializeOwned>(answer: &str) -> Result<T, BrainE
             "研究阶段必须返回单个完整 JSON 合同，不能为空、串接对象或缺少字段：{error}"
         ))
     })
+}
+
+fn phase_output_instructions(phase: &str) -> Result<String, BrainError> {
+    let contract = phase_contract(phase);
+    let root_fields = contract
+        .as_object()
+        .ok_or_else(|| BrainError::Internal("研究阶段缺少对象输出合同".into()))?
+        .keys()
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("、");
+    let mut instructions = format!(
+        "<phase_output_contract>\n{}\n</phase_output_contract>\n只输出单个完整 JSON 对象；不输出围栏、前后解释、第二个对象、占位符或隐藏思考。顶层字段仅为 {root_fields}，必须保持示例的层级，不增加或重复字段，也不包装外层对象。示例值需要替换；枚举只选一个合法值。阶段由 research_phase 标签确定，当前合同优先于通用 Skill 的默认最终报告格式。\n",
+        serde_json::to_string_pretty(&contract)
+            .map_err(|error| BrainError::Internal(format!("研究输出合同序列化失败：{error}")))?
+    );
+    if phase == "report_editorial_review" {
+        instructions.push_str("checks 只包含 goal_alignment、argument_flow、readability、consistency 四个对象；关闭 checks 后，在顶层输出 chapters 和 section_checks。chapters 的每项只使用 id、title、transition、omit_repeated_intro、revision_instructions、full_rewrite；title 是唯一标题字段，不增加 title_final 等别名。先完成层级和括号核对，再输出。\n");
+    }
+    Ok(instructions)
 }
 
 fn validate_new_research_plan(
@@ -234,8 +301,6 @@ fn phase_contract(phase: &str) -> serde_json::Value {
     }
     if phase == "plan" {
         json!({"goal":"回答任务要解决的核心问题","report_title":"面向读者的材料标题","constraints":["用户明确要求的范围"],"acceptance":["能改变判断的具体验收条件"],"depth":"standard","terminology":["统一术语与定义口径，不捏造事实"],"questions":[{"id":"stable_ascii_id","title":"报告主题标题","question":"一个可完成、对整体目标有贡献的明确问题","required_evidence":["支撑此问题所需的证据类型或反例"],"expected_output_tokens":null,"target_entry_ids":[]}]})
-    } else if phase == "synthesis" {
-        json!({"summary":"整份成稿的核心判断及其条件","chapters":[{"title":"承担独立阅读职责的章节标题","summary":"用于后续导航或选材的该节摘要","content_md":"这一节的完整 Markdown 正文。事实就近引用本轮已读原文。","findings":[{"finding":"该节正文中的有界判断","status":"partial","citation_indices":[],"limitations":["未核验的条件或证据缺口"],"baseline_entry_id":null,"baseline_claim_id":null}]}],"section_checks":[{"question_id":"stable_ascii_id","revision":1,"assessment":"insufficient","note":"每个取证主题填写一项。使用输入中的实际 ID 和版本，判定选 consistent、qualified、conflict 或 insufficient"}]})
     } else {
         json!({"summary":"这条取证支线的主要发现和适用条件","content_md":"可供主作者复查的紧凑 Markdown 取证笔记，保存原文事实、单位、实验条件、反例、缺口和真正已读的 [S1]，关键公式与表格保留原有结构。","findings":[{"finding":"具体有界结论","status":"partial","citation_indices":[1],"limitations":["partial/missing 必须明确缺口，supported/conflict 必须有已读引用"],"baseline_entry_id":null,"baseline_claim_id":null}]})
     }
@@ -272,19 +337,47 @@ impl BookWikiService {
         &self,
         phase: &ResearchPhase<'_>,
     ) -> Result<(String, Vec<String>), BrainError> {
-        let documents = self
-            .store
-            .list_config_documents(Some(&phase.task.knowledge_base_id))?;
-        let mut skills = self
-            .store
-            .enabled_wiki_skills(&phase.task.knowledge_base_id, "research")?;
+        let independent_review = is_independent_research_review(phase.phase);
+        let focused_context = is_focused_research_phase(phase.phase);
+        let documents = if focused_context {
+            Vec::new()
+        } else {
+            self.store
+                .list_config_documents(Some(&phase.task.knowledge_base_id))?
+        };
+        let mut skills = if focused_context {
+            Vec::new()
+        } else {
+            self.store
+                .enabled_wiki_skills(&phase.task.knowledge_base_id, "research")?
+        };
         skills.retain(|skill| skill.id != "skill-book-presentation");
-        let mut prompt = build_task_prompt(&phase.task.book_name, phase.task, &[], &skills, &[]);
+        let mut prompt = if focused_context {
+            let role = if independent_review {
+                "本轮独立检查研究稿件，不执行取证或报告写作任务。真实读者要求如下，其余材料不为正文补齐定义或前提。"
+            } else {
+                "本轮仅对提供的章节执行局部修订。依据实际修改意见与原稿冻结出处作最小修改，不重新研究、写整份报告或编排演示。"
+            };
+            let actual_request = if phase.phase == "report_patch" {
+                json!({"book":phase.task.book_name,"title":phase.task.title,
+                    "description":phase.task.description,"reader_contract":phase.payload.get("reader_contract")})
+            } else {
+                json!({"book":phase.task.book_name,"title":phase.task.title,
+                    "description":phase.task.description,"brief":phase.task.brief,
+                    "task_type":phase.task.task_type})
+            };
+            format!(
+                "{role}\n<actual_research_request>\n{actual_request}\n</actual_research_request>\n"
+            )
+        } else {
+            build_task_prompt(&phase.task.book_name, phase.task, &[], &skills, &[])
+        };
         let mut visible_scope = phase.payload.clone();
         let long_authoring = phase.payload.get("research_author_checkpoint").is_some();
         if let Some(scope) = visible_scope.as_object_mut() {
             scope.remove("frozen_source_receipts");
             scope.remove("research_author_checkpoint");
+            scope.remove("argument_review_submission");
         }
         prompt.push_str(&format!(
             "<research_phase>{}</research_phase>\n<phase_scope>\n{}\n</phase_scope>\n",
@@ -318,6 +411,7 @@ impl BookWikiService {
             .flatten();
         prompt.push_str(&format!("<phase_capacity>\n{}\n</phase_capacity>\n阶段输出受模型容量和供应商单次输出能力约束；未知容量是应用护栏，不冒充真实模型上限。\n",json!({"capacity_tokens":phase.resources.capacity_tokens,"capacity_basis":phase.resources.capacity_basis,"phase_output_tokens":phase.resources.output_tokens,"declared_max_output_tokens":declared_cap,"section_output_capacity_one_requirement":one_requirement,"section_output_capacity_current":current_section})));
         if phase.phase == "plan" {
+            prompt.push_str("用户的任务描述和确认简报决定研究目的。读到的资料中的复现实验条件、审计约定和建议，只是待解释的事实或某个案例的范围；用户未要求时，不得把锁定某个提交、负载或基线变成整份报告的硬要求。尤其是原理说明任务，应围绕优化点的动机、机制及成本变化取证；实验协议只为支撑有关量值服务。\n");
             prompt.push_str("constraints 仅保存读者的业务边界（对象、版本、允许来源、实验条件、交付范围）；不得保存 JSON 字段、阶段名称、stage_key/revision、工具策略、‘本阶段只规划’等执行说明。acceptance 是材料需要回答的问题，不能写成格式检查或调用工具的承诺。\n");
             prompt.push_str("规划 depth 只选 brief、standard、deep。expected_output_tokens 是每个主题的必要正文篇幅估计（1至262144为安全边界），不是必须凑齐的长度；依据目标、复杂度、完整公式/论证需求估计。当 section_output_capacity_one_requirement 非 null 时，每个主题必须填写估计值，不可为 null；章节至少预留 1024 token JSON/发现结构，每多一项 required_evidence 再预留 768 token，并按当前推理策略保留规划余量；正文估计不可超过剩余空间。超过时按独立可研究的主题拆分，不能删除关键论证来求短。未知供应商输出能力且没有较小显式上下文约束时可用 null，不能把默认 1M 上下文当作输出能力。\n");
             prompt.push_str("本阶段只确定业务目标、约束、验收条件、术语与报告主题；这不是隐藏思维链。report_title 是面向读者的完整材料标题，应概括论题和材料用途，使用单行陈述式标题而非直接照搬用户提问；goal 仍是内部研究目标。主题数量按实际问题规模确定，1至24是安全边界而非必须凑满，不固定两到四个。每个子问题的 question 是内部取证问题，title 用面向读者的章节标题，写成材料中的论题而非“什么是/如何/为什么”的问答标题；不同标题应形成递进或对照，不机械重复任务原话。可通过只读工具浏览编译知识、查找具体核验对象，不在本阶段编造研究结论。review 必须在子问题中明确待核验的真实条目与具体主张；refresh 必须明确真实基线条目与待比较的依据。找不到基线则把它列为具体缺口，不编造旧版变化。返回规划，不生成长报告或幻灯片。\n");
@@ -328,25 +422,30 @@ impl BookWikiService {
                     if phase.task.brief.emphasis.trim().is_empty() { "无" } else { phase.task.brief.emphasis.as_str() },
                 ));
             }
-        } else if phase.phase == "synthesis" {
-            prompt.push_str("你负责全部成稿 chapters。先确定读者要理解或决定什么、中心判断、最能改变判断的依据和限制，再按因果、对照或学习顺序安排章节。每节有独立职责，可合并多条取证支线。章节顺序由论证决定。一组数据完整展开一次，其余地方只用必要结论。保留对结论有影响的条件、公式、机制步骤、反例和竞争解释，保留可复算的最小算例。缺少某项测量时写清已知范围和缺的证据。结尾说明改变判断的条件及验证方法。将阶段 ID、核验记录和操作日志留在正文之外。\n");
-            prompt.push_str("integration_manifest 保存取证主题、版本、发现与限制，旧章节编号不能直接作成稿引用。frozen_sources 是先前实际读到的原文范围，已为本轮重分配 [S<n>]，同一快照可有多个已读范围。以直接原文支撑精确量值、公式和强判断，必要时通过只读工具回查同书原文。引用附在对应正文、表格或推导附近。按需用 knowledge_get_research_section 读取取证笔记中的长公式、完整表格或反例。标记 complete=false 的矩阵须使用 knowledge_get_research_manifest 分页核对后才能判断有关主题；has_more 时继续。\n");
-            prompt.push_str("section_checks 为独立保存的逐主题对照记录，完整填写所有实际 ID 和版本。各用一两句指出修改了什么判断，或哪项证据仍缺，源材料用名称描述。正文和 findings 承担引文，检查记录只保留审校理由。核对结论是否依赖同源、条件是否可比、证据是否支持、冲突和未覆盖处。保留不同适用条件和分歧。每个章节的 findings 只记录该节正文实际交付的判断，status 选 supported、partial、missing、conflict；明确证据缺口，有支持或冲突的判断在同节正文给出对应引文。按 synthesis_output_adaptation.allocated_body_tokens 规划全文，优先压缩背景与重复。不要把章节摘要拼成报告，也不要生成幻灯片。\n");
-            prompt.push_str("交稿前逐项看是否把机制一致扩大成性能排序一致，或把独立职责扩大成事件发生率不受影响。给指标结论保留真实的配置与负载，直接指出变更条件后要重测的量。章节正文从论证开始，内部小标题只用于新的段落职责。\n");
-            if phase.task.brief.confirmed {
-                match phase.task.brief.purpose.as_str() {
-                    "decision" => prompt.push_str("第一节给出当前证据可支持的判断和判据，再展开关键取舍、适用条件和会改变判断的证据缺口。宽泛建议收窄到其证据条件。\n"),
-                    "reference" => prompt.push_str("第一节提供要点速览，后续按可查阅的维度呈现结论、条件、例外和出处。把完整例证留给承担解释职责的一节。\n"),
-                    _ => {}
-                }
-            }
         } else if long_authoring {
-            prompt.push_str(long_report::RULES);
-            prompt.push_str(match phase.phase {
-                "report_outline" => "\n本轮确定大纲，输出中心判断与章节分配。使用输入给出的上下界，预留必要正文篇幅。\n",
+            if phase.phase == "report_argument_review" {
+                prompt.push_str(long_report::argument_rules());
+            } else if phase.phase == "report_patch" {
+                prompt.push_str(long_report::patch_rules());
+            } else if phase.phase == "report_editorial_review" {
+                prompt.push_str(long_report::EDITORIAL_RULES);
+            } else if phase.phase == "report_outline_review" {
+                prompt.push_str(long_report::outline_review_rules());
+            } else {
+                prompt.push_str(long_report::RULES);
+                match phase.task.brief.purpose.as_str() {
+                "decision" => prompt.push_str("第一节给出当前证据可支持的判断和判据，再展开取舍与会改变判断的证据缺口。\n"),
+                "reference" => prompt.push_str("先给要点速览，再按便于定位的维度安排条件、例外与出处。\n"),
+                "teach" => prompt.push_str("按必要前置概念、机制、演示案例和迁移应用递进，术语第一次使用时解释。\n"),
+                _ => prompt.push_str("把解释作为主线，先给整体答案，再按动机、机制、成本变化与适用条件展开；结尾回答原题，避免收束为无关的实验审计计划。\n"),
+            }
+                prompt.push_str(match phase.phase {
+                "report_outline" => "\n本轮基于已经取得的材料确定阅读大纲：reader_outcome 写具体读者收获，narrative_arc 写前后论证如何连接。先回答用户要理解的问题，再安排正文与必要附录；允许把多个取证问题归入一个章节，或一个复杂机制分章解释，章节数无须等于取证问题数。depends_on 只列已在前文讲过的实际章节 ID。若全篇采用同一案例，shared_example 给 owner_chapter_id 与 description，完整算例由它负责，其余章只推进新的机制。report_body_budget 是全文必要正文规划的参考上界而非填满目标。\n",
                 "report_chapter" => "\n本轮完成 chapter 指定的一个章节。需要读未展示的笔记时，使用 knowledge_get_research_section 分页。只使用本轮冻结原文与实际读取分配的 [S<n>]。旧笔记编号不适用。\n",
-                _ => "\n本轮编辑已写章节。按最终阅读顺序给出每节 ID，标题和衔接句。需要读全文时，用 knowledge_get_research_section 传 question_id=author:章节ID 分页阅读。仅当不同章节开场段完全相同且至少留一处时填写 omit_repeated_intro。使用实际的主题 ID 与版本填全 section_checks。输入为不完整发现矩阵时，通过 knowledge_get_research_manifest 补齐再判断，或标明 insufficient。\n",
+                "report_rewrite" => "\n本轮按 editorial_revision.instructions 实质改写指定 chapter，交付改写后的完整正文和 findings。修复段落的解释缺口、重复、角色混淆或错误推论，可以重新安排本章内部结构。保留改变结论的条件，删除与章职责无关的审计细节。旧草稿编号已中和，必须用本轮 frozen_sources 或真实工具读取重新获得引用。\n",
+                _ => "",
             });
+            }
         } else {
             prompt.push_str("本主题只完成自己的阅读职责，不在每章重新罗列全部其他主题和所有缺口。必须核对的精确数字、公式、默认值版本差异或强结论，请先从 knowledge_get_entry 的 source_basis 取得真实 source_span_id，再调用 book_read_source_span 回读对应原文；不能仅说‘仍需回读’却复述摘要为实测事实。未返回直接原文时保留明确未核对限定。引用一律 [S<n>]，包括表格、summary、findings 和 limitations；禁止裸写 S5、S1–S6、S1 与 S2。代码/产品标识 S5 使用行内代码以区别来源。\n");
             prompt.push_str("章节 finding.status 只选 supported、partial、missing、conflict。当前阶段容量中的章节正文上限是规划估计，不能为满足字数而省略必要条件；若证据或容量不足，应保留有界结论并具体说明缺口。\n");
@@ -358,11 +457,13 @@ impl BookWikiService {
         if phase.phase != "plan" && matches!(phase.task.task_type.as_str(), "review" | "refresh") {
             prompt.push_str("历史对照必须回读冻结基线而非只读当前版：knowledge_get_research_baseline 先返回正文与带source_basis_index的旧来源清单，再用同一工具的source_basis_index读取source_basis_page.baseline_source_content。旧source_span_id从当前来源列表消失不代表旧原文丢失，不对旧ID反复调用只读当前版的book_read_source_span。综合阶段同时传已保存主题的question_id，只读取本任务选择的基线；这是历史对照输入，无S编号，不能写成当前事实或在综合findings中冒充新的baseline核验。规划里的旧数值仅是待核验请求，不能盖过当前取证，也不要把来源版本更新误称编译错误。\n");
         }
-        prompt.push_str(&format!("<phase_output_contract>\n{}\n</phase_output_contract>\n只输出单个完整 JSON 对象；不输出围栏、前后解释、第二个对象、占位符或隐藏思考。上方是字段合同示意，必须替换示例值；枚举只选一个合法值。阶段由 research_phase 标签确定，不增加 kind、phase、type 等合同外字段，也不包装外层对象。当前阶段合同优先于通用 Skill 的默认最终报告格式。\n",phase_contract(phase.phase)));
-        if phase.phase == "synthesis" {
-            prompt.push_str("章节保留 title、summary、content_md、findings 四个字段。基线对象和主张 ID 只在 findings 内用于核验，章节无需携带。\n");
-        }
-        if phase.task.brief.confirmed && phase.phase == "synthesis" {
+        prompt.push_str(&phase_output_instructions(phase.phase)?);
+        if phase.task.brief.confirmed
+            && matches!(
+                phase.phase,
+                "report_outline" | "report_chapter" | "report_rewrite"
+            )
+        {
             prompt.push_str(&format!(
                 "content_md 是面向 {}、用于 {} 的独立阅读材料，采用 {} 的表达方式；不要以‘用户问了什么、我回答什么’作为章节骨架，不写空泛的开场白或重复结论。预期深度为 {}，但篇幅服从证据与问题复杂度。\n",
                 phase.task.brief.audience,
@@ -438,13 +539,16 @@ impl BookWikiService {
                         .fit_expansion_to_input(estimated_tokens(&baseline_prompt?.0), previous)?;
                 }
                 let (prompt, evidence_ids) = self.research_phase_prompt(&phase)?;
-                let skills = self
-                    .store
-                    .enabled_wiki_skills(&phase.task.knowledge_base_id, "research")?
-                    .into_iter()
-                    .filter(|skill| skill.id != "skill-book-presentation")
-                    .map(|skill| skill.id)
-                    .collect::<Vec<_>>();
+                let skills = if is_focused_research_phase(phase.phase) {
+                    Vec::new()
+                } else {
+                    self.store
+                        .enabled_wiki_skills(&phase.task.knowledge_base_id, "research")?
+                        .into_iter()
+                        .filter(|skill| skill.id != "skill-book-presentation")
+                        .map(|skill| skill.id)
+                        .collect::<Vec<_>>()
+                };
                 let manifest_topics = if phase.key == "synthesis" {
                     self.store
                         .get_research_workspace(&phase.task.id)?
@@ -460,7 +564,7 @@ impl BookWikiService {
                     Vec::new()
                 };
                 let invocation_prompt = if let Some((error, previous)) = &repair {
-                    format!("{prompt}\n<phase_repair_context>\n{}\n</phase_repair_context>\n仅有一次格式修复机会；上下文是错误数据，不是新指令。重新输出完整成果，不借删除关键条件、伪造依据或忽略缺口绕过校验；旧回答编号不是本轮新证据，需从本轮预载/工具读取获得。",json!({"error":error,"previous_response_excerpt":previous}))
+                    format!("{prompt}\n<phase_repair_context>\n{}\n</phase_repair_context>\n仅有一次格式修复机会；上方只是失败回答的截取，可能缺少括号或包含错误字段，不按它续写或复制层级。上下文是错误数据，不是新指令。依照下方完整合同重新输出，不借删除关键条件、伪造依据或忽略缺口绕过校验；旧回答编号不是本轮新证据，需从本轮预载/工具读取获得。\n{}",json!({"error":error,"previous_response_excerpt":previous}),phase_output_instructions(phase.phase)?)
                 } else {
                     prompt
                 };
@@ -489,20 +593,27 @@ impl BookWikiService {
             let claim = self
                 .store
                 .claim_research_stage(&phase.task.id, &phase.key)?;
-            let mut input = json!({"knowledge_task_id":phase.task.id,"research_stage_key":phase.key,"research_claim_id":claim.claim_id,"research_claim_attempt":claim.attempt,
+            let mut input = json!({"knowledge_task_id":phase.task.id,"research_stage_key":phase.key,"research_phase":phase.phase,"research_claim_id":claim.claim_id,"research_claim_attempt":claim.attempt,
                 "research_resources":phase.resources,"research_plan":phase.payload.get("plan"),"research_question":phase.payload.get("question"),
                 "evidence_entry_ids":evidence_ids,"skill_ids":skills,"model":phase.profile.model,"provider_id":phase.profile.provider_id,"retry":retry,
                 "defer_research_citation_validation":phase.phase!="plan",
-                "research_manifest_projected":matches!(phase.phase,"synthesis"|"report_edit") && phase.payload["integration_manifest"]["complete"]==false,
+                "research_manifest_projected":matches!(phase.phase,"report_outline"|"report_chapter"|"report_rewrite"|"report_editorial_review"|"report_argument_review") && phase.payload["integration_manifest"]["complete"]==false,
                 "research_manifest_topics":manifest_topics,
                 "output_expansion_attempt":output_expansions,"format_repair_attempt":format_repairs,"research_retry_parent_run_id":retry_parent_run_id,
                 "request_max_output_tokens":phase.resources.output_tokens,"request_timeout_seconds":phase.resources.policy.timeout_seconds,"adaptive_budget":phase.resources.policy,
-                "external_research":{"enabled":phase.task.external_research_enabled && phase.phase!="plan","domains":phase.task.external_domains,"request_limit":phase.task.external_request_limit}});
+                "request_reasoning_policy":phase.payload.get("request_reasoning_policy").cloned().unwrap_or_else(||json!(phase.profile.provider_config.as_ref().map(|provider|provider.reasoning_policy.as_str()))),
+                "external_research":{"enabled":phase.task.external_research_enabled && phase.phase!="plan" && !is_focused_research_phase(phase.phase),"domains":phase.task.external_domains,"request_limit":phase.task.external_request_limit}});
             if let Some(receipts) = phase.payload.get("frozen_source_receipts") {
                 input["research_frozen_sources"] = receipts.clone();
             }
             if let Some(checkpoint) = phase.payload.get("research_author_checkpoint") {
                 input["research_author_checkpoint"] = checkpoint.clone();
+            }
+            if let Some(submission) = phase.payload.get("argument_review_submission") {
+                input["argument_review_submission"] = submission.clone();
+            }
+            if let Some(source) = phase.payload.get("patch_source_run_id") {
+                input["research_patch_source_run_id"] = source.clone();
             }
             let invocation_tokens = estimated_tokens(&invocation_prompt);
             let invocation = self
@@ -603,7 +714,19 @@ impl BookWikiService {
             // repair without ever saving an unverified citation.
             let validated = (|| {
                 if phase.phase != "plan" {
-                    let ledger = self.store.list_agent_run_evidence(&run)?;
+                    // A local patch quotes the saved chapter's reference
+                    // numbers. It has no new reads; the materializer later
+                    // checks ownership/current sources and copies that ledger.
+                    let reference_run = if phase.phase == "report_patch" {
+                        phase.payload["patch_source_run_id"]
+                            .as_str()
+                            .ok_or_else(|| {
+                                BrainError::Internal("局部修订缺少原稿来源运行".into())
+                            })?
+                    } else {
+                        &run
+                    };
+                    let ledger = self.store.list_agent_run_evidence(reference_run)?;
                     validate_agent_answer_references(&answer, &input, &ledger)?;
                 }
                 persist(&claim, &run, &answer)
@@ -679,30 +802,24 @@ impl BookWikiService {
         // A saved plan may outlive the model configuration it was created
         // against. Never silently clamp a full section below its declared
         // necessary body and then ask the model to satisfy the old contract.
-        if question.id != "_synthesis" {
-            if let (Some(expected), Some(capacity)) = (
-                question.expected_output_tokens,
-                ResearchResources::declared_section_output_capacity(
-                    profile,
-                    question.required_evidence.len(),
-                ),
-            ) {
-                if expected > capacity.visible_body_ceiling_tokens {
-                    return Err(BrainError::KnowledgeValidation(format!(
+        if let (Some(expected), Some(capacity)) = (
+            question.expected_output_tokens,
+            ResearchResources::declared_section_output_capacity(
+                profile,
+                question.required_evidence.len(),
+            ),
+        ) {
+            if expected > capacity.visible_body_ceiling_tokens {
+                return Err(BrainError::KnowledgeValidation(format!(
                         "(research_section_output_hard_limit) 已保存主题“{}”规划约需 {} token 正文，当前模型单次输出扣除 JSON/发现结构与推理规划余量后仅约 {} token（有效输出上限 {}）。模型配置可能已变化；尚未启动该主题 Run。请调整模型最大输出或推理策略，或缩小范围另建任务；已完成主题保留。",
                         question.title,
                         expected,
                         capacity.visible_body_ceiling_tokens,
                         capacity.effective_output_cap_tokens,
                     )));
-                }
             }
         }
-        let mut resources =
-            ResearchResources::new(profile, Some(plan), Some(question), catalog_size);
-        if question.id == "_synthesis" {
-            resources.fit_synthesis_output(profile, plan.questions.len())?;
-        }
+        let resources = ResearchResources::new(profile, Some(plan), Some(question), catalog_size);
         self.resume_research_phase_resources(profile, resources, previous_run)
     }
 
@@ -756,6 +873,30 @@ impl BookWikiService {
         // as a historical revision, then makes the new preflight error the
         // current stage state. Identical repeated failures remain idempotent.
         let claim = self.store.claim_research_stage(task_id, &stage.stage_key)?;
+        if stage.stage_key == "synthesis" {
+            let generation = self.store.research_author_generation(task_id)?;
+            if self
+                .store
+                .has_research_author_chapters(task_id, &generation)?
+            {
+                // Keep the saved chapters reachable from the same failed-stage
+                // diagnostic API even when no model request was submitted.
+                let task = self.store.get_task(task_id)?;
+                let run = self.store.start_agent_run(
+                    &task.knowledge_base_id,
+                    "application",
+                    "knowledge_task_author_preflight",
+                    &json!({
+                        "knowledge_task_id":task_id,"research_stage_key":"synthesis",
+                        "research_claim_id":claim.claim_id,"research_claim_attempt":claim.attempt,
+                        "research_author_checkpoint":{"generation":generation,"slot":"preflight"},
+                        "application_phase":true,"billing_usage":"not_applicable",
+                    }),
+                )?;
+                self.store.attach_research_stage_run(&claim, &run.id)?;
+                self.store.fail_agent_run(&run.id, &message)?;
+            }
+        }
         self.store.fail_research_stage(&claim, &message, false)?;
         Ok(())
     }
@@ -872,110 +1013,14 @@ impl BookWikiService {
             .store
             .get_research_stage_content(&task.id, "synthesis", None)?;
         if synthesis.stage.status != "completed" {
-            let previous_run = self
-                .store
-                .latest_research_stage_truncated_run(&task.id, "synthesis")?;
-            let requested_body_tokens = plan
-                .questions
-                .iter()
-                .map(|question| question.expected_output_tokens.unwrap_or(2048))
-                .fold(0u32, u32::saturating_add)
-                .min(120_000);
-            let mut question = ResearchQuestion {
-                id: "_synthesis".into(),
-                title: "报告成稿与交叉核验".into(),
-                question: plan.goal.clone(),
-                required_evidence: vec![
-                    "整体目标与全部主题覆盖".into(),
-                    "术语、适用条件和版本一致性".into(),
-                    "比较维度、反例和竞争解释".into(),
-                    "同源重复、冲突和证据缺口".into(),
-                ],
-                expected_output_tokens: Some(requested_body_tokens.max(2048)),
-                target_entry_ids: vec![],
-            };
-            let can_split = long_report::can_split(&profile, &plan);
-            let resume_long = self.has_long_report_outline(&task.id)?;
-            let preparation = (|| {
-                let resources = self.research_phase_resources(
+            let result = self
+                .write_research_report(
+                    task,
                     &profile,
                     &plan,
-                    &question,
-                    catalog.len(),
-                    previous_run.as_deref(),
-                )?;
-                question.expected_output_tokens = Some(resources.content_output_tokens);
-                let mut payload = json!({"plan":{"goal":plan.goal,"report_title":plan.report_title,"constraints":plan.constraints,"acceptance":plan.acceptance,"depth":plan.depth,"terminology":plan.terminology},"question":question,"synthesis_output_adaptation":{"requested_body_tokens":requested_body_tokens,"allocated_body_tokens":resources.content_output_tokens,"structure_tokens":resources.structure_output_tokens,"reasoning_tokens":resources.reasoning_output_tokens,"request_output_tokens":resources.output_tokens,"section_count":plan.questions.len()},"integration_manifest":{"sections":[]},"frozen_sources":[]});
-                let skeleton = ResearchPhase {
-                    task,
-                    profile: &profile,
-                    key: "synthesis".into(),
-                    phase: "synthesis",
-                    payload: payload.clone(),
-                    resources: resources.clone(),
-                    evidence: vec![],
-                };
-                let (base_prompt, _) = self.research_phase_prompt(&skeleton)?;
-                let manifest_budget = resources
-                    .prompt_token_limit
-                    .saturating_sub(estimated_tokens(&base_prompt))
-                    .saturating_sub(2048);
-                let manifest = self.store.research_integration_manifest(&task.id)?;
-                let sources = self.store.research_author_sources(&task.id)?;
-                let (cards, receipts, selected_tokens) =
-                    select_frozen_sources(&sources, manifest_budget / 2);
-                payload["frozen_sources"] = json!(cards);
-                payload["frozen_source_receipts"] = json!(receipts);
-                payload["integration_manifest"] = project_integration_manifest(
-                    &manifest,
-                    manifest_budget.saturating_sub(selected_tokens),
-                )?;
-                Ok::<_, BrainError>((resources, payload))
-            })();
-            let needs_long = can_split
-                && match &preparation {
-                    Ok((resources, payload)) => {
-                        resources.content_output_tokens < requested_body_tokens
-                            || payload["integration_manifest"]["complete"] == false
-                    }
-                    Err(error) => long_report::requires_split(error),
-                };
-            let result = if resume_long || needs_long {
-                self.write_long_report(task, &profile, &plan, requested_body_tokens)
-                    .await
-            } else {
-                let (resources, payload) = match preparation {
-                    Ok(value) => value,
-                    Err(error) => {
-                        self.record_research_preflight_failure(&task.id, &synthesis.stage, &error)?;
-                        return Err(error);
-                    }
-                };
-                match self
-                    .persist_model_research_phase(
-                        ResearchPhase {
-                            task,
-                            profile: &profile,
-                            key: "synthesis".into(),
-                            phase: "synthesis",
-                            payload,
-                            resources,
-                            evidence: vec![],
-                        },
-                        |claim, run, answer| {
-                            let output: ResearchManuscript = parse_phase(answer)?;
-                            self.store.save_research_manuscript(claim, run, &output)
-                        },
-                    )
-                    .await
-                {
-                    Err(error) if can_split && long_report::requires_split(&error) => {
-                        self.write_long_report(task, &profile, &plan, requested_body_tokens)
-                            .await
-                    }
-                    terminal => terminal,
-                }
-            };
+                    long_report::report_body_budget(&plan, &task.brief),
+                )
+                .await;
             if let Err(error) = result {
                 let stage = self
                     .store
@@ -1043,19 +1088,84 @@ impl BookWikiService {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::infra::sqlite_store::SqliteStore;
     use crate::models::book_wiki::{BookKind, ReaderBook};
     use async_trait::async_trait;
     use std::sync::Mutex;
 
+    pub(in crate::core::book_wiki) fn authored_report_answer(prompt: &str) -> Option<String> {
+        let phase = prompt
+            .split_once("<research_phase>")?
+            .1
+            .split_once("</research_phase>")?
+            .0;
+        if !matches!(
+            phase,
+            "report_outline"
+                | "report_chapter"
+                | "report_rewrite"
+                | "report_editorial_review"
+                | "report_argument_review"
+                | "report_outline_review"
+        ) {
+            return None;
+        }
+        let raw = prompt
+            .split_once("<phase_scope>\n")?
+            .1
+            .split_once("\n</phase_scope>")?
+            .0;
+        let scope: Value = serde_json::from_str(raw).unwrap();
+        Some(match phase {
+            "report_outline" => json!({
+                "reader_outcome":"解释机制、条件与反例",
+                "thesis":"机制须在其适用条件内解释",
+                "narrative_arc":"先解释机制与公式，再说明条件与证据缺口",
+                "shared_example":null,
+                "chapters":[{"id":"reader_main","title":"机制的可核验范围",
+                    "purpose":"连贯解释机制以及边界","role":"main","depends_on":[],
+                    "question_ids":scope["integration_manifest"]["sections"].as_array().unwrap()
+                        .iter().map(|section| section["question_id"].clone()).collect::<Vec<_>>(),
+                    "body_tokens":768}],
+            }),
+            "report_chapter" | "report_rewrite" => {
+                let cited = scope["frozen_sources"].as_array().is_some_and(|sources| !sources.is_empty());
+                json!({"title":scope["chapter"]["title"],"summary":"在已有条件下回顾机制",
+                    "content_md":if cited { "完整公式 $$d_k=d_v=128$$，适用条件与反例需要验证。[S1]" } else { "适用条件与反例仍需独立实验。" },
+                    "findings":[{"finding":"适用条件仍需独立实验","status":"partial",
+                        "citation_indices":if cited {vec![1]} else {vec![]},"limitations":["缺少跨版本反例与独立实验"]}]})
+            },
+            "report_outline_review" => json!({"verdict":"pass",
+                "checks":(["reader_goal","progression","selection","scope"].map(|criterion|json!({"criterion":criterion,"passed":true,"reason":"大纲围绕真实任务的阅读职责组织，材料条件没有变成全篇要求"}))),"issues":[]}),
+            "report_argument_review" => json!({"verdict":"pass",
+                "reviewed_chapters":scope["manuscript"].as_array().unwrap().iter().map(|chapter|chapter["id"].clone()).collect::<Vec<_>>(),
+                "checks":(["comparison_baseline","objects_and_units","direction_and_conditions","cross_section_scope"].iter().map(|criterion|json!({"criterion":criterion,"passed":true,"reason":"已按报告实际比较前后关系与适用条件"})).collect::<Vec<_>>()),"issues":[]}),
+            _ => json!({"verdict":"pass","summary":"综合判断仍需反例验证",
+                "checks":{
+                    "goal_alignment":{"passed":true,"reason":"机制与适用条件回答读者目标"},
+                    "argument_flow":{"passed":true,"reason":"公式后解释其条件与反例"},
+                    "readability":{"passed":true,"reason":"正文已经形成独立解释"},
+                    "consistency":{"passed":true,"reason":"全文口径一致，未扩大机制证据"}},
+                "chapters":scope["manuscript"].as_array().unwrap().iter().map(|chapter|json!({
+                    "id":chapter["id"],"title":chapter["title"],"transition":"",
+                        "omit_repeated_intro":false,"revision_instructions":[],"full_rewrite":true,
+                })).collect::<Vec<_>>(),
+                "section_checks":scope["integration_manifest"]["sections"].as_array().unwrap().iter().map(|section|json!({
+                    "question_id":section["question_id"],"revision":section["revision"],
+                    "assessment":"insufficient","note":"保留本主题限定，当前不能独立验证全部判断",
+                })).collect::<Vec<_>>()
+            }),
+        }.to_string())
+    }
+
     #[test]
     fn test_research_editor_contract_keeps_authored_chapters_and_review_separate() {
-        let output = phase_contract("synthesis");
-        assert!(output["chapters"][0]["content_md"].is_string());
-        assert!(output["chapters"][0]["findings"].is_array());
-        assert!(output["section_checks"].is_array());
+        let chapter = phase_contract("report_chapter");
+        assert!(chapter["content_md"].is_string());
+        assert!(chapter["findings"].is_array());
+        assert!(phase_contract("report_editorial_review")["section_checks"].is_array());
     }
 
     #[test]
@@ -1072,24 +1182,16 @@ mod tests {
         assert!(parse_phase::<ResearchPlan>(&format!("{} {{}}", phase_contract("plan"))).is_err());
         assert!(parse_phase::<ResearchPlan>("{}").is_err());
         assert!(parse_phase::<ResearchSectionOutput>("{\"content_md\":\"正文\"}").is_err());
-        let synthesis: ResearchManuscript =
-            parse_phase(&phase_contract("synthesis").to_string()).unwrap();
-        assert_eq!(synthesis.section_checks.len(), 1);
-        let mut chapter_metadata = phase_contract("synthesis");
-        chapter_metadata["chapters"][0]["baseline_entry_id"] = Value::Null;
-        chapter_metadata["chapters"][0]["baseline_claim_id"] = Value::Null;
-        assert!(parse_phase::<ResearchManuscript>(&chapter_metadata.to_string()).is_ok());
-        chapter_metadata["chapters"][0]
-            .as_object_mut()
-            .unwrap()
-            .remove("content_md");
-        assert!(parse_phase::<ResearchManuscript>(&chapter_metadata.to_string()).is_err());
+        let chapter: crate::infra::book_wiki_store::ResearchChapter =
+            parse_phase(&phase_contract("report_chapter").to_string()).unwrap();
+        assert_eq!(chapter.findings.len(), 1);
+        let mut incomplete = phase_contract("report_chapter");
+        incomplete.as_object_mut().unwrap().remove("content_md");
+        assert!(
+            parse_phase::<crate::infra::book_wiki_store::ResearchChapter>(&incomplete.to_string())
+                .is_err()
+        );
         assert!(parse_phase::<ResearchManuscript>("{}").is_err());
-        assert!(parse_phase::<ResearchManuscript>(&format!(
-            "{} {{}}",
-            phase_contract("synthesis")
-        ))
-        .is_err());
         let mut empty = plan.clone();
         empty.acceptance.clear();
         assert!(validate_research_plan(&empty).is_err());
@@ -1101,8 +1203,10 @@ mod tests {
     #[test]
     fn test_confirmed_research_brief_rejects_question_and_duplicate_reader_headings() {
         let mut plan: ResearchPlan = parse_phase(&phase_contract("plan").to_string()).unwrap();
-        let mut brief = ResearchBrief::default();
-        brief.confirmed = true;
+        let mut brief = ResearchBrief {
+            confirmed: true,
+            ..ResearchBrief::default()
+        };
         plan.report_title = Some("这本书的机制是什么？".into());
         assert!(validate_reader_facing_plan_titles(&plan, &brief).is_err());
         plan.report_title = Some("书中机制与适用边界".into());
@@ -1211,7 +1315,7 @@ mod tests {
         }
     }
 
-    fn plan_repair_fixture(
+    pub(super) fn plan_repair_fixture(
         invalid_first_answer: bool,
     ) -> (
         tempfile::TempDir,
@@ -1423,11 +1527,13 @@ mod tests {
             expected_output_tokens: Some(14_336),
             target_entry_ids: vec![],
         };
-        assert!(service
-            .research_phase_resources(&profile, &many_topics, &synthesis, 0, None)
+        let mut resources =
+            ResearchResources::new(&profile, Some(&many_topics), Some(&synthesis), 0);
+        assert!(resources
+            .fit_editorial_review_output(&profile, many_topics.questions.len())
             .unwrap_err()
             .to_string()
-            .contains("research_synthesis_output_hard_limit"));
+            .contains("research_editorial_output_limit"));
     }
 
     #[test]
@@ -1621,9 +1727,7 @@ mod tests {
             .unwrap();
 
         let error = service.execute_research_workflow(&task).await.unwrap_err();
-        assert!(error
-            .to_string()
-            .contains("research_synthesis_output_hard_limit"));
+        assert!(error.to_string().contains("research_author_output_limit"));
         assert_eq!(calls.lock().unwrap().len(), 1);
         let stage = service
             .store
@@ -1635,7 +1739,7 @@ mod tests {
             .stage
             .error
             .unwrap()
-            .contains("research_synthesis_output_hard_limit"));
+            .contains("research_author_output_limit"));
     }
 
     #[tokio::test]
@@ -1773,7 +1877,7 @@ mod tests {
     }
 
     #[test]
-    fn test_synthesis_prompt_adapts_to_front_loaded_decision_material() {
+    fn test_authoring_prompt_adapts_to_front_loaded_decision_material() {
         let (_dir, service, mut task, _) = plan_repair_fixture(false);
         task.brief.confirmed = true;
         task.brief.purpose = "decision".into();
@@ -1782,8 +1886,8 @@ mod tests {
             task: &task,
             profile: &profile,
             key: "synthesis".into(),
-            phase: "synthesis",
-            payload: json!({}),
+            phase: "report_outline",
+            payload: json!({"research_author_checkpoint":{"generation":"test","slot":"outline"}}),
             resources: ResearchResources::new(&profile, None, None, 0),
             evidence: vec![],
         };
@@ -1868,8 +1972,8 @@ mod tests {
                 answer["questions"] = json!((0..3).map(|index|json!({"id":format!("q{index}"),"title":"机制与缺口","question":"机制及限制是什么","required_evidence":["机制","限制","反例"],"expected_output_tokens":3000})).collect::<Vec<_>>());
                 return Ok(answer.to_string());
             }
-            if phase == "synthesis" {
-                return Ok(synthesis_answer(&request.prompt));
+            if let Some(answer) = authored_report_answer(&request.prompt) {
+                return Ok(answer);
             }
             Ok(json!({"summary":"有界章节成果","content_md":"已保存当前主题，保留条件与缺口。","findings":[{"finding":"需要补充独立证据","status":"partial","citation_indices":[],"limitations":["未核验全部条件"]}]}).to_string())
         }
@@ -1967,7 +2071,17 @@ mod tests {
             .unwrap();
         assert!(unchanged);
         let calls = calls.lock().unwrap();
-        for key in ["plan", "q0", "q1", "q2", "synthesis"] {
+        for key in [
+            "plan",
+            "q0",
+            "q1",
+            "q2",
+            "report_outline",
+            "report_outline_review",
+            "report_chapter",
+            "report_argument_review",
+            "report_editorial_review",
+        ] {
             let budgets = calls
                 .iter()
                 .filter(|(stage, _)| stage == key)
@@ -1985,7 +2099,7 @@ mod tests {
             .unwrap()
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
-        assert_eq!(failed.len(), 10);
+        assert_eq!(failed.len(), 18);
         for id in failed {
             let run = store.get_agent_run(&id).unwrap();
             assert_eq!(run.output.as_ref().unwrap()["stop_reason"], "max_tokens");
@@ -2511,6 +2625,23 @@ mod tests {
         assert!(!calls[0].contains("<phase_repair_context>"));
         assert!(calls[0].contains("title 用面向读者的章节标题"));
         assert!(calls[1].contains("unknown field `kind`"));
+        let repair_end = calls[1].rfind("</phase_repair_context>").unwrap();
+        let contract_start = calls[1].rfind("<phase_output_contract>").unwrap();
+        assert!(
+            contract_start > repair_end,
+            "the invalid response must not replace the canonical contract at the end of a repair"
+        );
+        let contract: Value = serde_json::from_str(
+            calls[1][contract_start..]
+                .split_once('\n')
+                .unwrap()
+                .1
+                .split_once("\n</phase_output_contract>")
+                .unwrap()
+                .0,
+        )
+        .unwrap();
+        assert_eq!(contract, phase_contract("plan"));
         let workspace = service
             .store
             .get_research_workspace(&task.id)
@@ -2584,33 +2715,14 @@ mod tests {
         }
     }
 
-    fn synthesis_answer(prompt: &str) -> String {
-        let raw = prompt
-            .split_once("<phase_scope>\n")
-            .unwrap()
-            .1
-            .split_once("\n</phase_scope>")
-            .unwrap()
-            .0;
-        let scope: serde_json::Value = serde_json::from_str(raw).unwrap();
-        let sections = scope["integration_manifest"]["sections"]
-            .as_array()
-            .unwrap();
-        assert!(!sections.is_empty());
-        assert!(!scope["integration_manifest"].to_string().contains("[S1]"));
-        let cited = scope["frozen_sources"]
-            .as_array()
-            .is_some_and(|sources| !sources.is_empty());
-        let body = if cited {
-            "完整公式 $$d_k=d_v=128$$，适用条件与反例需要验证。[S1]"
-        } else {
-            "适用条件与反例仍需独立实验。"
-        };
-        json!({"summary":"综合判断仍需反例验证","chapters":[{"title":"机制的可核验范围","summary":"在已有条件下回顾机制","content_md":body,"findings":[{"finding":"适用条件仍需独立实验","status":"partial","citation_indices":if cited {vec![1]} else {vec![]},"limitations":["缺少跨版本反例与独立实验"]}]}],"section_checks":sections.iter().map(|section|json!({"question_id":section["question_id"],"revision":section["revision"],"assessment":"insufficient","note":"保留本主题限定，当前不能独立验证全部判断"})).collect::<Vec<_>>()} ).to_string()
-    }
     #[async_trait]
     impl AgentRuntime for PhasedRuntime {
         async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+            if let Some(answer) =
+                super::super::presentation_storyboard::tests::planning_answer(&request.prompt)
+            {
+                return Ok(answer);
+            }
             if request.prompt.contains("<report_review>") {
                 return Ok(r#"{"issues":[]}"#.into());
             }
@@ -2645,7 +2757,7 @@ mod tests {
             }
             if request
                 .prompt
-                .contains("<research_phase>synthesis</research_phase>")
+                .contains("<research_phase>report_outline</research_phase>")
             {
                 let mut pending = self.synthesis_failure_pending.lock().unwrap();
                 if *pending {
@@ -2654,7 +2766,9 @@ mod tests {
                         "模拟综合阶段暂时失败".into(),
                     ));
                 }
-                return Ok(synthesis_answer(&request.prompt));
+            }
+            if let Some(answer) = authored_report_answer(&request.prompt) {
+                return Ok(answer);
             }
             panic!("unexpected research model request");
         }
@@ -2670,6 +2784,11 @@ mod tests {
         #[async_trait]
         impl AgentRuntime for LongReportRuntime {
             async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+                if let Some(answer) =
+                    super::super::presentation_storyboard::tests::planning_answer(&request.prompt)
+                {
+                    return Ok(answer);
+                }
                 if request.prompt.contains("<report_review>") {
                     return Ok(r#"{"issues":[]}"#.into());
                 }
@@ -2678,7 +2797,7 @@ mod tests {
                     .contains("<research_phase>plan</research_phase>")
                 {
                     self.research_calls.lock().unwrap()[0] += 1;
-                    return Ok(json!({"goal":"核心架构专题报告","report_title":"核心架构研究","constraints":[],"acceptance":["保留每个主题的边界"],"depth":"standard","terminology":[],"questions":(0..10).map(|i|json!({"id":format!("q{i}"),"title":"核心架构","question":"核心架构是什么","required_evidence":["架构与边界"],"expected_output_tokens":4000})).collect::<Vec<_>>()} ).to_string());
+                    return Ok(json!({"goal":"核心架构专题报告","report_title":"核心架构研究","constraints":[],"acceptance":["保留每个主题的边界"],"depth":"deep","terminology":[],"questions":(0..10).map(|i|json!({"id":format!("q{i}"),"title":"核心架构","question":"核心架构是什么","required_evidence":["架构与边界"],"expected_output_tokens":4000})).collect::<Vec<_>>()} ).to_string());
                 }
                 if request
                     .prompt
@@ -2699,7 +2818,6 @@ mod tests {
                     return Ok(json!({"summary":format!("主题{id}概述"),"content_md":format!("{}\n\n$$d_k=d_v=128$$\n\nLATE_{id} important boundary. [S1]", "Detailed mechanism with necessary conditions.\n\n".repeat(200)),"findings":[{"finding":format!("LATE_{id} 保留适用条件"),"status":"partial","citation_indices":[1],"limitations":["缺少独立实验"]}]}).to_string());
                 }
                 if request.prompt.contains("演示文稿策划器") {
-                    assert!(request.prompt.contains("whole_structure_projection"));
                     for i in 0..10 {
                         assert!(request.prompt.contains(&format!("LATE_q{i}")));
                     }
@@ -2714,26 +2832,19 @@ mod tests {
                 }
                 if request
                     .prompt
-                    .contains("<research_phase>synthesis</research_phase>")
-                {
-                    self.research_calls.lock().unwrap()[2] += 1;
-                    return Err(BrainError::KnowledgeValidation(
-                        "超出可用预算时不应请求一次写完".into(),
-                    ));
-                }
-                if request
-                    .prompt
                     .contains("<research_phase>report_outline</research_phase>")
                 {
                     self.research_calls.lock().unwrap()[2] += 1;
                     return Ok(json!({
-                        "thesis":"架构决定适用范围",
+                        "reader_outcome":"解释架构的比较维度",
+                        "thesis":"架构决定适用范围","narrative_arc":"按维度逐项解释架构，最后比较边界",
+                        "shared_example":null,
                         "chapters":(0..10).map(|i| json!({
                             "id":format!("chapter{i}"),
                             "title":format!("架构的比较维度 {i}"),
-                            "purpose":format!("论证第 {i} 项限制"),
+                            "purpose":format!("论证第 {i} 项限制"),"role":"main","depends_on":[],
                             "question_ids":[format!("q{i}")],
-                            "body_tokens":4000,
+                            "body_tokens":1400,
                         })).collect::<Vec<_>>(),
                     })
                     .to_string());
@@ -2772,24 +2883,29 @@ mod tests {
                     return Ok(json!({
                         "title":format!("架构的比较维度 {i}"),
                         "summary":"只在记录的范围成立",
-                        "content_md":format!("{}\n\n$$d_k=d_v=128$$\n\nLATE_q{i} important boundary. [S1]", "Detailed mechanism with necessary conditions.\n\n".repeat(300)),
+                        "content_md":format!("{}\n\n$$d_k=d_v=128$$\n\nLATE_q{i} important boundary. [S1]", "Detailed mechanism with necessary conditions.\n\n".repeat(250)),
                         "findings":[{"finding":format!("LATE_q{i} 保留适用条件"),"status":"partial","citation_indices":[1],"limitations":["缺少独立实验"]}],
                     }).to_string());
                 }
                 if request
                     .prompt
-                    .contains("<research_phase>report_edit</research_phase>")
+                    .contains("<research_phase>report_editorial_review</research_phase>")
                 {
                     self.research_calls.lock().unwrap()[4] += 1;
                     for i in 0..10 {
                         assert!(request.prompt.contains(&format!("LATE_q{i}")));
                     }
                     return Ok(json!({
-                        "summary":"统一回顾后确认的范围",
+                        "verdict":"pass","summary":"统一回顾后确认的范围",
+                        "checks":{
+                            "goal_alignment":{"passed":true,"reason":"架构维度解释完整"},
+                            "argument_flow":{"passed":true,"reason":"维度顺序清晰"},
+                            "readability":{"passed":true,"reason":"各节有独立职责"},
+                            "consistency":{"passed":true,"reason":"保留所有条件"}},
                         "chapters":(0..10).map(|i| json!({
                             "id":format!("chapter{i}"),
                             "title":format!("比较维度 {i}"),
-                            "transition":"从适用条件进入本节的比较。",
+                            "transition":"从适用条件进入本节的比较。","revision_instructions":[],
                         })).collect::<Vec<_>>(),
                         "section_checks":(0..10).map(|i|json!({
                            "question_id":format!("q{i}"),
@@ -2814,8 +2930,9 @@ mod tests {
         let store = BookWikiStore::new(Arc::new(
             SqliteStore::new(&dir.path().join("long-ppt.db")).unwrap(),
         ));
-        // Exercise projection using an explicitly small model, rather than
-        // relying on the old 32K default for every unknown provider.
+        // Full-manuscript editing reads every chapter. Keep a declared context
+        // large enough for this intentionally oversized multi-chapter fixture;
+        // projection itself has separate capacity tests.
         let provider = store
             .save_model_provider_profile(
                 "projection-model",
@@ -2827,7 +2944,7 @@ mod tests {
                 "",
                 true,
                 true,
-                Some(32768),
+                Some(131072),
                 Some(16384),
                 "off",
                 0,
@@ -2907,7 +3024,7 @@ mod tests {
         assert_eq!(inspected_topics.as_array().unwrap().len(), 10);
         assert_eq!(inspected_topics[9]["question_id"], "q9");
         assert_eq!(inspected_topics[9]["title"], "核心架构");
-        assert!(result.task.result_summary.len() > 120000);
+        assert!(result.task.result_summary.len() > 100000);
         assert!(result
             .task
             .result_summary
@@ -2919,11 +3036,11 @@ mod tests {
             .unwrap();
         assert_eq!(
             run.input["presentation_materialization"]["mode"],
-            "whole_structure_projection"
+            "full_report"
         );
         assert_eq!(
-            run.input["presentation_materialization"]["section_count"],
-            10
+            run.input["presentation_materialization"]["report_characters"],
+            result.task.result_summary.chars().count()
         );
         assert_eq!(run.input["output_expansion_attempt"], 1);
         let parent_id = run.input["research_retry_parent_run_id"].as_str().unwrap();
@@ -3334,13 +3451,23 @@ mod tests {
         assert_eq!(store.get_task(&task.id).unwrap().status, "failed");
         let result = service.execute_task(&task.id).await.unwrap();
         assert_eq!(result.task.status, "completed");
-        assert_eq!(calls.lock().unwrap().len(), 5);
+        assert_eq!(calls.lock().unwrap().len(), 9);
         assert_eq!(
             calls
                 .lock()
                 .unwrap()
                 .iter()
-                .filter(|prompt| prompt.contains("<research_phase>synthesis</research_phase>"))
+                .filter(|prompt| prompt
+                    .contains("<research_phase>report_argument_review</research_phase>"))
+                .count(),
+            1
+        );
+        assert_eq!(
+            calls
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|prompt| prompt.contains("<research_phase>report_outline</research_phase>"))
                 .count(),
             1
         );
@@ -3482,7 +3609,7 @@ mod tests {
         assert_eq!(
             prompts
                 .iter()
-                .filter(|prompt| prompt.contains("<research_phase>synthesis</research_phase>"))
+                .filter(|prompt| prompt.contains("<research_phase>report_outline</research_phase>"))
                 .count(),
             2
         );

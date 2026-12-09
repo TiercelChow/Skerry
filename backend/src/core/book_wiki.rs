@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::io::Read;
+use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,10 +10,16 @@ mod harness_skills;
 mod model_json;
 mod presentation_edit;
 mod presentation_material;
+mod presentation_recovery;
+mod presentation_storyboard;
 pub(crate) use presentation_edit::{
     PresentationOutlinePreview, PresentationPageEditRequest, PresentationPlanPreviewRequest,
     SavedPresentationOutline,
 };
+mod execution;
+#[cfg(test)]
+mod execution_recovery_tests;
+use execution::AuditedRunGuard;
 #[cfg(test)]
 mod prompt_tests;
 mod qa_policy;
@@ -20,6 +27,7 @@ mod report_review;
 mod research_policy;
 mod research_workflow;
 mod source_structure;
+mod task_wake_guard;
 mod topic_book_build;
 #[cfg(test)]
 mod topic_page_tests;
@@ -32,6 +40,7 @@ const RESEARCH_INSTRUCTIONS: &str = include_str!("../../prompts/wiki/research.md
 const PRESENTATION_INSTRUCTIONS: &str = include_str!("../../prompts/wiki/presentation.md");
 
 use chrono::{DateTime, Utc};
+use futures::FutureExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
@@ -115,12 +124,35 @@ pub struct SyncKnowledgeBaseResult {
     pub message: String,
 }
 
+#[derive(Clone, Copy)]
+enum InvocationReasoning {
+    Low,
+}
+
+#[derive(Clone, Copy)]
+enum InvocationEditorialRole {
+    SourceAudit,
+    Manuscript,
+    LocalEdit,
+}
+
+fn manuscript_review_config() -> serde_json::Value {
+    serde_json::json!({"includeHarnessIdentity":false,"includeRuntimeContext":false,
+        "personaPrefix":"你是负责检查已提供材料的编辑。只执行本轮指定的审查职责，按当前输出合同返回结果。"})
+}
+
+fn manuscript_patch_config() -> serde_json::Value {
+    serde_json::json!({"includeHarnessIdentity":false,"includeRuntimeContext":false,
+        "personaPrefix":"你是根据已提供的原文与审稿意见修订章节的技术编辑。只完成本轮局部修改，按合同返回完整 JSON。"})
+}
+
 struct RuntimeInvocation<'a> {
     prompt: String,
     timeout: Option<Duration>,
     max_output_tokens: Option<u32>,
     bounded_extraction: bool,
-    editorial_review: bool,
+    editorial_role: Option<InvocationEditorialRole>,
+    reasoning_override: Option<InvocationReasoning>,
     capability_token: Option<&'a str>,
     native_skills: Vec<WikiSkill>,
     events: Option<tokio::sync::mpsc::UnboundedSender<AgentRuntimeEvent>>,
@@ -631,7 +663,8 @@ impl BookWikiService {
                 timeout: None,
                 max_output_tokens: None,
                 bounded_extraction: false,
-                editorial_review: false,
+                editorial_role: None,
+                reasoning_override: None,
                 capability_token: None,
                 native_skills: Vec::new(),
                 events: None,
@@ -845,36 +878,63 @@ impl BookWikiService {
             tracing::info!(recovered, "已恢复中断的知识研究任务");
         }
         tokio::spawn(async move {
-            loop {
-                match self.store.claim_next_queued_task() {
-                    Ok(Some(task)) => {
-                        let task_id = task.id.clone();
-                        if let Err(error) = self.execute_claimed_task(task).await {
-                            tracing::error!(task_id, error = %error, "后台知识研究任务失败");
-                        }
+            let wake_guard =
+                tokio::sync::Mutex::new(task_wake_guard::TaskWakeGuard::new(Utc::now()));
+            let monitor = async {
+                let mut interval = tokio::time::interval(task_wake_guard::OBSERVATION_INTERVAL);
+                interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                loop {
+                    interval.tick().await;
+                    let mut guard = wake_guard.lock().await;
+                    guard.observe(Utc::now());
+                }
+            };
+            let worker = async {
+                loop {
+                    // Observe here too: after a wake, the worker may be polled before the monitor.
+                    let ready = {
+                        let mut guard = wake_guard.lock().await;
+                        guard.observe(Utc::now())
+                    };
+                    if !ready {
+                        tokio::time::sleep(task_wake_guard::OBSERVATION_INTERVAL).await;
+                        continue;
                     }
-                    Ok(None) => {
-                        match self.store.recover_expired_task_leases() {
-                            Ok(recovered) if recovered > 0 => {
-                                tracing::warn!(recovered, "已重新排队租约过期的知识研究任务");
-                                continue;
-                            }
-                            Ok(_) => {}
-                            Err(error) => {
-                                tracing::error!(error = %error, "恢复过期知识任务租约失败");
+                    match self.store.claim_next_queued_task() {
+                        Ok(Some(task)) => {
+                            let task_id = task.id.clone();
+                            if let Err(error) = self.execute_claimed_task(task).await {
+                                tracing::error!(task_id, error = %error, "后台知识研究任务失败");
                             }
                         }
-                        let _ = tokio::time::timeout(
-                            Duration::from_secs(2),
-                            self.task_notify.notified(),
-                        )
-                        .await;
-                    }
-                    Err(error) => {
-                        tracing::error!(error = %error, "领取后台知识研究任务失败");
-                        tokio::time::sleep(Duration::from_secs(2)).await;
+                        Ok(None) => {
+                            match self.store.recover_expired_task_leases() {
+                                Ok(recovered) if recovered > 0 => {
+                                    tracing::warn!(recovered, "已重新排队租约过期的知识研究任务");
+                                    continue;
+                                }
+                                Ok(_) => {}
+                                Err(error) => {
+                                    tracing::error!(error = %error, "恢复过期知识任务租约失败");
+                                }
+                            }
+                            let _ = tokio::time::timeout(
+                                Duration::from_secs(2),
+                                self.task_notify.notified(),
+                            )
+                            .await;
+                        }
+                        Err(error) => {
+                            tracing::error!(error = %error, "领取后台知识研究任务失败");
+                            tokio::time::sleep(Duration::from_secs(2)).await;
+                        }
                     }
                 }
+            };
+            // Both futures belong to this worker; neither monitor nor service is detached.
+            tokio::select! {
+                _ = monitor => {},
+                _ = worker => {},
             }
         });
         Ok(())
@@ -913,7 +973,7 @@ impl BookWikiService {
                 }
             }
         });
-        let execution = async {
+        let execution = AssertUnwindSafe(async {
             let report = match self.store.report_for_presentation_regeneration(&task.id)? {
                 Some((run_id, report)) => {
                     let evidence = self.store.list_agent_run_citation_entries(&run_id)?;
@@ -952,8 +1012,10 @@ impl BookWikiService {
                 }
                 Err(error) => Err(error),
             }
-        }
-        .await;
+        })
+        .catch_unwind()
+        .await
+        .unwrap_or_else(|panic| Err(wiki_execution_panic(panic)));
         if let Err(error) = &execution {
             if let Err(store_error) = self.store.fail_research_task(
                 &task_id,
@@ -1054,6 +1116,9 @@ impl BookWikiService {
         let mut expansions = input["output_expansion_attempt"].as_u64().unwrap_or(0) as usize;
         loop {
             resources.check_prompt(prompt)?;
+            input["research_resources"] = serde_json::json!(resources);
+            input["request_max_output_tokens"] = serde_json::json!(resources.output_tokens);
+            input["request_timeout_seconds"] = serde_json::json!(resources.policy.timeout_seconds);
             match self
                 .run_audited(
                     &task.knowledge_base_id,
@@ -1164,12 +1229,6 @@ impl BookWikiService {
             .iter()
             .map(|citation| (citation.citation_index, citation.content_md.as_str()))
             .collect();
-        let validate_plan = |answer: &str| {
-            let spec = parse_task_presentation_spec(answer, evidence.len(), task)?;
-            paging.validate(&spec)?;
-            let checks = validate_presentation_grounding(&spec, &originals)?;
-            Ok::<_, BrainError>((spec, checks))
-        };
         let profile = self.active_runtime_profile()?;
         let presentation_skill = self
             .store
@@ -1193,7 +1252,12 @@ impl BookWikiService {
                 .as_deref()
                 .map(|run_id| self.store.get_agent_run(run_id))
                 .transpose()?
-                .filter(|run| run_uses_active_model_route(&run.input, &profile))
+                .filter(|run| {
+                    run_uses_active_model_route(&run.input, &profile)
+                        && run.input["presentation_phase"]
+                            .as_str()
+                            .is_none_or(|phase| phase == "render_spec")
+                })
                 .and_then(|run| {
                     run.error
                         .as_deref()
@@ -1242,6 +1306,35 @@ impl BookWikiService {
                 "model": &profile.model,
                 "provider_id": &profile.provider_id,
             });
+            let director=presentation_storyboard::PresentationDirector {
+                service:self,task,profile:&profile,report_run:research_run_id,report,
+                source_count:originals.len(),paging,
+                report_headings:report.lines().filter_map(|line| line.strip_prefix("## "))
+                    .map(|heading|heading.trim().to_owned()).collect(),
+            };
+            let (storyboard_run,storyboard)=director.approve_storyboard(&mut claim,&mut input,&mut resources).await?;
+            let paging=paging.bind_storyboard(storyboard.total())?;
+            input["presentation_pagination"]=serde_json::json!(paging);
+            input["presentation_phase"]=serde_json::json!("render_spec");
+            input["presentation_storyboard_run_id"]=serde_json::json!(storyboard_run);
+            input["presentation_storyboard_hash"]=serde_json::json!(hash_text(&serde_json::to_string(&storyboard)
+                .map_err(|error|BrainError::Internal(format!("故事板序列化失败：{error}")))?));
+            input["output_expansion_attempt"]=serde_json::json!(0);
+            input.as_object_mut().map(|object|object.remove("research_retry_parent_run_id"));
+            input["research_claim_id"]=serde_json::json!(claim.claim_id);
+            input["research_claim_attempt"]=serde_json::json!(claim.attempt);
+            input["research_resources"]=serde_json::json!(resources);
+            input["request_max_output_tokens"]=serde_json::json!(resources.output_tokens);
+            input["request_timeout_seconds"]=serde_json::json!(resources.policy.timeout_seconds);
+            let validate_plan = |answer: &str| {
+                let spec = presentation_storyboard::with_source_notes(
+                    parse_task_presentation_spec(answer, evidence.len(), task)?,&snapshots)?;
+                validate_presentation_spec(&spec,evidence.len())?;
+                paging.validate(&spec)?;
+                storyboard.validate_spec(&spec)?;
+                let checks = validate_presentation_grounding(&spec, &originals)?;
+                Ok::<_, BrainError>((spec, checks))
+            };
             let mut prompt = build_presentation_prompt(task, report, evidence, &originals, &presentation_skill, &paging);
             input["presentation_materialization"]=serde_json::json!({"mode":"full_report","report_characters":report.chars().count()});
             if resources.check_prompt(&prompt).is_err() {
@@ -1253,6 +1346,9 @@ impl BookWikiService {
                 input["presentation_materialization"]=serde_json::json!({"mode":"whole_structure_projection","report_characters":report.chars().count(),"omitted_characters":projection["omitted_characters"],"section_count":projection["sections"].as_array().map_or(0,Vec::len),"estimated_material_tokens":estimated_tokens(&material),"billing_usage":false});
                 prompt=build_presentation_prompt(task,&material,evidence,&originals,&presentation_skill,&paging);
             }
+            prompt.push_str(&storyboard.rendering_contract());
+            input["presentation_contract_hash"]=serde_json::json!(hash_text(&prompt));
+            input["presentation_render_contract_hash"]=serde_json::json!(hash_text(&prompt));
             if let Some((parent_run_id, previous_output)) = &previous_truncation {
                 resources
                     .fit_expansion_to_input(estimated_tokens(&prompt), *previous_output)
@@ -1266,15 +1362,48 @@ impl BookWikiService {
                     serde_json::json!(parent_run_id);
             }
             resources.check_prompt(&prompt)?;
-            let (mut plan_run_id, mut answer) = self
-                .run_presentation_plan_with_output_retries(
-                    task, &profile, &prompt, &mut claim, &mut input, &mut resources,
-                )
-                .await?;
+            let saved_checkpoint=if matches!(previous_stage.stage.status.as_str(),"failed"|"cancelled") {
+                self.store.cached_presentation_phase(&claim,research_run_id,"render_spec",&hash_text(&prompt))?
+                    .filter(|run|run_uses_active_model_route(&run.input,&profile)
+                        && run.input["presentation_model_route"]==presentation_storyboard::model_route(&profile))
+                    .and_then(|run|run.output.as_ref().and_then(|value|value["answer"].as_str())
+                        .map(|answer|(run.id.clone(),answer.to_owned())))
+            } else {None};
+            let candidate=match saved_checkpoint {
+                Some(saved)=>Some(saved),
+                None=>self.saved_presentation_candidate(task,research_run_id,&profile,&prompt,&previous_stage)?,
+            };
+            let (mut plan_run_id, mut answer) = match candidate {
+                Some((seed,answer)) => {
+                    let run=self.store.replay_research_presentation_plan(&claim,&seed,&answer)?;
+                    self.store.append_agent_run_event(&run,"run.phase_changed",Some("validating"),
+                        "已恢复完整演示候选策划，将按当前规则复验并仅修正问题页",
+                        &serde_json::json!({"presentation_seed_run_id":seed,"billing_usage":"not_applicable"}))?;
+                    (run,answer)
+                }
+                None => self.run_presentation_plan_with_output_retries(
+                    task,&profile,&prompt,&mut claim,&mut input,&mut resources).await?,
+            };
             let mut rejected = HashSet::new();
-            let (spec, grounding) = loop {
+            let (spec, grounding, coherence_run) = loop {
                 let error = match validate_plan(&answer) {
-                    Ok(plan) => break plan,
+                    Ok((spec,grounding)) => {
+                        self.store.checkpoint_presentation_phase(&claim,&plan_run_id,research_run_id,
+                            "已保存完整演示规格，正在审查实际讲述内容")?;
+                        claim=self.store.claim_research_stage(&task.id,"presentation")?;
+                        let (coherence_run,review)=director.review(&storyboard,Some(&spec),&mut claim,&mut input,&mut resources).await?;
+                        if review.passed() {
+                            let canonical=serde_json::to_string(&spec).map_err(|error|
+                                BrainError::Internal(format!("演示规格序列化失败：{error}")))?;
+                            plan_run_id=self.store.replay_research_presentation_plan(&claim,&plan_run_id,&canonical)?;
+                            self.store.append_agent_run_event(&plan_run_id,"run.phase_changed",Some("validating"),
+                                "故事板与实际页面内容已分别通过编排复审，继续检查导出文件",
+                                &serde_json::json!({"storyboard_run_id":storyboard_run,"coherence_run_id":coherence_run,
+                                    "scope":"model_assisted_content_review","visual_render_review":false}))?;
+                            break (spec,grounding,coherence_run);
+                        }
+                        BrainError::KnowledgeValidation(format!("演示实际内容编排未通过：{}",review.repair_reason(&storyboard)))
+                    }
                     Err(error) => error,
                 };
                 let reason = error.to_string();
@@ -1294,15 +1423,39 @@ impl BookWikiService {
                 )?;
                 input["research_claim_id"] = serde_json::json!(claim.claim_id);
                 input["research_claim_attempt"] = serde_json::json!(claim.attempt);
+                input["presentation_phase"] = serde_json::json!("render_spec");
                 input["retry"] = serde_json::json!(rejected.len());
                 input["reason"] = serde_json::json!(reason);
                 input["research_retry_parent_run_id"] = serde_json::json!(plan_run_id);
-                let repair_prompt = build_presentation_repair_prompt(&prompt, &error, &answer);
-                (plan_run_id, answer) = self
-                    .run_presentation_plan_with_output_retries(
-                        task, &profile, &repair_prompt, &mut claim, &mut input, &mut resources,
-                    )
-                    .await?;
+                let indices=model_json::single_json_object(&answer).ok().and_then(|(value,_)|
+                    value["slides"].as_array().map(|slides|presentation_recovery::page_repair_indices(&reason,slides.len())))
+                    .unwrap_or_default();
+                if !indices.is_empty() {
+                    let repair_prompt=presentation_recovery::build_page_repair_prompt(&prompt,&answer,&reason,&indices)?;
+                    input["presentation_repair_mode"]=serde_json::json!("page_patch");
+                    input["presentation_seed_run_id"]=serde_json::json!(plan_run_id);
+                    input["presentation_repair_indices"]=serde_json::json!(indices);
+                    let mut page_resources=resources.clone();
+                    page_resources.output_tokens=page_resources.output_tokens.min(2048+2048*indices.len() as u32);
+                    page_resources.policy.max_output_tokens=Some(page_resources.output_tokens);
+                    page_resources.policy.timeout_seconds=page_resources.policy.timeout_seconds.min(480);
+                    input["research_resources"]=serde_json::json!(page_resources);
+                    input["request_max_output_tokens"]=serde_json::json!(page_resources.output_tokens);
+                    input["request_timeout_seconds"]=serde_json::json!(page_resources.policy.timeout_seconds);
+                    let (repair,patch)=self.run_presentation_plan_with_output_retries(task,&profile,
+                        &repair_prompt,&mut claim,&mut input,&mut page_resources).await?;
+                    let merged=presentation_recovery::merge_page_repairs(&answer,&indices,&patch)?;
+                    plan_run_id=self.store.compose_research_presentation_plan(&claim,&plan_run_id,&repair,&merged)?;
+                    answer=merged;
+                } else {
+                    input["presentation_repair_mode"]=serde_json::json!("full_plan");
+                    let repair_prompt = build_presentation_repair_prompt(&prompt, &error, &answer);
+                    (plan_run_id, answer) = self
+                        .run_presentation_plan_with_output_retries(
+                            task, &profile, &repair_prompt, &mut claim, &mut input, &mut resources,
+                        )
+                        .await?;
+                }
             };
             self.store.append_agent_run_event(
                 &plan_run_id,
@@ -1333,6 +1486,10 @@ impl BookWikiService {
             quality_report.pagination = Some(paging);
             quality_report.checks.extend([
                 PresentationQualityCheck {
+                    code:"editorial_review".into(),label:"编排复审".into(),passed:true,
+                    detail:"故事板和实际页面内容分别经过模型审查，具体意见及修订过程保存在运行记录中".into(),
+                },
+                PresentationQualityCheck {
                     code: "pagination".into(),
                     label: "分页要求".into(),
                     passed: true,
@@ -1345,9 +1502,11 @@ impl BookWikiService {
                     detail: format!("逐页核对 {} 处数值和 {} 处引语", grounding.numbers, grounding.quotes),
                 },
             ]);
-            let validation_details = serde_json::to_value(&quality_report).map_err(|error| {
+            let mut validation_details = serde_json::to_value(&quality_report).map_err(|error| {
                 BrainError::Internal(format!("演示文稿质量报告序列化失败: {error}"))
             })?;
+            validation_details["storyboard_run_id"]=serde_json::json!(storyboard_run);
+            validation_details["coherence_run_id"]=serde_json::json!(coherence_run);
             let hash = hash_file(&output)?;
             let size = std::fs::metadata(&output)?.len() as i64;
             self.store.save_artifact(
@@ -1444,6 +1603,43 @@ impl BookWikiService {
     }
 
     async fn run_audited_with_started(
+        &self,
+        base_id: &str,
+        task_type: &str,
+        input: &serde_json::Value,
+        profile: &RuntimeProfile,
+        prompt: String,
+        observers: AuditedRunObservers<'_>,
+    ) -> Result<(String, String), BrainError> {
+        let AuditedRunObservers {
+            stream,
+            started_run_id,
+            topic_evidence,
+        } = observers;
+        let mut guard = AuditedRunGuard::new(self, input["knowledge_task_id"].as_str());
+        let result = AssertUnwindSafe(self.run_audited_inner(
+            base_id,
+            task_type,
+            input,
+            profile,
+            prompt,
+            AuditedRunObservers {
+                stream,
+                started_run_id: Some(&mut guard.run_id),
+                topic_evidence,
+            },
+        ))
+        .catch_unwind()
+        .await
+        .unwrap_or_else(|panic| Err(wiki_execution_panic(panic)));
+        if let Some(started) = started_run_id {
+            *started = guard.run_id.clone();
+        }
+        guard.finish(result.as_ref().err());
+        result
+    }
+
+    async fn run_audited_inner(
         &self,
         base_id: &str,
         task_type: &str,
@@ -1557,7 +1753,11 @@ impl BookWikiService {
                     .and_then(serde_json::Value::as_i64)
                     .unwrap_or(-1),
             };
-            if let Err(error) = self.store.attach_research_stage_run(&claim, &run.id) {
+            if let Err(error) = self.store.attach_research_stage_run_with_progress(
+                &claim,
+                &run.id,
+                research_workflow::active_phase_progress(input),
+            ) {
                 let _ = self.store.fail_agent_run(&run.id, &error.to_string());
                 return Err(error);
             }
@@ -1723,6 +1923,7 @@ impl BookWikiService {
             "research_manifest_topics",
             "research_frozen_sources",
             "research_author_checkpoint",
+            "research_patch_source_run_id",
             "defer_research_citation_validation",
             "research_resources",
             "research_retry_parent_run_id",
@@ -1731,6 +1932,10 @@ impl BookWikiService {
             "research_plan",
             "research_question",
             "presentation_materialization",
+            "presentation_phase",
+            "presentation_storyboard_run_id",
+            "presentation_storyboard_hash",
+            "presentation_contract_hash",
         ] {
             if let Some(value) = input.get(key) {
                 evidence_refs.insert(key.to_string(), value.clone());
@@ -1813,7 +2018,34 @@ impl BookWikiService {
                         | "wiki_topic_update"
                         | report_review::REPORT_REVIEW_TASK
                 ) && input["bounded_extraction"] == true,
-                editorial_review: task_type == report_review::REPORT_REVIEW_TASK,
+                editorial_role: if task_type == report_review::REPORT_REVIEW_TASK {
+                    Some(InvocationEditorialRole::SourceAudit)
+                } else if task_type.starts_with("knowledge_task_")
+                    && input["research_phase"] == "report_patch"
+                {
+                    Some(InvocationEditorialRole::LocalEdit)
+                } else if task_type.starts_with("knowledge_task_")
+                    && input["research_phase"]
+                        .as_str()
+                        .is_some_and(research_workflow::is_independent_research_review)
+                {
+                    Some(InvocationEditorialRole::Manuscript)
+                } else {
+                    None
+                },
+                reasoning_override: (task_type.starts_with("knowledge_task_")
+                    && input["research_author_checkpoint"]["slot"]
+                        .as_str()
+                        .is_some_and(|slot| {
+                            slot.starts_with("arguments:")
+                                || (slot.starts_with("editorial:")
+                                    && input["research_phase"] == "report_editorial_review")
+                                || (slot.starts_with("chapter:")
+                                    && slot.contains(":edit:")
+                                    && input["research_phase"] == "report_patch")
+                        })
+                    && input["request_reasoning_policy"] == "low")
+                    .then_some(InvocationReasoning::Low),
                 capability_token: capability
                     .as_ref()
                     .map(|capability| capability.token.as_str()),
@@ -1821,12 +2053,16 @@ impl BookWikiService {
                 events: Some(event_tx),
                 cancel: cancel_rx,
             };
-            self.invoke_runtime(profile, invocation).await
+            AssertUnwindSafe(self.invoke_runtime(profile, invocation))
+                .catch_unwind()
+                .await
+                .unwrap_or_else(|panic| Err(wiki_execution_panic(panic)))
         };
         tokio::pin!(runtime);
         let mut thinking_recorded = false;
         let mut completion_recorded = false;
         let mut stream_disconnected = false;
+        let mut events_closed = false;
         let mut background_text = (stream.is_none()
             && matches!(
                 task_type,
@@ -1846,8 +2082,8 @@ impl BookWikiService {
                                stream_disconnected = true;
                                let _ = cancel_tx.send(true);
                            }
-                           event = event_rx.recv() => {
-                               let Some(event) = event else { continue };
+                           event = event_rx.recv(), if !events_closed => {
+                               let Some(event) = event else { events_closed = true; continue };
                                if matches!(event, AgentRuntimeEvent::Thinking) && thinking_recorded {
                                    continue;
                                }
@@ -1988,6 +2224,12 @@ impl BookWikiService {
         invocation: RuntimeInvocation<'_>,
     ) -> Result<String, BrainError> {
         let (credential_env, credential_value) = self.runtime_credential(profile).await?;
+        // Credentials and configuration fences use the canonical saved profile.
+        // A per-request effort affects only model payload construction.
+        let request_profile = match invocation.reasoning_override {
+            Some(InvocationReasoning::Low) => research_workflow::manuscript_review_profile(profile),
+            None => profile.clone(),
+        };
         let workspace = tempfile::Builder::new()
             .prefix("obsidianbrain-harness-")
             .tempdir()
@@ -1996,7 +2238,7 @@ impl BookWikiService {
         std::fs::write(&safety_patch_path, KNOWLEDGE_QA_HARNESS_PATCH)?;
         let mut patch_paths = Vec::with_capacity(2);
         if let Some(provider_patch) = build_provider_patch(
-            profile,
+            &request_profile,
             invocation.max_output_tokens,
             invocation.bounded_extraction,
         )? {
@@ -2016,14 +2258,19 @@ impl BookWikiService {
             patch_paths.push(tool_patch_path);
         }
         patch_paths.push(safety_patch_path);
-        if invocation.editorial_review {
+        if let Some(role) = invocation.editorial_role {
             let review_patch = workspace.path().join("report-review.patch.json");
-            std::fs::write(
-                &review_patch,
-                serde_json::json!([{"id":"system-prompt","config":{
+            let config = match role {
+                InvocationEditorialRole::SourceAudit => serde_json::json!({
                     "includeHarnessIdentity":false,"includeRuntimeContext":false,
                     "personaPrefix":"你是负责核对研究报告与引文的编辑。阅读本轮已提供的报告和实际出处，按要求只输出审稿 JSON。"
-                }}]).to_string(),
+                }),
+                InvocationEditorialRole::Manuscript => manuscript_review_config(),
+                InvocationEditorialRole::LocalEdit => manuscript_patch_config(),
+            };
+            std::fs::write(
+                &review_patch,
+                serde_json::json!([{"id":"system-prompt","config":config}]).to_string(),
             )?;
             patch_paths.push(review_patch);
         }
@@ -2489,6 +2736,19 @@ fn chat_stream_event(run_id: &str, event: &AgentRuntimeEvent) -> Option<Knowledg
     }
 }
 
+pub(crate) fn wiki_execution_panic(panic: Box<dyn std::any::Any + Send>) -> BrainError {
+    let detail = panic
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| panic.downcast_ref::<&str>().copied())
+        .unwrap_or("未知执行异常");
+    tracing::error!(detail, "Wiki 执行意外中止");
+    BrainError::Internal(
+        "(wiki_execution_interrupted) 执行意外中止，已保存内容和运行记录保留，可查看详情后重试"
+            .into(),
+    )
+}
+
 fn is_cancelled_agent_error(error: &BrainError) -> bool {
     matches!(error, BrainError::KnowledgeValidation(message) if message == "Agent 运行已取消")
 }
@@ -2515,6 +2775,17 @@ fn is_harness_turn_limit(error: &BrainError) -> bool {
 fn run_uses_active_model_route(input: &serde_json::Value, profile: &RuntimeProfile) -> bool {
     if input.get("model").and_then(serde_json::Value::as_str) != Some(profile.model.as_str()) {
         return false;
+    }
+    if let Some(recorded) = input.get("request_reasoning_policy") {
+        let current = profile
+            .provider_config
+            .as_ref()
+            .map(|provider| provider.reasoning_policy.as_str());
+        match recorded {
+            serde_json::Value::String(value) if current == Some(value.as_str()) => {}
+            serde_json::Value::Null if current.is_none() => {}
+            _ => return false,
+        }
     }
     match input.get("provider_id") {
         Some(serde_json::Value::String(provider_id)) => {
@@ -2566,7 +2837,7 @@ fn is_retryable_harness_failure(error: &BrainError) -> bool {
         return false;
     }
     let detail = detail.to_ascii_lowercase();
-    if ["400", "401", "403", "422"]
+    if ["400", "401", "402", "403", "422"]
         .iter()
         .any(|code| has_explicit_http_status(&detail, code))
     {
@@ -2605,6 +2876,7 @@ fn is_retryable_harness_failure(error: &BrainError) -> bool {
         "too many requests",
         "temporarily unavailable",
         "service unavailable",
+        "上游服务暂不可用",
         "connection reset",
         "econnreset",
         "econnrefused",
@@ -2732,6 +3004,12 @@ fn build_provider_patch(
     if let Some(max_tokens) = effective_output_cap(profile, request_max_output_tokens) {
         model["maxTokens"] = serde_json::json!(max_tokens);
     }
+    if deepseek_thinking_switch(provider, &profile.model) {
+        // DeepSeek's Chat Completions contract uses max_tokens, including
+        // thinking mode. The generic OpenAI default max_completion_tokens can
+        // be ignored by a compatible gateway, leaving long calls unbounded.
+        provider_profile["compat"] = serde_json::json!({"maxTokensField":"max_tokens"});
+    }
     if bounded_extraction || provider.reasoning_policy == "off" {
         let thinking_format = if bailian_deepseek_hybrid(provider, &profile.model) {
             Some("qwen")
@@ -2759,6 +3037,11 @@ fn build_provider_patch(
         let level = &provider.reasoning_policy;
         model["reasoningEfforts"] = serde_json::json!({level:level});
         provider_profile["reasoning"] = serde_json::json!(level);
+        if deepseek_thinking_switch(provider, &profile.model) {
+            provider_profile["compat"]["thinkingFormat"] = serde_json::json!("deepseek");
+            provider_profile["compat"]["supportsDeveloperRole"] = serde_json::json!(false);
+            provider_profile["compat"]["supportsReasoningEffort"] = serde_json::json!(true);
+        }
     }
     if bounded_extraction {
         provider_profile["retryPolicy"] = serde_json::json!({
@@ -2884,6 +3167,19 @@ fn agent_tools_for_task_type(task_type: &str) -> Vec<&'static str> {
 }
 
 fn allowed_agent_tools(task_type: &str, input: &serde_json::Value) -> Vec<String> {
+    if task_type.starts_with("knowledge_task_")
+        && (input.get("research_patch_source_run_id").is_some()
+            || input
+                .pointer("/research_author_checkpoint/slot")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|slot| {
+                    slot.starts_with("editorial:")
+                        || slot.starts_with("arguments:")
+                        || slot.starts_with("outline-editorial:")
+                }))
+    {
+        return Vec::new();
+    }
     let mut tools = agent_tools_for_task_type(task_type)
         .into_iter()
         .map(str::to_string)
@@ -3692,8 +3988,7 @@ fn build_presentation_repair_prompt(
 ) -> String {
     let repair = serde_json::json!({
         "validation_error": error.to_string().chars().take(1_500).collect::<String>(),
-        "previous_response_excerpt": previous_answer.chars().take(8_000).collect::<String>(),
-        "excerpt_truncated": previous_answer.chars().count() > 8_000,
+        "previous_response": previous_answer,
     });
     format!(
         "{prompt}\n\n<repair_context>\n{repair}\n</repair_context>\n\
@@ -4209,16 +4504,18 @@ mod tests {
         }
     }
 
-    fn preflight_test_service(
-        root: &std::path::Path,
-        responses: Vec<Result<String, BrainError>>,
-        provider_output_limit: u32,
-    ) -> (
+    type PreflightTestFixture = (
         BookWikiService,
         Arc<SqliteStore>,
         String,
         Arc<Mutex<Vec<(String, u32)>>>,
-    ) {
+    );
+
+    fn preflight_test_service(
+        root: &std::path::Path,
+        responses: Vec<Result<String, BrainError>>,
+        provider_output_limit: u32,
+    ) -> PreflightTestFixture {
         let book_path = root.join("preflight-book");
         std::fs::create_dir(&book_path).unwrap();
         std::fs::write(book_path.join("chapter.md"), "# 章节\n测试来源").unwrap();
@@ -4359,10 +4656,12 @@ mod tests {
             .preview_research_brief(&base_id, "研究目标", "", "research", "report")
             .await
             .unwrap();
-        let prompts = prompts.lock().unwrap();
-        assert_eq!(prompts.len(), 2);
-        assert!(prompts[1].0.contains("上一轮输出未通过 JSON 合同校验"));
-        assert!(prompts[1].0.contains("完整 JSON 对象"));
+        {
+            let prompts = prompts.lock().unwrap();
+            assert_eq!(prompts.len(), 2);
+            assert!(prompts[1].0.contains("上一轮输出未通过 JSON 合同校验"));
+            assert!(prompts[1].0.contains("完整 JSON 对象"));
+        }
 
         let dir = tempfile::tempdir().unwrap();
         let error = BrainError::LlmApiError {
@@ -4901,7 +5200,14 @@ mod tests {
                 );
             }
             let qa = read(false);
-            assert!(qa.get("compat").is_none());
+            if expected {
+                assert_eq!(
+                    qa["compat"],
+                    serde_json::json!({"maxTokensField":"max_tokens"})
+                );
+            } else {
+                assert!(qa.get("compat").is_none());
+            }
             assert!(qa.get("reasoning").is_none());
         }
     }
@@ -5010,6 +5316,155 @@ mod tests {
             revision: 1,
             updated_at: String::new(),
         }
+    }
+
+    #[tokio::test]
+    #[ignore = "requires installed current Harness CLI; loopback model and dummy credentials only"]
+    async fn test_real_harness_deepseek_auto_sends_the_vendor_output_limit_field() {
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let server = MockServer::start().await;
+        Mock::given(wiremock::matchers::method("POST"))
+            .respond_with(ResponseTemplate::new(200).insert_header("content-type","text/event-stream").set_body_string(concat!(
+                "data: {\"id\":\"local-budget\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"OK\"},\"finish_reason\":null}]}\n\n",
+                "data: {\"id\":\"local-budget\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")))
+            .mount(&server).await;
+        let mut profile = bailian_patch_test_profile();
+        profile.provider_config.as_mut().unwrap().base_url = "https://www.micuapi.ai/v1".into();
+        for (label, profile) in [
+            ("auto", profile.clone()),
+            (
+                "argument_review",
+                research_workflow::manuscript_review_profile(&profile),
+            ),
+        ] {
+            let mut patch: serde_json::Value = serde_json::from_str(
+                &build_provider_patch(&profile, Some(1024), false)
+                    .unwrap()
+                    .unwrap(),
+            )
+            .unwrap();
+            patch[0]["config"]["providers"]["acceptance-route"]["baseURL"] =
+                serde_json::json!(server.uri());
+            let workspace = tempfile::tempdir().unwrap();
+            let path = workspace.path().join("budget.json");
+            std::fs::write(&path, patch.to_string()).unwrap();
+            let answer = crate::infra::deepseek_harness::DeepSeekHarnessRuntime::with_timeout(
+                Duration::from_secs(45),
+            )
+            .prompt(AgentPromptRequest {
+                command: "npx --offline -y @deepseek-ai/dsh@0.2.2-rc.3 --profile acp".into(),
+                model: runtime_model_selector(&profile).unwrap(),
+                cwd: workspace.path().into(),
+                prompt: format!("Wire budget sentinel {label}: reply OK without tools."),
+                patch_paths: vec![path],
+                credential_env: Some("TEST_ONLY_API_KEY".into()),
+                credential_value: Some("dummy-loopback-only".into()),
+                timeout: Some(Duration::from_secs(45)),
+            })
+            .await
+            .unwrap();
+            assert_eq!(answer, "OK");
+            let requests = server.received_requests().await.unwrap();
+            let body = requests
+                .iter()
+                .filter_map(|request| {
+                    serde_json::from_slice::<serde_json::Value>(&request.body).ok()
+                })
+                .find(|body| {
+                    body["messages"]
+                        .to_string()
+                        .contains(&format!("Wire budget sentinel {label}"))
+                })
+                .unwrap();
+            assert_eq!(body.get("max_tokens"),Some(&serde_json::json!(1024)),"DeepSeek uses max_tokens, not a completion-budget field its gateway may ignore; observed max_completion_tokens={:?}",body.get("max_completion_tokens"));
+            assert!(body.get("max_completion_tokens").is_none());
+            if label == "auto" {
+                assert!(
+                    body.get("thinking").is_none(),
+                    "auto still leaves the supplier's thinking choice unchanged"
+                );
+            } else {
+                assert_eq!(body["reasoning_effort"], "low");
+                assert_eq!(body["thinking"]["type"], "enabled");
+                assert_eq!(body["messages"][0]["role"], "system");
+            }
+        }
+    }
+
+    #[test]
+    fn test_argument_review_effort_only_specializes_auto_on_confirmed_deepseek_routes() {
+        for (url, model, policy, expected) in [
+            (
+                "https://www.micuapi.ai/v1",
+                "deepseek-v4.1-flash",
+                "auto",
+                "low",
+            ),
+            (
+                "https://api.deepseek.com/v1",
+                "deepseek-flash",
+                "auto",
+                "low",
+            ),
+            (
+                "https://www.micuapi.ai/v1",
+                "deepseek-v4.1-flash",
+                "high",
+                "high",
+            ),
+            (
+                "https://www.micuapi.ai/v1",
+                "deepseek-v4.1-flash",
+                "off",
+                "off",
+            ),
+            (
+                "https://other.example/v1",
+                "deepseek-v4.1-flash",
+                "auto",
+                "auto",
+            ),
+            ("https://www.micuapi.ai/v1", "unknown-alias", "auto", "auto"),
+        ] {
+            let mut original = bailian_patch_test_profile();
+            original.model = model.into();
+            let provider = original.provider_config.as_mut().unwrap();
+            provider.base_url = url.into();
+            provider.model = model.into();
+            provider.reasoning_policy = policy.into();
+            let reviewed = research_workflow::manuscript_review_profile(&original);
+            assert_eq!(
+                reviewed.provider_config.as_ref().unwrap().reasoning_policy,
+                expected,
+                "{url} {model} {policy}"
+            );
+            assert_eq!(
+                original.provider_config.as_ref().unwrap().reasoning_policy,
+                policy,
+                "the stored/writer profile must remain intact"
+            );
+        }
+    }
+
+    #[test]
+    fn test_research_capacity_route_rejects_a_different_recorded_reasoning_policy() {
+        let mut profile = bailian_patch_test_profile();
+        let mut input = serde_json::json!({"model":profile.model,"provider_id":profile.provider_id,"request_reasoning_policy":"high"});
+        assert!(!run_uses_active_model_route(&input, &profile));
+        profile.provider_config.as_mut().unwrap().reasoning_policy = "high".into();
+        assert!(run_uses_active_model_route(&input, &profile));
+        input["request_reasoning_policy"] = serde_json::json!("low");
+        assert!(!run_uses_active_model_route(&input, &profile));
+        input["request_reasoning_policy"] = serde_json::json!(false);
+        assert!(!run_uses_active_model_route(&input, &profile));
+        input
+            .as_object_mut()
+            .unwrap()
+            .remove("request_reasoning_policy");
+        assert!(
+            run_uses_active_model_route(&input, &profile),
+            "older inputs retain the existing model/provider fallback"
+        );
     }
 
     #[test]
@@ -5179,6 +5634,31 @@ mod tests {
     }
 
     #[test]
+    fn test_reader_and_argument_review_cannot_read_hidden_notes_or_fetch_extra_material() {
+        for slot in ["editorial:hash", "arguments:hash", "outline-editorial:hash"] {
+            let input = serde_json::json!({"research_author_checkpoint":{"generation":"draft","slot":slot},
+                "external_research":{"enabled":true}});
+            assert!(
+                allowed_agent_tools("knowledge_task_research", &input).is_empty(),
+                "a closed-book review cannot silently supplement missing reader context"
+            );
+        }
+        let writer = allowed_agent_tools(
+            "knowledge_task_research",
+            &serde_json::json!({
+            "research_author_checkpoint":{"generation":"draft","slot":"chapter:editorial_chapter:edit:hash"}}),
+        );
+        assert!(writer.iter().any(|tool| tool == "book_read_source_span"));
+        let patch = allowed_agent_tools(
+            "knowledge_task_research",
+            &serde_json::json!({
+            "research_author_checkpoint":{"generation":"draft","slot":"chapter:mechanism:edit:hash"},
+            "research_patch_source_run_id":"validated-original-run","external_research":{"enabled":true}}),
+        );
+        assert!(patch.is_empty());
+    }
+
+    #[test]
     fn test_external_research_tool_is_visible_only_after_explicit_task_authorization() {
         let denied = allowed_agent_tools(
             "knowledge_task_research",
@@ -5325,7 +5805,8 @@ mod tests {
                             timeout: None,
                             max_output_tokens: None,
                             bounded_extraction: false,
-                            editorial_review: false,
+                            editorial_role: None,
+                            reasoning_override: None,
                             capability_token: None,
                             native_skills: Vec::new(),
                             events: None,
@@ -5564,6 +6045,13 @@ mod tests {
     #[async_trait]
     impl AgentRuntime for FakeRuntime {
         async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+            if let Some(answer) = presentation_storyboard::tests::planning_answer(&request.prompt) {
+                return Ok(answer);
+            }
+            if let Some(answer) = research_workflow::tests::authored_report_answer(&request.prompt)
+            {
+                return Ok(answer);
+            }
             if request.prompt.contains("<report_review>") {
                 return Ok(r#"{"issues":[]}"#.into());
             }
@@ -5623,6 +6111,14 @@ mod tests {
                     .expect("presentation pagination");
                 if paging["max_total"].as_u64() == Some(3) {
                     spec["slides"].as_array_mut().unwrap().drain(1..3);
+                }
+                for slide in spec["slides"].as_array_mut().unwrap() {
+                    slide["speaker_notes"] = serde_json::json!(
+                        "从当前职责说明调用方向，接着解释这种边界对变更范围的影响。"
+                    );
+                    if !slide["citations"].as_array().unwrap().is_empty() {
+                        slide["source_notes"] = serde_json::json!([{"citation":"S1","title":"模型捏造的来源名称","location":"模型捏造的位置","version":"forged"}]);
+                    }
                 }
                 return Ok(spec.to_string());
             }
@@ -5766,6 +6262,82 @@ mod tests {
 
     #[tokio::test]
     async fn test_execute_task_uses_book_evidence_and_persists_report() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        #[derive(Default)]
+        struct LocalRepairRuntime {
+            sent_bad: AtomicBool,
+            sent_editorial_issue: AtomicBool,
+            interrupted_review: AtomicBool,
+            repairs: AtomicUsize,
+            plans: AtomicUsize,
+        }
+        #[async_trait::async_trait]
+        impl AgentRuntime for LocalRepairRuntime {
+            async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+                if request.prompt.starts_with("# 演示编排审查") {
+                    let candidate = request
+                        .prompt
+                        .split_once("<candidate>\n")
+                        .and_then(|(_, tail)| tail.split_once("\n</candidate>"))
+                        .map(|(value, _)| serde_json::from_str::<serde_json::Value>(value).unwrap())
+                        .unwrap();
+                    if candidate["presentation_spec"].is_object()
+                        && !self.interrupted_review.swap(true, Ordering::SeqCst)
+                    {
+                        return Err(BrainError::KnowledgeValidation("模拟内容复审中断".into()));
+                    }
+                    if candidate["presentation_spec"].is_object()
+                        && !self.sent_editorial_issue.swap(true, Ordering::SeqCst)
+                    {
+                        let mut review: serde_json::Value = serde_json::from_str(
+                            &presentation_storyboard::tests::planning_answer(&request.prompt)
+                                .unwrap(),
+                        )
+                        .unwrap();
+                        review["verdict"] = serde_json::json!("revise");
+                        review["checks"][2]["passed"] = serde_json::json!(false);
+                        review["checks"][2]["reason"] =
+                            serde_json::json!("说明了分工，但未解释边界如何影响变更范围。");
+                        review["issues"] = serde_json::json!([{"pages":["dependency"],"problem":"只列职责，未解释约束带来的改变","remedy":"补充单向调用如何隔离界面变化"}]);
+                        return Ok(review.to_string());
+                    }
+                }
+                if let Some((material, _)) = request
+                    .prompt
+                    .split_once("<page_repair>\n")
+                    .and_then(|(_, tail)| tail.split_once("\n</page_repair>"))
+                {
+                    self.repairs.fetch_add(1, Ordering::SeqCst);
+                    let material: serde_json::Value = serde_json::from_str(material).unwrap();
+                    assert_eq!(material["slides"].as_array().unwrap().len(), 1);
+                    assert_eq!(material["slides"][0]["index"], 0);
+                    let mut slide = material["slides"][0]["slide"].clone();
+                    slide["title"] = serde_json::json!("分层首先是依赖约束");
+                    if material["error"]
+                        .as_str()
+                        .unwrap()
+                        .contains("实际内容编排未通过")
+                    {
+                        slide["body"] =
+                            serde_json::json!(["单向调用隔离界面变化，使服务规则维持独立边界。"]);
+                    }
+                    return Ok(
+                        serde_json::json!({"slides":[{"index":0,"slide":slide}]}).to_string()
+                    );
+                }
+                let presentation = request.prompt.contains("演示文稿策划器");
+                let answer = FakeRuntime.prompt(request).await?;
+                if presentation {
+                    self.plans.fetch_add(1, Ordering::SeqCst);
+                    if !self.sent_bad.swap(true, Ordering::SeqCst) {
+                        let mut value: serde_json::Value = serde_json::from_str(&answer).unwrap();
+                        value["slides"][0]["title"] = serde_json::json!("过长的标题".repeat(80));
+                        return Ok(value.to_string());
+                    }
+                }
+                Ok(answer)
+            }
+        }
         let dir = tempfile::tempdir().expect("tempdir");
         let book_path = dir.path().join("book-task");
         std::fs::create_dir(&book_path).expect("book dir");
@@ -5789,7 +6361,8 @@ mod tests {
             }])
             .expect("save book");
         let artifact_root = dir.path().join("artifacts");
-        let service = BookWikiService::new(store.clone(), Arc::new(FakeRuntime))
+        let runtime = Arc::new(LocalRepairRuntime::default());
+        let service = BookWikiService::new(store.clone(), runtime.clone())
             .with_artifact_root(artifact_root.clone());
         let synced = service.initialize_and_sync("book-task").expect("sync");
         store
@@ -5837,16 +6410,48 @@ mod tests {
                 "presentation",
             )
             .expect("presentation task");
+        let failed = service
+            .execute_task(&presentation_task.id)
+            .await
+            .unwrap_err();
+        assert!(failed.to_string().contains("模拟内容复审中断"), "{failed}");
+        assert_eq!(runtime.plans.load(Ordering::SeqCst), 1);
+        assert_eq!(runtime.repairs.load(Ordering::SeqCst), 1);
+        let preserved = service.get_task_result(&presentation_task.id).unwrap();
+        assert!(
+            preserved.report_verified,
+            "复审失败不能撤销已完成的研究报告"
+        );
         let presentation = service
             .execute_task(&presentation_task.id)
             .await
-            .expect("presentation execution");
+            .expect("resume review from the saved fully repaired deck");
+        assert_eq!(preserved.run_id, presentation.run_id);
         assert_eq!(presentation.task.artifact_state, "ready");
         assert_eq!(presentation.artifacts.len(), 1);
+        assert_eq!(runtime.plans.load(Ordering::SeqCst), 1);
+        assert_eq!(runtime.repairs.load(Ordering::SeqCst), 2);
         assert!(artifact_root
             .join(&presentation.artifacts[0].relative_path)
             .is_file());
         assert_eq!(presentation.artifacts[0].validation_state, "valid");
+        let storyboard_run = presentation.artifacts[0].validation_details["storyboard_run_id"]
+            .as_str()
+            .unwrap();
+        let coherence_run = presentation.artifacts[0].validation_details["coherence_run_id"]
+            .as_str()
+            .unwrap();
+        let initial_budget = store.get_agent_run(storyboard_run).unwrap().input;
+        let review_budget = store.get_agent_run(coherence_run).unwrap().input;
+        assert_eq!(
+            review_budget["request_max_output_tokens"], initial_budget["request_max_output_tokens"],
+            "局部修复的小预算不能污染全篇复审"
+        );
+        assert_eq!(
+            review_budget["request_timeout_seconds"],
+            initial_budget["request_timeout_seconds"]
+        );
+
         assert_eq!(
             presentation.artifacts[0].validation_details["slide_count"],
             serde_json::json!(5)
@@ -5863,6 +6468,33 @@ mod tests {
             .as_deref()
             .expect("presentation plan run");
         assert_ne!(artifact_run_id, presentation.run_id);
+        let canonical = store.get_agent_run(artifact_run_id).unwrap();
+        let canonical: serde_json::Value = serde_json::from_str(
+            canonical.output.as_ref().unwrap()["answer"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(canonical["slides"][0]["body"][0]
+            .as_str()
+            .unwrap()
+            .contains("隔离界面变化"));
+        assert_eq!(
+            canonical["slides"][0]["source_notes"][0]["title"],
+            presentation.evidence[0].title
+        );
+        let mut package = zip::ZipArchive::new(
+            File::open(artifact_root.join(&presentation.artifacts[0].relative_path)).unwrap(),
+        )
+        .unwrap();
+        let mut notes = String::new();
+        package
+            .by_name("ppt/notesSlides/notesSlide2.xml")
+            .unwrap()
+            .read_to_string(&mut notes)
+            .unwrap();
+        assert!(notes.contains("资料出处"));
+        assert!(!notes.contains("模型捏造"));
         assert_eq!(
             store.get_agent_run(artifact_run_id).unwrap().task_type,
             "knowledge_task_presentation_plan"

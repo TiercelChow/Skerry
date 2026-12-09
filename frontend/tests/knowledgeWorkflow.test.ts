@@ -341,14 +341,13 @@ test('knowledge task results expose an auditable run inspector', async () => {
   assert.match(view, /canFocusDocument\(document\)/)
 })
 
-test('failed research tasks open their failed stage before the legacy run inspector', async () => {
+test('unfinished research opens saved stages without requiring a complete report', async () => {
   const view = await source('src/views/knowledge/KnowledgeTasks.vue')
-  const handler = view.split('async function openFailedInspection(task: KnowledgeTask) {')[1]?.split('\nasync function loadRunInspection')[0] || ''
-  assert.match(handler, /getKnowledgeResearchWorkspace\(task\.id\)/)
-  assert.match(handler, /hasFailedResearchStage\(workspace\.result\?\.stages\)/)
+  const handler = view.split('function openTaskDetails(task: KnowledgeTask) {')[1]?.split('\nfunction runOrOpen')[0] || ''
+  assert.match(handler, /if \(task.status === 'completed'\) void openResult\(task\)/)
   assert.match(handler, /openStages\(task\)/)
-  assert.match(handler, /getKnowledgeTaskActivity\(task\.id\)/)
-  assert.ok(handler.indexOf('openStages(task)') < handler.indexOf('getKnowledgeTaskActivity(task.id)'))
+  assert.doesNotMatch(handler, /artifact_state|getKnowledgeTaskActivity|await/)
+  assert.match(view, /reportError.value = \(error as Error\).message\s*resultTab.value = 'stages'/)
   assert.match(view, /researchTaskTurnLimitFailure/)
   assert.match(view, /researchTaskCapacityFailure/)
   assert.match(view, /当前模型容量与研究范围不匹配/)

@@ -9,6 +9,7 @@ fn test_retryable_harness_failure_only_allows_clear_transient_conditions() {
         "ACP 调用失败: status code 429",
         "ACP 调用失败: 429 rate limit",
         "ACP 调用失败: connection reset by peer",
+        "ACP 调用失败: Internal error: turn failed: 上游服务暂不可用，请稍后重试 (request id: fixture)",
         "DeepSeek Harness 返回了空回答 (stop_reason=end_turn)",
         "(startup_timeout) DeepSeek Harness 连接阶段超时",
     ] {
@@ -24,6 +25,7 @@ fn test_retryable_harness_failure_only_allows_clear_transient_conditions() {
         "HTTP 401 invalid_api_key",
         "HTTP 403 forbidden",
         "HTTP 401 service unavailable",
+        "HTTP 402 上游服务暂不可用，请稍后重试",
         "HTTP 400 invalid_request",
         "HTTP 429 insufficient_quota",
         "DeepSeek Harness 达到输出 token 上限 (stop_reason=max_tokens)",
@@ -334,16 +336,19 @@ fn test_research_preflight_rejects_decision_not_in_focus_fields() {
 }
 
 #[test]
-fn test_presentation_repair_is_single_object_and_bounded() {
+fn test_presentation_global_repair_keeps_the_full_candidate_and_single_object_contract() {
     let error = BrainError::KnowledgeValidation("slides/2/metric 缺失".into());
-    let answer = format!("{{\"schema_version\":\"1.0\"}}{}", "多余输出".repeat(5_000));
+    let answer = format!(
+        "{{\"schema_version\":\"1.0\"}}{}末尾问题页",
+        "多余输出".repeat(5_000)
+    );
     let prompt = build_presentation_repair_prompt("原始合同", &error, &answer);
 
     assert!(prompt.contains("slides/2/metric"));
     assert!(prompt.contains("按原合同完成本轮修复"));
     assert!(prompt.contains("不输出补丁、第二个对象、围栏或解释"));
-    assert!(prompt.contains("\"excerpt_truncated\":true"));
-    assert!(prompt.chars().count() < 10_000);
+    assert!(prompt.contains("末尾问题页"));
+    assert!(prompt.contains("\"previous_response\":"));
 }
 
 #[test]

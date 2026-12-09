@@ -32,8 +32,8 @@
           <p v-if="task.result_summary" class="task-result-preview">{{ taskResultPreview(task.result_summary) }}</p>
           <footer><span>{{ typeLabel(task.task_type) }}</span><span>{{ task.deliverable_type === 'presentation' ? 'PPTX 演示文稿' : '研究报告' }}</span><span v-if="task.external_research_enabled">外部资料 {{ task.external_requests_used }}/{{ task.external_request_limit }}</span><span v-if="task.knowledge_change_state === 'proposed'">待知识审核</span><time>{{ formatDate(task.updated_at) }}</time></footer>
         </div>
-        <div v-if="task.status !== 'completed' && task.status !== 'failed'" class="task-card-actions">
-          <button class="task-action" type="button" :class="{ 'is-cancel': task.status === 'running' || task.status === 'queued' }" :aria-label="taskActionLabel(task)" :disabled="(Boolean(executingTaskId) && executingTaskId !== task.id) || Boolean(loadingResultId)" @click="runOrOpen(task)">
+        <div v-if="task.status !== 'completed'" class="task-card-actions">
+          <button class="task-action" type="button" :class="{ 'is-cancel': task.status === 'running' || task.status === 'queued' }" :aria-label="taskActionLabel(task)" :disabled="(Boolean(executingTaskId) && (executingTaskId !== task.id || !['queued', 'running'].includes(task.status))) || Boolean(loadingResultId)" @click="runOrOpen(task)">
             <el-icon :class="{ 'is-loading': task.status === 'running' || executingTaskId === task.id || loadingResultId === task.id }">
               <Loading v-if="task.status === 'running' || executingTaskId === task.id || loadingResultId === task.id" />
               <VideoPlay v-else />
@@ -184,6 +184,7 @@
           </div>
         </div>
         <div v-else-if="resultTab === 'stages'" class="task-result-scroll" role="region" aria-label="研究阶段">
+          <p v-if="reportError" class="pagination-preview-error" role="alert">{{ reportError }}。已保存的内容可在研究阶段查看。</p>
           <div v-if="hasTurnLimitFailure" class="research-recovery-advice" role="status">
             <strong>当前阶段已达 Harness 请求轮次上限</strong>
             <p>增加输出 token 不能解决。直接恢复会重跑同一阶段；{{ activeTask.deliverable_type === 'presentation' ? '已生成的研究报告仍可查看。' : '已完成章节仍保留在本任务。' }}你可以先检查取证范围与运行设置，或缩小范围另建任务；新任务不会继承已完成阶段。</p>
@@ -301,8 +302,7 @@ import { previewPresentationOutline, type PresentationOutlinePreview as Paginati
 import { isAxiosError } from 'axios'
 import { canFocusDocument } from '@/utils/modalFocusPolicy'
 import { knowledgeRunDiagnostics } from '@/utils/knowledgeRunDiagnostics'
-import { researchTaskCapacityFailure, researchTaskStallFailure, researchTaskStartupFailure, researchTaskTurnLimitFailure } from '@/utils/knowledgeRuntimePolicy'
-import { hasFailedResearchStage } from '@/utils/knowledgeResearch'
+import { researchTaskCapacityFailure, researchTaskFailureMessage, researchTaskStallFailure, researchTaskStartupFailure, researchTaskTurnLimitFailure } from '@/utils/knowledgeRuntimePolicy'
 import { visibleResearchBriefFields, type ResearchBriefDecisionField } from '@/utils/researchBriefChoices'
 import { researchReadiness } from '@/utils/researchReadiness'
 import {
@@ -312,7 +312,6 @@ import {
   getAgentRunInspection,
   getKnowledgeTaskResult,
   getKnowledgeTaskActivity,
-  getKnowledgeResearchWorkspace,
   listBookKnowledgeBases,
   listKnowledgeTasks,
   previewKnowledgeTaskBrief,
@@ -371,6 +370,7 @@ const activeArtifacts = ref<KnowledgeArtifact[]>([])
 const activeInspection = ref<AgentRunInspection | null>(null)
 const activeRunId = ref('')
 const reportRunId = ref('')
+const reportError = ref('')
 const reportVerified = ref(true)
 const canRegeneratePresentation = computed(() => Boolean(
   reportVerified.value && reportRunId.value && activeTask.value?.deliverable_type === 'presentation'
@@ -437,8 +437,7 @@ async function loadData() {
     if (viewActive && canFocusDocument(document) && typeof route.query.task === 'string') {
       const requested = tasks.value.find(task => task.id === route.query.task)
       if (requested) {
-        if (requested.status === 'completed' || requested.artifact_state === 'failed') await openResult(requested)
-        else openStages(requested)
+        openTaskDetails(requested)
       } else ElMessage.warning('该研究任务已不存在或不在当前知识库中')
     }
     if (route.query.create === '1') {
@@ -482,6 +481,7 @@ function openStages(task: KnowledgeTask) {
   activeTask.value = task
   activeEvidence.value = []; activeArtifacts.value = []; activeInspection.value = null
   activeRunId.value = ''; reportRunId.value = ''; reportContent.value = ''; inspectionError.value = ''; inspectionLoading.value = false
+  reportError.value = ''
   resultTab.value = 'stages'
   resultVisible.value = true
 }
@@ -664,8 +664,7 @@ async function createTask() {
 }
 
 function openTaskDetails(task: KnowledgeTask) {
-  if (task.status === 'completed' || (task.status === 'failed' && task.artifact_state === 'failed')) void openResult(task)
-  else if (task.status === 'failed') void openFailedInspection(task)
+  if (task.status === 'completed') void openResult(task)
   else openStages(task)
 }
 
@@ -674,18 +673,18 @@ function runOrOpen(task: KnowledgeTask) {
     void cancelTask(task)
     return
   }
-  if (task.status === 'completed' || task.status === 'failed') openTaskDetails(task)
-  else runTask(task)
+  if (task.status === 'completed') openTaskDetails(task)
+  else void runTask(task)
 }
 
 async function runTask(task: KnowledgeTask) {
   executingTaskId.value = task.id
-  resultVisible.value = false
   try {
     const response = await executeKnowledgeTask(task.id)
     if (response.status !== 'success' || !response.result) throw new Error(response.error?.message || '任务执行失败')
     const index = tasks.value.findIndex(item => item.id === task.id)
     if (index >= 0) tasks.value[index] = response.result
+    if (viewActive && canFocusDocument(document) && (!resultVisible.value || activeTask.value?.id === task.id)) openStages(response.result)
     ElMessage.info('任务已进入后台队列，可以离开此页面')
     const completed = await waitForTask(task.id)
     if (!completed) return
@@ -693,7 +692,7 @@ async function runTask(task: KnowledgeTask) {
       ElMessage.info('任务已取消')
       return
     }
-    if (completed.status === 'failed') throw new Error(completed.result_summary || '任务执行失败')
+    if (completed.status === 'failed') throw new Error(researchTaskFailureMessage(completed))
     if (canFocusDocument(document) && !resultVisible.value) {
       const result = await getKnowledgeTaskResult(task.id)
       if (result.status !== 'success' || !result.result) throw new Error(result.error?.message || '报告加载失败')
@@ -751,20 +750,26 @@ async function cancelTask(task: KnowledgeTask) {
 }
 
 async function openResult(task: KnowledgeTask) {
+  if (!resultVisible.value || activeTask.value?.id !== task.id) openStages(task)
   const requestId = ++resultRequestId
   loadingResultId.value = task.id
+  reportError.value = ''
   try {
     const response = await getKnowledgeTaskResult(task.id)
     if (response.status !== 'success' || !response.result) throw new Error(response.error?.message || '报告加载失败')
     if (requestId === resultRequestId && viewActive && canFocusDocument(document)) showResult(response.result)
   } catch (error) {
-    if (requestId === resultRequestId) ElMessage.error((error as Error).message)
+    if (requestId === resultRequestId && viewActive) {
+      reportError.value = (error as Error).message
+      resultTab.value = 'stages'
+    }
   } finally {
     if (requestId === resultRequestId) loadingResultId.value = ''
   }
 }
 
 function showResult(result: KnowledgeTaskExecution) {
+  reportError.value = ''
   activeTask.value = result.task
   activeEvidence.value = result.evidence
   activeArtifacts.value = result.artifacts
@@ -850,35 +855,6 @@ function themeLabel(theme?: PresentationQualityReport['theme']) {
   return ({ editorial: '编辑', midnight: '深夜', sage: '鼠尾草' })[theme || 'editorial']
 }
 
-async function openFailedInspection(task: KnowledgeTask) {
-  const requestId = ++resultRequestId
-  loadingResultId.value = task.id
-  try {
-    const workspace = await getKnowledgeResearchWorkspace(task.id).catch(() => null)
-    if (requestId !== resultRequestId || !viewActive || !canFocusDocument(document)) return
-    if (workspace?.status === 'success' && hasFailedResearchStage(workspace.result?.stages)) {
-      openStages(task)
-      return
-    }
-    const response = await getKnowledgeTaskActivity(task.id)
-    if (response.status !== 'success' || !response.result) throw new Error(response.error?.message || '运行记录加载失败')
-    if (requestId !== resultRequestId || !viewActive || !canFocusDocument(document)) return
-    activeTask.value = task
-    reportContent.value = ''
-    reportRunId.value = ''
-    activeEvidence.value = []
-    activeArtifacts.value = []
-    activeRunId.value = response.result.run?.id || ''
-    resultTab.value = 'inspector'
-    resultVisible.value = true
-    void loadRunInspection(activeRunId.value)
-  } catch (error) {
-    if (requestId === resultRequestId && viewActive) ElMessage.error((error as Error).message)
-  } finally {
-    if (requestId === resultRequestId) loadingResultId.value = ''
-  }
-}
-
 async function loadRunInspection(runId: string) {
   const requestId = ++inspectionRequestId
   activeInspection.value = null
@@ -891,7 +867,7 @@ async function loadRunInspection(runId: string) {
   try {
     const response = await getAgentRunInspection(runId)
     if (response.status !== 'success' || !response.result) throw new Error(response.error?.message || '检查器读取失败')
-    if (requestId === inspectionRequestId) activeInspection.value = response.result
+    if (requestId === inspectionRequestId && viewActive && resultVisible.value && activeRunId.value === runId) activeInspection.value = response.result
   } catch (error) {
     if (requestId === inspectionRequestId) inspectionError.value = (error as Error).message
   } finally {
@@ -924,10 +900,8 @@ function statusLabel(status: KnowledgeTask['status']) { return ({ draft: '草稿
 function taskActionLabel(task: KnowledgeTask) {
   if (task.status === 'running' || task.status === 'queued') return '取消'
   if (loadingResultId.value === task.id) return '加载中'
-  if (task.status === 'cancelled') return '重试'
+  if (task.status === 'cancelled' || task.status === 'failed') return '恢复'
   if (task.status === 'completed') return '查看'
-  if (task.status === 'failed' && task.artifact_state === 'failed') return '查看报告'
-  if (task.status === 'failed') return '检查'
   return '运行'
 }
 function formatBytes(bytes: number) { return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB` }

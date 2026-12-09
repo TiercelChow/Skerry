@@ -15,14 +15,23 @@ use crate::models::book_wiki::{
 
 mod editing;
 mod grounding;
+mod mechanism;
+mod notes;
+#[cfg(test)]
+mod readability_tests;
 pub(super) use editing::{
-    edit_page_text, page_editing_content, render_pptx_page_revision, PresentationPageEditingContent,
+    edit_page_text, page_editing_content, render_pptx_notes_revision, render_pptx_page_revision,
+    PresentationPageEditingContent,
 };
 pub(super) use grounding::{presentation_source_number_labels, validate_presentation_grounding};
+pub use mechanism::{PresentationStateChange, PresentationTimeline};
+pub use notes::PresentationSourceNote;
 
 const LEGACY_MIN_CONTENT_SLIDES: usize = 4;
 const LEGACY_MAX_CONTENT_SLIDES: usize = 12;
 const MAX_SLIDE_CHARACTERS: usize = 700;
+pub(super) const MAX_CORE_MESSAGE_CHARACTERS: usize = 180;
+pub(super) const MAX_SLIDE_TITLE_CHARACTERS: usize = 60;
 const COVER_SECONDS: u32 = 10;
 const MIN_CONTENT_SECONDS: u32 = 15;
 const MAX_CONTENT_SECONDS: u32 = 300;
@@ -37,26 +46,14 @@ pub(crate) struct PresentationPagingPlan {
 }
 
 impl PresentationPagingPlan {
-    pub fn new(brief: &ResearchBrief, findings: &[ResearchFinding]) -> Self {
-        let distinct_findings = findings
-            .iter()
-            .filter(|finding| !finding.citation_indices.is_empty())
-            .map(|finding| heading_identity(&finding.finding))
-            .collect::<HashSet<_>>()
-            .len();
-        let findings_per_slide = match brief.depth.as_str() {
-            "brief" => 3,
-            "deep" => 1,
-            _ if brief.purpose == "teach" => 1,
-            _ => 2,
-        };
-        let preferred = (distinct_findings.div_ceil(findings_per_slide) + 2)
-            .clamp(MIN_PRESENTATION_SLIDES, MAX_PRESENTATION_SLIDES);
+    pub fn new(brief: &ResearchBrief, _findings: &[ResearchFinding]) -> Self {
+        // Evidence granularity is independent of presentation length. A zero
+        // preference means the storyboard has not chosen a page count yet.
         let mut plan = Self {
             requested: brief.presentation_pagination,
-            min_total: (preferred / 2 + 1).max(MIN_PRESENTATION_SLIDES),
-            preferred_total: preferred,
-            max_total: (preferred + 2).min(MAX_PRESENTATION_SLIDES),
+            min_total: MIN_PRESENTATION_SLIDES,
+            preferred_total: 0,
+            max_total: MAX_PRESENTATION_SLIDES,
             speaking_seconds_limit: None,
         };
         match plan.requested {
@@ -68,19 +65,24 @@ impl PresentationPagingPlan {
             }
             PresentationPagination::Duration { minutes } => {
                 let seconds = u32::from(minutes) * 60;
-                // Reserve enough presentation time for the ordinary pace of a slide.
-                // The per-slide times and their sum are checked independently.
                 let available = seconds.saturating_sub(COVER_SECONDS) as usize;
-                let cap =
-                    (available / MIN_CONTENT_SECONDS as usize + 1).max(MIN_PRESENTATION_SLIDES);
-                plan.max_total = plan.max_total.min(cap);
-                let comfortable = (available / 30 + 1).max(MIN_PRESENTATION_SLIDES);
-                plan.preferred_total = plan.preferred_total.min(plan.max_total).min(comfortable);
-                plan.min_total = plan.min_total.min(plan.preferred_total);
+                plan.max_total = plan.max_total.min(
+                    (available / MIN_CONTENT_SECONDS as usize + 1).max(MIN_PRESENTATION_SLIDES),
+                );
                 plan.speaking_seconds_limit = Some(seconds);
             }
         }
         plan
+    }
+
+    pub fn bind_storyboard(mut self, total: usize) -> Result<Self, BrainError> {
+        if !(self.min_total..=self.max_total).contains(&total) {
+            return Err(validation_error("故事板页数超出用户分页要求或生成安全上限"));
+        }
+        self.preferred_total = total;
+        self.min_total = total;
+        self.max_total = total;
+        Ok(self)
     }
 
     pub fn validate(&self, spec: &PresentationSpec) -> Result<(), BrainError> {
@@ -146,6 +148,8 @@ pub enum PresentationLayout {
     Metric,
     Chart,
     Relationship,
+    StateChange,
+    Timeline,
     Quote,
     Evidence,
     Summary,
@@ -191,10 +195,20 @@ pub struct PresentationSlide {
     pub chart: Option<PresentationChart>,
     #[serde(default)]
     pub relationship: Option<PresentationRelationship>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_change: Option<PresentationStateChange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeline: Option<PresentationTimeline>,
     #[serde(default)]
     pub quote: String,
     #[serde(default)]
     pub citations: Vec<String>,
+    #[serde(default)]
+    pub speaker_notes: String,
+    /// Filled from frozen report citations by the application, never inferred
+    /// from a model's source label or made into an external file hyperlink.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub source_notes: Vec<PresentationSourceNote>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -303,6 +317,30 @@ pub fn parse_presentation_spec(
     answer: &str,
     evidence_count: usize,
 ) -> Result<PresentationSpec, BrainError> {
+    parse_presentation_spec_with_fit(answer, evidence_count, TextFitScope::All)
+}
+
+/// A saved artifact's original XML already determines its unchanged pages.
+/// Reading it must not force those pages through a newer renderer's geometry.
+pub(super) fn parse_saved_presentation_spec(
+    answer: &str,
+    evidence_count: usize,
+) -> Result<PresentationSpec, BrainError> {
+    parse_presentation_spec_with_fit(answer, evidence_count, TextFitScope::None)
+}
+
+#[derive(Clone, Copy)]
+enum TextFitScope {
+    All,
+    None,
+    Page(usize),
+}
+
+fn parse_presentation_spec_with_fit(
+    answer: &str,
+    evidence_count: usize,
+    fit: TextFitScope,
+) -> Result<PresentationSpec, BrainError> {
     let trimmed = answer.trim();
     if trimmed.is_empty() {
         return Err(validation_error("演示策划返回了空结果"));
@@ -325,7 +363,7 @@ pub fn parse_presentation_spec(
             .map(|citation| normalize_citation(citation))
             .collect::<Result<Vec<_>, _>>()?;
     }
-    validate_presentation_spec(&spec, evidence_count)?;
+    validate_presentation_spec_with_fit(&spec, evidence_count, fit)?;
     Ok(spec)
 }
 
@@ -344,6 +382,8 @@ fn normalize_presentation_payloads(answer: &str) -> Option<PresentationSpec> {
                 &["unit", "context", "categories", "values", "highlight_index"],
             ),
             "relationship" => ("relationship", &["center", "related"]),
+            "state_change" => ("state_change", &["before", "after", "change", "effect"]),
+            "timeline" => ("timeline", &["context", "columns", "lanes"]),
             _ => continue,
         };
         if slide.contains_key(layout) {
@@ -367,6 +407,29 @@ pub fn validate_presentation_spec(
     spec: &PresentationSpec,
     evidence_count: usize,
 ) -> Result<PresentationPlanValidation, BrainError> {
+    validate_presentation_spec_with_fit(spec, evidence_count, TextFitScope::All)
+}
+
+pub(super) fn validate_edited_presentation_spec(
+    spec: &PresentationSpec,
+    evidence_count: usize,
+    page: usize,
+) -> Result<PresentationPlanValidation, BrainError> {
+    validate_presentation_spec_with_fit(spec, evidence_count, TextFitScope::Page(page))
+}
+
+pub(super) fn validate_saved_presentation_spec(
+    spec: &PresentationSpec,
+    evidence_count: usize,
+) -> Result<PresentationPlanValidation, BrainError> {
+    validate_presentation_spec_with_fit(spec, evidence_count, TextFitScope::None)
+}
+
+fn validate_presentation_spec_with_fit(
+    spec: &PresentationSpec,
+    evidence_count: usize,
+    fit: TextFitScope,
+) -> Result<PresentationPlanValidation, BrainError> {
     let legacy = match spec.schema_version.as_str() {
         "1.0" => true,
         "2.0" => false,
@@ -375,7 +438,12 @@ pub fn validate_presentation_spec(
     validate_text("title", &spec.title, 80, false)?;
     validate_text("subtitle", &spec.subtitle, 120, false)?;
     validate_text("audience", &spec.audience, 120, false)?;
-    validate_text("core_message", &spec.core_message, 180, false)?;
+    validate_text(
+        "core_message",
+        &spec.core_message,
+        MAX_CORE_MESSAGE_CHARACTERS,
+        false,
+    )?;
     let content_range = if legacy {
         LEGACY_MIN_CONTENT_SLIDES..=LEGACY_MAX_CONTENT_SLIDES
     } else {
@@ -416,8 +484,14 @@ pub fn validate_presentation_spec(
             validate_presentation_role(&field, slide, index, closing_index)?;
         }
         validate_text(&format!("{field}.eyebrow"), &slide.eyebrow, 24, true)?;
-        validate_text(&format!("{field}.title"), &slide.title, 60, false)?;
+        validate_text(
+            &format!("{field}.title"),
+            &slide.title,
+            MAX_SLIDE_TITLE_CHARACTERS,
+            false,
+        )?;
         validate_text(&format!("{field}.takeaway"), &slide.takeaway, 140, false)?;
+        notes::validate_notes(&field, slide)?;
         let title_identity = heading_identity(&slide.title);
         if !slide_titles.insert(title_identity.clone()) {
             return Err(validation_error(&format!(
@@ -483,8 +557,10 @@ pub fn validate_presentation_spec(
             "5 页以上的演示文稿至少需要 3 种布局，避免整篇重复",
         ));
     }
-    if !legacy {
-        validate_slide_text_fit(spec)?;
+    match fit {
+        TextFitScope::All if !legacy => validate_slide_text_fit(spec)?,
+        TextFitScope::Page(page) => validate_page_text_fit(spec, page)?,
+        _ => {}
     }
     Ok(PresentationPlanValidation {
         content_slide_count: spec.slides.len(),
@@ -542,7 +618,7 @@ fn speaking_seconds(spec: &PresentationSpec) -> Option<u32> {
     })
 }
 
-fn heading_identity(value: &str) -> String {
+pub(super) fn heading_identity(value: &str) -> String {
     value
         .trim()
         .trim_end_matches(&['。', '.', '？', '?', '！', '!'][..])
@@ -589,6 +665,16 @@ fn validate_layout_payload(field: &str, slide: &PresentationSlide) -> Result<(),
             "relationship",
             slide.relationship.is_some(),
             matches!(slide.layout, PresentationLayout::Relationship),
+        ),
+        (
+            "state_change",
+            slide.state_change.is_some(),
+            matches!(slide.layout, PresentationLayout::StateChange),
+        ),
+        (
+            "timeline",
+            slide.timeline.is_some(),
+            matches!(slide.layout, PresentationLayout::Timeline),
         ),
         (
             "quote",
@@ -751,6 +837,9 @@ fn validate_layout_payload(field: &str, slide: &PresentationSlide) -> Result<(),
                 )?;
             }
         }
+        PresentationLayout::StateChange | PresentationLayout::Timeline => {
+            mechanism::validate_mechanism(field, slide)?;
+        }
         PresentationLayout::Quote => {
             validate_text(&format!("{field}.quote"), &slide.quote, 240, false)?;
         }
@@ -869,6 +958,7 @@ fn slide_text_fields(slide: &PresentationSlide) -> Vec<&str> {
             ]);
         }
     }
+    mechanism::extend_text_fields(slide, &mut values);
     values
 }
 
@@ -930,6 +1020,14 @@ pub fn render_pptx(spec: &PresentationSpec, output: &Path) -> Result<(), BrainEr
             "ppt/slideLayouts/_rels/slideLayout1.xml.rels".to_string(),
             LAYOUT_RELS.to_string(),
         ),
+        (
+            "ppt/notesMasters/notesMaster1.xml".to_string(),
+            notes::MASTER.to_string(),
+        ),
+        (
+            "ppt/notesMasters/_rels/notesMaster1.xml.rels".to_string(),
+            notes::MASTER_RELS.to_string(),
+        ),
     ] {
         write_part(&mut archive, options, &name, &content)?;
     }
@@ -953,7 +1051,28 @@ pub fn render_pptx(spec: &PresentationSpec, output: &Path) -> Result<(), BrainEr
             &mut archive,
             options,
             &format!("ppt/slides/_rels/slide{number}.xml.rels"),
-            SLIDE_RELS,
+            &notes::slide_relationships(number),
+        )?;
+        let paragraphs = if index == 0 {
+            vec![
+                spec.title.clone(),
+                spec.core_message.clone(),
+                format!("听众：{}", spec.audience),
+            ]
+        } else {
+            notes::content(&spec.slides[index - 1])
+        };
+        write_part(
+            &mut archive,
+            options,
+            &format!("ppt/notesSlides/notesSlide{number}.xml"),
+            &notes::document(&paragraphs),
+        )?;
+        write_part(
+            &mut archive,
+            options,
+            &format!("ppt/notesSlides/_rels/notesSlide{number}.xml.rels"),
+            &notes::relationships(number),
         )?;
     }
     archive
@@ -1000,6 +1119,8 @@ pub fn validate_pptx(path: &Path) -> Result<PresentationValidation, BrainError> 
                 "metric",
                 "chart",
                 "relationship",
+                "state_change",
+                "timeline",
                 "quote",
                 "evidence",
                 "summary",
@@ -1121,12 +1242,25 @@ fn validate_slide_text_fit(spec: &PresentationSpec) -> Result<(), BrainError> {
             .map(|slide| content_slide_shapes(slide, &palette)),
     );
     for (index, shapes) in slides.enumerate() {
-        if let Some(field) = shapes.into_iter().find_map(|shape| shape.overflowing_field) {
-            return Err(validation_error(&format!(
-                "第 {} 页的「{field}」超过所选版式在可读字号下的容量，请缩短或拆页",
-                index + 1
-            )));
-        }
+        validate_shapes_text_fit(shapes, index + 1)?;
+    }
+    Ok(())
+}
+
+fn validate_page_text_fit(spec: &PresentationSpec, page: usize) -> Result<(), BrainError> {
+    let slide = page
+        .checked_sub(2)
+        .and_then(|index| spec.slides.get(index))
+        .ok_or_else(|| validation_error("请选择一张正文或附录页"))?;
+    let palette = Palette::for_theme(spec.theme);
+    validate_shapes_text_fit(content_slide_shapes(slide, &palette), page)
+}
+
+fn validate_shapes_text_fit(shapes: Vec<SlideShape>, page: usize) -> Result<(), BrainError> {
+    if let Some(field) = shapes.into_iter().find_map(|shape| shape.overflowing_field) {
+        return Err(validation_error(&format!(
+            "第 {page} 页的「{field}」超过所选版式在可读字号下的容量，请缩短或拆页"
+        )));
     }
     Ok(())
 }
@@ -1272,6 +1406,10 @@ fn content_slide_shapes(slide: &PresentationSlide, palette: &Palette) -> Vec<Sli
         PresentationLayout::Metric => render_metric(&mut shapes, slide, palette),
         PresentationLayout::Chart => render_chart(&mut shapes, slide, palette),
         PresentationLayout::Relationship => render_relationship(&mut shapes, slide, palette),
+        PresentationLayout::StateChange => {
+            mechanism::render_state_change(&mut shapes, slide, palette)
+        }
+        PresentationLayout::Timeline => mechanism::render_timeline(&mut shapes, slide, palette),
         PresentationLayout::Quote => render_quote(&mut shapes, slide, palette),
         PresentationLayout::Evidence => render_evidence(&mut shapes, slide, palette),
         PresentationLayout::Summary => render_summary(&mut shapes, slide, palette),
@@ -1398,63 +1536,68 @@ fn render_process(out: &mut Vec<SlideShape>, slide: &PresentationSlide, p: &Pale
         760_000,
         1_500_000,
         10_600_000,
-        520_000,
+        600_000,
         &slide.takeaway,
-        1_650,
+        1_800,
         p.muted,
         false,
         "l",
     ));
-    let width = 10_400_000 / slide.steps.len().max(1);
-    out.push(shape(
-        5,
-        "流程连线",
-        "rect",
-        1_080_000,
-        2_710_000,
-        9_300_000,
-        22_000,
-        p.accent_soft,
-        p.accent_soft,
-    ));
+    // Full-width reading rows leave room for a meaningful explanation at 18 pt.
+    // The old numbered circles used most of the height while squeezing prose
+    // into narrow columns that could only be read at 13.5 pt.
+    let row_height = 3_550_000 / slide.steps.len().max(1);
     for (ordinal, step) in slide.steps.iter().enumerate() {
-        let x = 760_000 + ordinal * width;
-        let id = 10 + ordinal * 3;
+        let y = 2_180_000 + ordinal * row_height;
+        let id = 10 + ordinal * 4;
         out.push(shape(
             id,
-            "步骤编号",
-            "ellipse",
-            x + 270_000,
-            2_370_000,
-            680_000,
-            680_000,
+            "步骤标记",
+            "roundRect",
+            760_000,
+            y + 50_000,
+            570_000,
+            490_000,
             p.accent,
             p.accent,
         ));
         out.push(text_box(
             id + 1,
             "步骤数字",
-            x + 270_000,
-            2_370_000,
-            680_000,
-            680_000,
+            760_000,
+            y + 50_000,
+            570_000,
+            490_000,
             &(ordinal + 1).to_string(),
-            1_700,
+            1_800,
             p.inverse,
             true,
             "ctr",
         ));
         out.push(text_box(
             id + 2,
-            "步骤内容",
-            x,
-            3_300_000,
-            width.saturating_sub(160_000),
-            1_550_000,
-            &format!("{}\n{}", step.title, step.detail),
-            1_350,
+            "步骤标题",
+            1_650_000,
+            y,
+            2_650_000,
+            row_height - 160_000,
+            &step.title,
+            1_900,
             p.text,
             true,
+            "l",
+        ));
+        out.push(text_box(
+            id + 3,
+            "步骤说明",
+            4_550_000,
+            y,
+            6_550_000,
+            row_height - 160_000,
+            &step.detail,
+            1_800,
+            p.muted,
+            false,
             "l",
         ));
     }
@@ -1640,63 +1783,63 @@ fn render_relationship(out: &mut Vec<SlideShape>, slide: &PresentationSlide, p: 
         760_000,
         1_480_000,
         10_500_000,
-        500_000,
+        600_000,
         &slide.takeaway,
-        1_600,
+        1_800,
         p.muted,
         false,
         "l",
     ));
-    let row_height = 3_250_000 / relationship.related.len().max(1);
+    let row_height = 3_450_000 / relationship.related.len().max(1);
     for (index, related) in relationship.related.iter().enumerate() {
-        let y = 2_090_000 + index * row_height;
-        let id = 20 + index * 5;
+        let y = 2_180_000 + index * row_height;
+        let id = 20 + index * 4;
         out.push(shape(
             id,
             "关系连接线",
-            "rect",
-            3_830_000,
-            y + row_height / 2,
-            1_720_000,
-            18_000,
+            "rightArrow",
+            4_150_000,
+            y + row_height / 2 - 100_000,
+            850_000,
+            200_000,
+            p.accent_two,
+            p.accent_two,
+        ));
+        out.push(shape(
+            id + 1,
+            "相关概念",
+            "roundRect",
+            5_220_000,
+            y,
+            6_000_000,
+            row_height - 120_000,
             p.accent_soft,
             p.accent_soft,
         ));
         out.push(text_box(
-            id + 1,
-            "关系标签",
-            4_020_000,
-            y + row_height / 2 - 310_000,
-            1_350_000,
-            260_000,
-            &related.relation,
-            900,
-            p.accent_two,
-            true,
-            "ctr",
-        ));
-        out.push(shape(
             id + 2,
-            "相关概念",
-            "roundRect",
-            5_520_000,
-            y,
-            5_500_000,
-            row_height.saturating_sub(150_000),
-            p.accent_soft,
-            p.accent_soft,
+            "关系标签与对象",
+            5_450_000,
+            y + 80_000,
+            5_540_000,
+            340_000,
+            &format!("{} · {}", related.relation, related.title),
+            1_800,
+            p.text,
+            true,
+            "l",
         ));
         out.push(text_box(
             id + 3,
-            "相关概念文字",
-            5_850_000,
-            y + 80_000,
-            4_900_000,
-            row_height.saturating_sub(300_000),
-            &format!("{}\n{}", related.title, related.detail),
-            1_250,
-            p.text,
-            true,
+            "相关概念说明",
+            5_450_000,
+            y + 420_000,
+            5_540_000,
+            row_height.saturating_sub(540_000),
+            &related.detail,
+            1_800,
+            p.muted,
+            false,
             "l",
         ));
     }
@@ -1705,26 +1848,36 @@ fn render_relationship(out: &mut Vec<SlideShape>, slide: &PresentationSlide, p: 
         "中心概念",
         "roundRect",
         760_000,
-        2_550_000,
-        3_080_000,
-        1_650_000,
+        2_650_000,
+        3_180_000,
+        2_050_000,
         p.accent,
         p.accent,
     ));
     out.push(text_box(
         11,
-        "中心概念文字",
-        1_060_000,
-        2_760_000,
-        2_480_000,
-        1_180_000,
-        &format!(
-            "{}\n{}",
-            relationship.center.title, relationship.center.detail
-        ),
-        1_450,
+        "中心概念标题",
+        1_000_000,
+        2_880_000,
+        2_700_000,
+        610_000,
+        &relationship.center.title,
+        2_100,
         p.inverse,
         true,
+        "l",
+    ));
+    out.push(text_box(
+        12,
+        "中心概念说明",
+        1_000_000,
+        3_590_000,
+        2_700_000,
+        900_000,
+        &relationship.center.detail,
+        1_800,
+        p.inverse,
+        false,
         "l",
     ));
 }
@@ -1781,61 +1934,38 @@ fn render_evidence(out: &mut Vec<SlideShape>, slide: &PresentationSlide, p: &Pal
         "证据结论",
         760_000,
         1_520_000,
-        7_500_000,
-        1_000_000,
+        10_500_000,
+        1_050_000,
         &slide.takeaway,
-        2_250,
+        2_350,
         p.text,
         true,
         "l",
-    ));
-    out.push(bullet_box(
-        5,
-        "证据要点",
-        790_000,
-        2_820_000,
-        7_350_000,
-        2_150_000,
-        &slide.body,
-        1_550,
-        p.muted,
     ));
     out.push(shape(
+        5,
+        "证据分隔",
+        "rect",
+        760_000,
+        2_820_000,
+        10_500_000,
+        22_000,
+        p.accent_soft,
+        p.accent_soft,
+    ));
+    // A list of citation codes is not evidence the audience can understand.
+    // Spend the page on actual observations/conditions, with complete source
+    // names in notes and compact citation codes confined to the footer.
+    out.push(bullet_box(
         6,
-        "证据轨",
-        "roundRect",
-        8_720_000,
-        1_620_000,
-        2_550_000,
-        3_520_000,
-        p.accent_soft,
-        p.accent_soft,
-    ));
-    out.push(text_box(
-        7,
-        "证据轨标题",
-        9_060_000,
-        1_940_000,
-        1_850_000,
-        420_000,
-        "EVIDENCE",
-        1_050,
-        p.accent,
-        true,
-        "l",
-    ));
-    out.push(text_box(
-        8,
-        "证据编号",
-        9_060_000,
-        2_650_000,
-        1_850_000,
-        1_250_000,
-        &slide.citations.join("\n"),
-        2_000,
-        p.text,
-        true,
-        "l",
+        "证据要点",
+        790_000,
+        3_080_000,
+        10_200_000,
+        2_400_000,
+        &slide.body,
+        1_850,
+        p.muted,
     ));
 }
 
@@ -1924,6 +2054,8 @@ fn layout_name(layout: PresentationLayout) -> &'static str {
         PresentationLayout::Metric => "metric",
         PresentationLayout::Chart => "chart",
         PresentationLayout::Relationship => "relationship",
+        PresentationLayout::StateChange => "state_change",
+        PresentationLayout::Timeline => "timeline",
         PresentationLayout::Quote => "quote",
         PresentationLayout::Evidence => "evidence",
         PresentationLayout::Summary => "summary",
@@ -1967,7 +2099,10 @@ fn fitted_font_size(
 ) -> Option<usize> {
     // DrawingML gives geometry in EMUs and font size in hundredths of a point.
     // Mix full-width CJK glyphs with a conservative estimate for Latin text.
-    let minimum = (preferred * 3 / 4).max(preferred.min(1_250));
+    // Dense explanatory content must be shortened or split, rather than
+    // silently shrunk below projection-readable type. Small labels retain
+    // their explicitly selected size; larger body text bottoms out at 18 pt.
+    let minimum = (preferred * 3 / 4).max(preferred.min(1_800));
     (minimum..=preferred)
         .rev()
         .step_by(25)
@@ -2125,8 +2260,11 @@ fn write_part(
 
 fn content_types(slide_count: usize) -> String {
     let slides = (1..=slide_count)
-        .map(|index| format!(r#"<Override PartName="/ppt/slides/slide{index}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>"#))
+        .map(|index| format!(r#"<Override PartName="/ppt/slides/slide{index}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/><Override PartName="/ppt/notesSlides/notesSlide{index}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml"/>"#))
         .collect::<String>();
+    let slides = format!(
+        r#"<Override PartName="/ppt/notesMasters/notesMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml"/>{slides}"#
+    );
     format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>{slides}</Types>"#
     )
@@ -2138,7 +2276,7 @@ fn presentation_xml(slide_count: usize) -> String {
         .collect::<String>();
     format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst>{slides}</p:sldIdLst><p:sldSz cx="12192000" cy="6858000" type="screen16x9"/><p:notesSz cx="6858000" cy="9144000"/><p:defaultTextStyle/></p:presentation>"#
-    )
+    ).replace("</p:sldMasterIdLst>", "</p:sldMasterIdLst><p:notesMasterIdLst><p:notesMasterId r:id=\"rIdNotesMaster\"/></p:notesMasterIdLst>")
 }
 
 fn presentation_relationships(slide_count: usize) -> String {
@@ -2147,7 +2285,7 @@ fn presentation_relationships(slide_count: usize) -> String {
         .collect::<String>();
     format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="slideMasters/slideMaster1.xml"/>{slides}</Relationships>"#
-    )
+    ).replace("</Relationships>", r#"<Relationship Id="rIdNotesMaster" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster" Target="notesMasters/notesMaster1.xml"/></Relationships>"#)
 }
 
 fn app_properties(slide_count: usize) -> String {
@@ -2247,37 +2385,27 @@ mod tests {
     }
 
     #[test]
-    fn test_automatic_paging_scales_with_distinct_supported_findings_and_depth() {
-        let findings = (1..=16)
+    fn test_automatic_paging_waits_for_storyboard_instead_of_counting_findings() {
+        let findings = (1..=88)
             .map(|index| ResearchFinding {
-                finding: format!("机制 {index} 的适用前提"),
-                status: "supported".to_string(),
+                finding: format!("同一机制的取证细节 {index}"),
+                status: "supported".into(),
                 citation_indices: vec![1],
-                limitations: Vec::new(),
+                limitations: vec![],
                 baseline_entry_id: None,
                 baseline_claim_id: None,
             })
             .collect::<Vec<_>>();
-        let brief = ResearchBrief::default();
-        let short = PresentationPagingPlan::new(&brief, &findings[..1]);
-        let dense = PresentationPagingPlan::new(&brief, &findings);
-        assert_eq!(short.preferred_total, 3);
-        assert!(dense.min_total > short.max_total);
-
-        let mut noisy = findings.clone();
-        noisy.push(findings[0].clone());
-        let mut unsupported = findings[0].clone();
-        unsupported.finding = "待确认的补充说法".into();
-        unsupported.citation_indices.clear();
-        noisy.push(unsupported);
-        assert_eq!(PresentationPagingPlan::new(&brief, &noisy), dense);
-        let deep = ResearchBrief {
+        let brief = ResearchBrief {
             depth: "deep".into(),
-            ..brief
+            ..ResearchBrief::default()
         };
-        assert!(
-            PresentationPagingPlan::new(&deep, &findings).preferred_total > dense.preferred_total
-        );
+        let short = PresentationPagingPlan::new(&brief, &findings[..1]);
+        let detailed = PresentationPagingPlan::new(&brief, &findings);
+        assert_eq!(short, detailed, "取证粒度不应预先决定页数");
+        assert_eq!(detailed.preferred_total, 0, "故事板尚未选择页数");
+        assert_eq!(detailed.min_total, MIN_PRESENTATION_SLIDES);
+        assert!(detailed.max_total > 24, "安全上限不能继续充当默认讲述长度");
     }
 
     #[test]

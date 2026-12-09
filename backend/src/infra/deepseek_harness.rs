@@ -192,6 +192,8 @@ impl DeepSeekHarnessRuntime {
         let prompt = request.prompt;
         let operation_events = events.clone();
         let completion_events = events.clone();
+        let retry_diagnostic = RetryDiagnostic::default();
+        let operation_retry_diagnostic = retry_diagnostic.clone();
         let mut startup_cancel = cancel.clone();
         let (prompt_sent, prompt_sent_rx) = tokio::sync::oneshot::channel();
 
@@ -256,7 +258,10 @@ impl DeepSeekHarnessRuntime {
                             },
                         );
                         let mut output = String::new();
-                        let mut bridge = StreamBridge::default();
+                        let mut bridge = StreamBridge {
+                            retry_diagnostic: operation_retry_diagnostic,
+                            ..StreamBridge::default()
+                        };
                         let mut cancel_channel_closed = false;
                         let idle_timer = tokio::time::sleep(idle_timeout);
                         tokio::pin!(idle_timer);
@@ -353,10 +358,10 @@ impl DeepSeekHarnessRuntime {
             .await
             .map_err(|_| {
                 emit_completion(completion_events.as_ref(), "timeout", false);
-                harness_error(format!(
+                harness_error(with_retry_diagnostic(format!(
                     "DeepSeek Harness 在 {}内没有完成回答",
                     duration_label(request_timeout)
-                ))
+                ), &retry_diagnostic))
             })?
             .map_err(|error| {
                 if error.to_string().contains(AGENT_RUNTIME_CANCELLED) {
@@ -364,10 +369,10 @@ impl DeepSeekHarnessRuntime {
                     BrainError::KnowledgeValidation("Agent 运行已取消".to_string())
                 } else if error.to_string().contains(AGENT_RUNTIME_IDLE_TIMEOUT) {
                     emit_completion(completion_events.as_ref(), "idle_timeout", false);
-                    harness_error(format!(
+                    harness_error(with_retry_diagnostic(format!(
                         "(idle_timeout) DeepSeek Harness 连续 {}没有收到进展，已停止本次运行；部分输出保留",
                         duration_label(idle_timeout)
-                    ))
+                    ), &retry_diagnostic))
                 } else if error.to_string().contains(AGENT_RUNTIME_STARTUP_TIMEOUT) {
                     emit_completion(completion_events.as_ref(), "startup_timeout", false);
                     harness_error(format!(
@@ -376,10 +381,10 @@ impl DeepSeekHarnessRuntime {
                     ))
                 } else {
                     emit_completion(completion_events.as_ref(), "runtime_error", false);
-                    harness_error(acp_error_message(
+                    harness_error(with_retry_diagnostic(acp_error_message(
                         &error.to_string(),
                         request.credential_env.as_deref(),
-                    ))
+                    ), &retry_diagnostic))
                 }
             })?;
         finish_answer(answer, stop_reason, completion_events.as_ref())
@@ -473,6 +478,21 @@ fn handle_session_update(
 #[derive(Default)]
 struct StreamBridge {
     call_id: Option<String>,
+    retry_diagnostic: RetryDiagnostic,
+}
+
+type RetryDiagnostic = std::sync::Arc<std::sync::Mutex<Option<String>>>;
+
+fn with_retry_diagnostic(message: String, diagnostic: &RetryDiagnostic) -> String {
+    if let Ok(saved) = diagnostic.lock() {
+        if let Some(reason) = saved
+            .as_ref()
+            .filter(|reason| !message.contains(reason.as_str()))
+        {
+            return format!("{message}；最近一次内部重试：{reason}");
+        }
+    }
+    message
 }
 
 impl StreamBridge {
@@ -527,6 +547,35 @@ impl StreamBridge {
                     }
                 }
                 "thinking" => emit_event(events, AgentRuntimeEvent::Thinking),
+                "retry" => {
+                    let (Some(retry), Some(max)) =
+                        (meta["retry"].as_u64(), meta["max_retries"].as_u64())
+                    else {
+                        return;
+                    };
+                    if retry == 0 || retry > max || max > 100 {
+                        return;
+                    }
+                    let reason = match meta["reason"].as_str() {
+                        Some("stream_incomplete") => {
+                            "(stream_incomplete) 模型服务中途结束数据流，缺少完成标记"
+                        }
+                        Some("transport") => "模型连接发生传输错误",
+                        Some("upstream") => "模型上游调用失败",
+                        _ => return,
+                    };
+                    let message = format!("第 {retry}/{max} 次重试：{reason}");
+                    if let Ok(mut saved) = self.retry_diagnostic.lock() {
+                        *saved = Some(message.clone())
+                    }
+                    emit_event(
+                        events,
+                        AgentRuntimeEvent::Phase {
+                            phase: "native_retry".into(),
+                            message,
+                        },
+                    );
+                }
                 "finish"
                     if meta.get("tool_round").and_then(serde_json::Value::as_bool)
                         == Some(true) =>
@@ -823,6 +872,46 @@ mod tests {
     }
 
     #[test]
+    fn test_native_retry_diagnostic_keeps_last_bounded_reason_without_untrusted_error_text() {
+        let mut bridge = StreamBridge::default();
+        let mut output = String::new();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        bridge.handle(
+            stream_frame(
+                "s",
+                serde_json::json!({"version":1,"op":"begin","call_id":"current"}),
+            ),
+            "s",
+            &mut output,
+            Some(&tx),
+        );
+        for (id, retry, max, reason) in [
+            ("old", 1, 5, "stream_incomplete"),
+            ("current", 6, 5, "stream_incomplete"),
+            ("current", 1, 5, "private arbitrary upstream message"),
+            ("current", 1, 5, "stream_incomplete"),
+        ] {
+            bridge.handle(stream_frame("s",serde_json::json!({"version":1,"op":"retry","call_id":id,"retry":retry,"max_retries":max,"reason":reason})),"s",&mut output,Some(&tx));
+        }
+        let mut events = vec![];
+        while let Ok(event) = rx.try_recv() {
+            events.push(event)
+        }
+        assert_eq!(events.len(), 1);
+        assert!(
+            matches!(&events[0],AgentRuntimeEvent::Phase{phase,message} if phase=="native_retry" && message.contains("完成标记"))
+        );
+        let message = with_retry_diagnostic("原始截止时间错误".into(), &bridge.retry_diagnostic);
+        assert!(message.starts_with("原始截止时间错误"));
+        assert!(message.contains("stream_incomplete"));
+        assert!(!message.contains("private arbitrary"));
+        assert_eq!(
+            with_retry_diagnostic(message.clone(), &bridge.retry_diagnostic),
+            message
+        );
+    }
+
+    #[test]
     fn test_stream_bridge_unsupported_metadata_keeps_legacy_fallback() {
         let mut bridge = StreamBridge::default();
         let mut output = String::new();
@@ -860,12 +949,15 @@ mod tests {
             "data: {\"id\":\"test\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
             "data: [DONE]\n\n"
         );
+        let attempts = std::sync::atomic::AtomicUsize::new(0);
         Mock::given(wiremock::matchers::method("POST"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .insert_header("content-type", "text/event-stream")
-                    .set_body_string(body),
-            )
+            .respond_with(move |request: &wiremock::Request| {
+                let main = String::from_utf8_lossy(&request.body).contains("Say hello without tools");
+                let response = if main && attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                    "data: {\"id\":\"incomplete\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"discard me\"},\"finish_reason\":null}]}\n\n"
+                } else {body};
+                ResponseTemplate::new(200).insert_header("content-type", "text/event-stream").set_body_string(response)
+            })
             .mount(&server)
             .await;
         let workspace = tempfile::tempdir().unwrap();
@@ -885,8 +977,9 @@ mod tests {
         std::fs::write(&patch, config.to_string()).unwrap();
         let dump = std::process::Command::new("npx")
             .args([
+                "--offline",
                 "-y",
-                "@deepseek-ai/dsh@0.1.5-rc.1",
+                "@deepseek-ai/dsh@0.2.2-rc.3",
                 "--profile",
                 "acp",
                 "--dump-config",
@@ -904,7 +997,7 @@ mod tests {
         let answer = DeepSeekHarnessRuntime::with_timeout(Duration::from_secs(45))
             .prompt_with_events(
                 AgentPromptRequest {
-                    command: "npx -y @deepseek-ai/dsh@0.1.5-rc.1 --profile acp".into(),
+                    command: "npx --offline -y @deepseek-ai/dsh@0.2.2-rc.3 --profile acp".into(),
                     model: String::new(),
                     cwd: workspace.path().into(),
                     prompt: "Say hello without tools".into(),
@@ -919,13 +1012,38 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(answer, "first second");
+        let requests = server.received_requests().await.unwrap();
+        let budgets = requests.iter().filter_map(|request| {
+            let body: serde_json::Value = serde_json::from_slice(&request.body).ok()?;
+            (body["model"] == "test-model").then(|| serde_json::json!({
+                "max_tokens":body.get("max_tokens"),"max_completion_tokens":body.get("max_completion_tokens"),
+            }))
+        }).collect::<Vec<_>>();
+        assert!(
+            budgets
+                .iter()
+                .any(|body| body["max_tokens"] == 1024 || body["max_completion_tokens"] == 1024),
+            "configured output cap must reach the model HTTP request; observed {budgets:?}"
+        );
         let mut deltas = Vec::new();
+        let mut retries = Vec::new();
         while let Ok(event) = rx.try_recv() {
-            if let AgentRuntimeEvent::TextDelta { delta } = event {
-                deltas.push(delta);
+            match event {
+                AgentRuntimeEvent::TextDelta { delta } => deltas.push(delta),
+                AgentRuntimeEvent::TextReplace { .. } => deltas.clear(),
+                AgentRuntimeEvent::Phase { phase, message } if phase == "native_retry" => {
+                    retries.push(message)
+                }
+                _ => {}
             }
         }
         assert_eq!(deltas, vec!["first ", "second"]);
+        assert_eq!(
+            retries.len(),
+            1,
+            "the native transport retry must be visible to the application"
+        );
+        assert!(retries[0].contains("完成标记"));
     }
 
     #[test]

@@ -1,6 +1,8 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::panic::AssertUnwindSafe;
 
+use futures::FutureExt;
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde_json::{json, Value};
 
@@ -305,6 +307,10 @@ impl BookWikiService {
             plan.map(|plan| plan.expected_draft.as_deref()),
         )?;
         if let Some(claim) = claim {
+            let _claim_guard = super::execution::TopicCompileGuard {
+                store: &self.store,
+                claim: &claim,
+            };
             let input = json!({
                 "topic_page_id": claim.page_id,
                 "topic_book_build_id": plan.map(|plan| &plan.build_id),
@@ -316,7 +322,7 @@ impl BookWikiService {
                 "required_topic_citations": required,
                 "retry": retry.is_some(),
             });
-            let result = async {
+            let result = AssertUnwindSafe(async {
                 let (run_id, answer) = self
                     .run_audited_with_started(
                         base_id,
@@ -345,8 +351,10 @@ impl BookWikiService {
                     &cited_excerpts,
                     links,
                 )
-            }
-            .await;
+            })
+            .catch_unwind()
+            .await
+            .unwrap_or_else(|panic| Err(super::wiki_execution_panic(panic)));
             if let Err(error) = result {
                 if let Err(store_error) = self.store.fail_topic_compile(&claim, &error.to_string())
                 {

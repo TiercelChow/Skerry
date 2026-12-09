@@ -1,14 +1,12 @@
 <template>
   <section class="outline-preview" aria-label="演示分页预览">
-    <p v-if="preview.tight" role="status">
-      当前优先 {{ preview.paging.preferred_total }} 页，按论点密度参考 {{ preview.reference_total }} 页。可增加页数或时长，让以下依据有足够的讲述空间。
+    <p>
+      <template v-if="preview.paging.requested.mode === 'auto'">自动页数将在故事板编排后确定，按讲解顺序与内容需要拆分、合并页面。</template>
+      <template v-else-if="preview.paging.min_total === preview.paging.max_total">按 {{ preview.paging.preferred_total }} 页规划。</template>
+      <template v-else>按指定时长编排；逐页讲述时间与封面时间一并计算。</template>
+      页数含封面与所选附录。以下为报告材料，实际讲述分组将在编排时重组。
     </p>
-    <p v-else>
-      <template v-if="preview.paging.min_total === preview.paging.max_total">按 {{ preview.paging.preferred_total }} 页规划。</template>
-      <template v-else>预计 {{ preview.paging.min_total }}–{{ preview.paging.max_total }} 页，优先 {{ preview.paging.preferred_total }} 页。</template>
-      页数含封面。
-    </p>
-    <details v-for="(section, index) in preview.sections" :key="`${index}-${section.title}`" :open="preview.tight || index === 0">
+    <details v-for="(section, index) in preview.sections" :key="`${index}-${section.title}`" :open="index === 0">
       <summary>{{ section.title }}</summary>
       <ol>
         <li v-for="(point, pointIndex) in preview.findings.slice(section.finding_start, section.finding_end)" :key="pointIndex">

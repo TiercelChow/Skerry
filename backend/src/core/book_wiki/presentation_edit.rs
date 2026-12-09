@@ -1,7 +1,9 @@
 use super::*;
 use crate::core::presentation::{
-    edit_page_text, page_editing_content, render_pptx_page_revision, PresentationLayout,
-    PresentationPageEditingContent, PresentationRole,
+    edit_page_text, page_editing_content, parse_saved_presentation_spec,
+    render_pptx_notes_revision, render_pptx_page_revision, validate_edited_presentation_spec,
+    validate_saved_presentation_spec, PresentationLayout, PresentationPageEditingContent,
+    PresentationRole,
 };
 use crate::infra::book_wiki_store::{AgentRunCitation, PresentationArtifactRevision};
 use crate::models::book_wiki::{KnowledgeArtifact, PresentationPagination, ResearchFinding};
@@ -74,8 +76,7 @@ struct PresentationOutlineSection {
 pub(crate) struct PresentationOutlinePreview {
     report_run_id: String,
     paging: PresentationPagingPlan,
-    reference_total: usize,
-    tight: bool,
+    storyboard_pending: bool,
     sections: Vec<PresentationOutlineSection>,
     findings: Vec<ResearchFinding>,
     sources: Vec<PresentationSource>,
@@ -122,10 +123,12 @@ fn saved_for_edit(
     let spec = match output.get("presentation_spec") {
         Some(spec) => serde_json::from_value(spec.clone())
             .map_err(|error| BrainError::Internal(format!("已保存的演示规格损坏: {error}")))?,
-        None => {
-            parse_presentation_spec(output["answer"].as_str().ok_or_else(legacy)?, sources.len())?
-        }
+        None => parse_saved_presentation_spec(
+            output["answer"].as_str().ok_or_else(legacy)?,
+            sources.len(),
+        )?,
     };
+    validate_saved_presentation_spec(&spec, sources.len())?;
     Ok(SavedPresentation {
         artifact,
         task_id,
@@ -192,8 +195,6 @@ impl BookWikiService {
             &report.findings,
         )?;
         let mut brief = task.brief;
-        brief.presentation_pagination = PresentationPagination::Auto;
-        let reference = PresentationPagingPlan::new(&brief, &report.findings);
         brief.presentation_pagination = request.pagination;
         let paging = PresentationPagingPlan::new(&brief, &report.findings);
         let sources = self
@@ -202,8 +203,7 @@ impl BookWikiService {
         Ok(PresentationOutlinePreview {
             report_run_id: request.report_run_id,
             paging,
-            reference_total: reference.preferred_total,
-            tight: paging.preferred_total < reference.preferred_total,
+            storyboard_pending: true,
             sections,
             findings: report.findings,
             sources: sources.into_iter().map(PresentationSource::from).collect(),
@@ -278,7 +278,12 @@ impl BookWikiService {
             &saved.report_run_id,
         )?;
         edit_page_text(&mut saved.spec, request.page, &request.changes)?;
-        let plan = validate_presentation_spec(&saved.spec, saved.sources.len())?;
+        let notes_only = request.changes.keys().all(|path| path == "/speaker_notes");
+        let plan = if notes_only {
+            validate_saved_presentation_spec(&saved.spec, saved.sources.len())?
+        } else {
+            validate_edited_presentation_spec(&saved.spec, saved.sources.len(), request.page)?
+        };
         let task = self.store.get_task(&saved.task_id)?;
         ensure_task_presentation_format(&saved.spec, &task)?;
         let originals = saved
@@ -302,7 +307,11 @@ impl BookWikiService {
         let destination = self.artifact_root.join(&relative_path);
         let staged = destination.with_extension("pptx.part");
         let result = (|| {
-            render_pptx_page_revision(&saved.spec, &original, &staged, request.page)?;
+            if notes_only {
+                render_pptx_notes_revision(&saved.spec, &original, &staged, request.page)?;
+            } else {
+                render_pptx_page_revision(&saved.spec, &original, &staged, request.page)?;
+            }
             let validation = validate_pptx(&staged)?;
             if validation.slide_count != saved.spec.slides.len() + 1 {
                 return Err(BrainError::KnowledgeConflict(
