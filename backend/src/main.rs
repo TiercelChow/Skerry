@@ -7,6 +7,7 @@ mod frontend_assets;
 mod infra;
 mod models;
 mod paths;
+mod startup_migration;
 mod timeline_migration;
 mod tools;
 
@@ -101,6 +102,13 @@ enum Command {
     },
     /// Print version information.
     Version,
+    /// Import an old installation once, without starting the server.
+    MigrateData {
+        #[arg(long)]
+        source: std::path::PathBuf,
+        #[arg(long)]
+        target: Option<std::path::PathBuf>,
+    },
     /// Copy referenced legacy Timeline photos once; never starts the server.
     MigrateTimelineImages {
         #[arg(long)]
@@ -120,9 +128,33 @@ enum ConfigCmd {
     Set { key: String, value: String },
 }
 
+fn needs_startup_preparation(command: &Option<Command>) -> bool {
+    matches!(
+        command,
+        None | Some(Command::Start { .. }) | Some(Command::Config { .. })
+    )
+}
+
 fn main() {
     let cli = <Cli as clap::Parser>::parse();
 
+    if needs_startup_preparation(&cli.cmd) {
+        let preparation =
+            AppConfig::load().and_then(|config| startup_migration::prepare_startup(&config));
+        match preparation {
+            Ok(Some(report)) => eprintln!(
+                "数据已迁移至 {}（{} 个文件）；原数据归档于 {}",
+                report.target.display(),
+                report.copied_files,
+                report.archive.display()
+            ),
+            Ok(None) => {}
+            Err(error) => {
+                eprintln!("数据升级未完成：{error}");
+                std::process::exit(1);
+            }
+        }
+    }
     match cli.cmd {
         None => {
             // No subcommand — default to foreground start (dev mode: `cargo run`).
@@ -189,6 +221,19 @@ fn main() {
         Some(Command::Version) => {
             println!("skerry {}", env!("CARGO_PKG_VERSION"));
             println!("Data directory: {}", paths::data_dir().display());
+        }
+        Some(Command::MigrateData { source, target }) => {
+            let target = target.unwrap_or_else(paths::data_dir);
+            match startup_migration::migrate(&source, &target) {
+                Ok(report) => println!(
+                    "{}",
+                    serde_json::json!({"source":report.source,"target":report.target,"archive":report.archive,"copied_files":report.copied_files,"copied_bytes":report.copied_bytes,"records":report.records})
+                ),
+                Err(error) => {
+                    eprintln!("数据迁移失败：{error}");
+                    std::process::exit(1);
+                }
+            }
         }
         Some(Command::MigrateTimelineImages { database, source }) => {
             init_logging();
@@ -547,7 +592,13 @@ fn show_status() {
 
 fn config_command(action: ConfigCmd) {
     // Open the DB directly to read/write system_config.
-    let db_path = paths::db_path();
+    let db_path = match AppConfig::load() {
+        Ok(config) => config.storage.db_path,
+        Err(error) => {
+            eprintln!("配置读取失败：{error}");
+            std::process::exit(1)
+        }
+    };
     let db = match SqliteStore::new(&db_path) {
         Ok(db) => db,
         Err(e) => {
@@ -680,6 +731,41 @@ mod test_helpers {
 mod cli_tests {
     use super::*;
     use clap::Parser;
+
+    #[test]
+    fn test_upgrade_prepares_only_commands_that_can_open_a_database() {
+        for args in [
+            vec!["skerry"],
+            vec!["skerry", "start"],
+            vec!["skerry", "start", "--foreground"],
+            vec!["skerry", "config", "show"],
+        ] {
+            let cli = Cli::try_parse_from(args).unwrap();
+            assert!(needs_startup_preparation(&cli.cmd));
+        }
+        for args in [
+            vec!["skerry", "version"],
+            vec!["skerry", "status"],
+            vec!["skerry", "stop"],
+            vec!["skerry", "migrate-data", "--source", "/old"],
+        ] {
+            let cli = Cli::try_parse_from(args).unwrap();
+            assert!(!needs_startup_preparation(&cli.cmd));
+        }
+        assert!(Cli::try_parse_from(["skerry", "migrate-data"]).is_err());
+        let cli = Cli::try_parse_from([
+            "skerry",
+            "migrate-data",
+            "--source",
+            "/old",
+            "--target",
+            "/new",
+        ])
+        .unwrap();
+        assert!(
+            matches!(cli.cmd,Some(Command::MigrateData{source,target:Some(target)}) if source==std::path::Path::new("/old")&&target==std::path::Path::new("/new"))
+        );
+    }
 
     #[test]
     fn test_manual_image_migration_requires_explicit_database_and_source() {

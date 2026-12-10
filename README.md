@@ -290,7 +290,7 @@ skerry config set llm.model "gpt-4o-mini"
 
 系统不再调用 Obsidian Local REST API，也不再从月份 Markdown 文件同步增删小记。已有 SQLite 小记的 ID、时间、内容、标签和图片引用保持不变。
 
-启动时不会自动扫描或搬运旧目录。只需在时光机「图片存储」输入含 `Timeline/` 的旧库根目录，点击「复制旧图片」，一次性复制小记已引用的图片到本地原图目录。迁移可重复执行，旧库的 Markdown 和原图不会被修改、删除。缺失或不支持的图片会被报告，不会丢弃小记。
+时光机不会在启动时自动扫描 Obsidian 旧库或搬运外部照片。只需在时光机「图片存储」输入含 `Timeline/` 的旧库根目录，点击「复制旧图片」，一次性复制小记已引用的图片到本地原图目录。迁移可重复执行，旧库的 Markdown 和原图不会被修改、删除。缺失或不支持的图片会被报告，不会丢弃小记。
 
 也可使用一次性命令 `skerry migrate-timeline-images --database <已有数据库路径> --source <旧库根目录>`。它不启动服务、不连接 Obsidian，先创建包含 WAL 的一致数据库快照，保留已有备份，再复制图片；返回目标目录、快照路径与 copied/missing 结果。正式迁移前确认两个路径指向自己的数据。
 
@@ -338,6 +338,23 @@ Skerry/
 ├── Makefile                    # build / install / clean
 └── docs/                       # 设计文档
 ```
+
+## 从旧版本升级
+
+安装新版本后，先退出旧版后台服务，再执行 `skerry start`。使用默认目录的安装会在首次启动时自动迁移书架、阅读进度、小记、任务、Wiki、原图、附件和本地文件式模型凭据，完成后使用 `~/.skerry/skerry.db`。原数据归档到原目录同级的 `skerry-upgrade-backup-*`，不会直接删除。
+
+迁移先生成包含 WAL 的 SQLite 一致快照并校验文件，再切换目录。中途退出后可重新启动重试或恢复；旧服务存活、目标已有数据库/文件或校验失败时会明确停止，不会用空库继续运行。即使已有新库看起来为空，也不会自动覆盖。
+
+旧目录自定义，或希望手动执行时：
+
+```bash
+skerry migrate-data --source /path/to/old-data
+# 指定新位置后，启动时使用同一目录
+skerry migrate-data --source /path/to/old-data --target /path/to/skerry-data
+SKERRY_DATA_DIR=/path/to/skerry-data skerry start
+```
+
+该命令要求旧目录包含 `brain.db`；其他自定义数据库文件名需先人工确认。显式指定新数据目录或数据库时，不会自动扫描其他位置。迁移不访问钥匙串，旧版仅存于钥匙串的密钥需在新版本重新填写。
 
 ## 数据目录
 

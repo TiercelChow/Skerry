@@ -4,17 +4,15 @@ use std::path::PathBuf;
 
 /// Returns SKERRY_DATA_DIR when set, otherwise ~/.skerry.
 ///
-/// Creates the directory if it doesn't exist. Image storage is colocated with the configured DB.
+/// Resolution is read-only; startup prepares directories after any one-time import.
 pub fn data_dir() -> PathBuf {
     let home = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
         .unwrap_or_else(|_| ".".to_string());
-    let dir = resolve_data_dir(
+    resolve_data_dir(
         std::path::Path::new(&home),
         std::env::var("SKERRY_DATA_DIR").ok().as_deref(),
-    );
-    let _ = std::fs::create_dir_all(&dir);
-    dir
+    )
 }
 
 fn resolve_data_dir(home: &std::path::Path, current: Option<&str>) -> PathBuf {

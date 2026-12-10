@@ -173,6 +173,9 @@ cargo build --release</code></pre>
             <li><span>4</span><div><strong>验证并启动</strong><p>重新打开 PowerShell，运行 <code>skerry.exe version</code>，再运行 <code>skerry.exe start</code>。</p></div></li>
           </ol>
 
+          <h3 id="upgrade">从旧版本升级</h3>
+          <p>退出旧版后台服务后安装 Skerry，并运行 <code>skerry start</code>。默认目录首次启动会自动迁移书架、阅读进度、小记、任务、Wiki、图片、附件和本地凭据文件。旧数据保留为同级 <code>skerry-upgrade-backup-*</code> 归档，确认新版本正常后再自行处理备份。</p>
+          <p>旧服务仍运行、目标已有数据库或迁移校验失败时，会提示并停止，不覆盖已有数据。中途退出后可重新启动重试。自定义旧目录可使用 <code>skerry migrate-data --source /path/to/old-data</code>，源目录需包含 <code>brain.db</code>；显式选择新数据位置时不会扫描其他目录。</p>
           <h3>首次打开</h3>
           <pre class="command-block compact"><code>skerry start
 # 浏览器访问 http://localhost:9876</code></pre>
@@ -396,7 +399,7 @@ cargo build --release</code></pre>
           <p>智能编译、知识问答和研究任务需要可用的 Agent Runtime。当前只支持通过 ACP 接入 DeepSeek Harness；这里的 “DeepSeek” 指运行时，不要求使用 DeepSeek 的模型 API。你可以配置兼容协议的其他模型供应商。</p>
           <ol class="manual-steps">
             <li><span>1</span><div><strong>添加模型供应商</strong><p>进入「Wiki 配置 → 模型供应商」，点「＋」。填写名称、协议、Base URL 与模型 ID，和供应商提供的信息保持一致。可以保存多个供应商，后续用铅笔修改。</p></div></li>
-            <li><span>2</span><div><strong>配置 API Key</strong><p>选择「系统凭据库」时，在页面密码输入框填写密钥并保存；数据库只记录配置元数据，不保存明文密钥。选择<strong>环境变量模式</strong>时，填写变量名，例如 <code>CUSTOM_LLM_API_KEY</code>，再在启动后端的进程环境设置其值。不要把密钥放进 Skill、书籍文档或截图。</p></div></li>
+            <li><span>2</span><div><strong>配置 API Key</strong><p>选择「本地文件」时，在页面密码输入框填写密钥，保存到数据目录的 <code>model-credentials.json</code>；数据库只记录配置元数据。选择<strong>环境变量模式</strong>时，填写变量名，例如 <code>CUSTOM_LLM_API_KEY</code>，再在启动后端的进程环境设置其值。不要把密钥放进 Skill、书籍文档或截图。</p></div></li>
             <li><span>3</span><div><strong>声明模型能力</strong><p>按供应商说明填写上下文窗口、最大输出与推理策略；不清楚时不要猜一个很大的值。声明只用于请求规划，不能让模型超出实际能力。启用并保存供应商。</p></div></li>
             <li><span>4</span><div><strong>绑定执行器</strong><p>电脑需要有可执行的 <code>npx</code>。进入「Agent Runtime」，检查 ACP 启动命令，例如 <code>npx -y @deepseek-ai/dsh@0.1.5-rc.1 --profile acp</code>，选择刚保存的第三方模型供应商、启用并保存 Runtime。首次启动可能下载依赖；不选择供应商则使用 Harness 默认 Profile。</p></div></li>
             <li><span>5</span><div><strong>验证已保存配置</strong><p>点击「验证已保存配置」，检查执行器能否实际启动并完成模型请求。只有显示「连接已验证」才继续编译或问答；修改供应商或 Runtime 后重新保存、验证。这个步骤会调用模型，可能产生费用。</p></div></li>
