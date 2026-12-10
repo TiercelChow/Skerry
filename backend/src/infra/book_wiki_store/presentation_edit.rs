@@ -17,7 +17,7 @@ fn task_report_is_current(
     conn: &Connection,
     task_id: &str,
     report_run_id: &str,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     let base_id = conn
         .query_row(
             "SELECT t.knowledge_base_id FROM knowledge_tasks t
@@ -29,11 +29,11 @@ fn task_report_is_current(
         )
         .optional()?
         .ok_or_else(|| {
-            BrainError::KnowledgeConflict("研究任务正在更新或该知识库不可编辑".into())
+            SkerryError::KnowledgeConflict("研究任务正在更新或该知识库不可编辑".into())
         })?;
     let (current, _) = research::saved_report_for_presentation(conn, task_id, &base_id)?;
     if current != report_run_id {
-        return Err(BrainError::KnowledgeConflict(
+        return Err(SkerryError::KnowledgeConflict(
             "研究报告已更新，请从当前报告生成演示".into(),
         ));
     }
@@ -45,7 +45,7 @@ fn require_editable_parent(
     parent: &KnowledgeArtifact,
     task_id: &str,
     report_run_id: &str,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     task_report_is_current(conn, task_id, report_run_id)?;
     let current: bool = conn.query_row(
         "SELECT EXISTS (
@@ -59,7 +59,7 @@ fn require_editable_parent(
         |row| row.get(0),
     )?;
     if !current {
-        return Err(BrainError::KnowledgeConflict(
+        return Err(SkerryError::KnowledgeConflict(
             "该演示版本已变化，请重新打开大纲".into(),
         ));
     }
@@ -74,7 +74,7 @@ fn require_editable_parent(
         |row| row.get(0),
     )?;
     if replaced {
-        return Err(BrainError::KnowledgeConflict(
+        return Err(SkerryError::KnowledgeConflict(
             "这份演示已有更新版本，请从更新后的成品继续编辑".into(),
         ));
     }
@@ -86,7 +86,7 @@ impl BookWikiStore {
         &self,
         task_id: &str,
         report_run_id: &str,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         self.db
             .with_connection(|conn| task_report_is_current(conn, task_id, report_run_id))
     }
@@ -96,7 +96,7 @@ impl BookWikiStore {
         parent: &KnowledgeArtifact,
         task_id: &str,
         report_run_id: &str,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         self.db
             .with_connection(|conn| require_editable_parent(conn, parent, task_id, report_run_id))
     }
@@ -106,7 +106,7 @@ impl BookWikiStore {
         parent: &KnowledgeArtifact,
         task_id: &str,
         revision: PresentationArtifactRevision<'_>,
-    ) -> Result<KnowledgeArtifact, BrainError> {
+    ) -> Result<KnowledgeArtifact, SkerryError> {
         let now = Utc::now().to_rfc3339();
         let run_id = uuid::Uuid::new_v4().to_string();
         let input = json!({"knowledge_task_id":task_id,"research_run_id":revision.report_run_id,

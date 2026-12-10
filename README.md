@@ -1,8 +1,10 @@
-# ObsidianBrain
+# Skerry
+
+<img src="frontend/public/skerry-icon-192.png" alt="Skerry 礁石图标" width="96" height="96" />
 
 本地优先的 Rust 知识引擎与个人工作台，把 Markdown/PDF/EPUB 阅读、时光机小记、个人任务和按书维护的 LLM Wiki 放在同一个空间，并通过 Tool API / MCP 向外提供能力。
 
-**[访问产品官网与完整使用指南](https://tiercelchow.github.io/ObsidianBrain/)**
+**[访问产品官网与完整使用指南](https://tiercelchow.github.io/Skerry/)**
 
 ## 功能
 
@@ -71,19 +73,19 @@ Windows ARM64 当前未经验证。macOS 会按当前终端架构生成二进制
 macOS 需要 Git、Node.js 18+、Rust 1.75+ 和 Xcode Command Line Tools：
 
 ```bash
-git clone https://github.com/TiercelChow/ObsidianBrain.git
-cd ObsidianBrain
+git clone https://github.com/TiercelChow/Skerry.git
+cd Skerry
 make build          # 构建前端 + 后端（release 模式）
 make install        # 安装到 ~/.local/bin/
 ```
 
-构建产物是单个二进制文件 `backend/target/release/obsidian-brain`，前端已嵌入其中（`rust-embed`）。阅境轩、时光机和任务中枢运行时不需要 Node.js；若启用默认的 DeepSeek Harness 知识问答/研究任务，系统中仍需有可用的 `npm` / `npx`。
+构建产物是单个二进制文件 `backend/target/release/skerry`，前端已嵌入其中（`rust-embed`）。阅境轩、时光机和任务中枢运行时不需要 Node.js；若启用默认的 DeepSeek Harness 知识问答/研究任务，系统中仍需有可用的 `npm` / `npx`。
 
 Windows x86_64 需要另外安装 Visual Studio Build Tools 的“使用 C++ 的桌面开发”工作负载，然后在 PowerShell 中执行：
 
 ```powershell
-git clone https://github.com/TiercelChow/ObsidianBrain.git
-Set-Location ObsidianBrain\frontend
+git clone https://github.com/TiercelChow/Skerry.git
+Set-Location Skerry\frontend
 npm ci
 npx vue-tsc -b
 npx vite build --outDir dist_new --emptyOutDir
@@ -91,51 +93,51 @@ Set-Location ..\backend
 cargo build --release
 ```
 
-产物位于 `backend\target\release\obsidian-brain.exe`。将它复制到固定目录并把该目录加入当前用户的 `Path`。
+产物位于 `backend\target\release\skerry.exe`。将它复制到固定目录并把该目录加入当前用户的 `Path`。
 
 ### 拿到二进制后怎么用
 
-如果你拿到了编译好的 `obsidian-brain` 二进制（无需从源码构建），直接放到 PATH 里即可：
+如果你拿到了编译好的 `skerry` 二进制（无需从源码构建），直接放到 PATH 里即可：
 
 ```bash
 # 方式 1：手动复制
-cp obsidian-brain /usr/local/bin/
+cp skerry /usr/local/bin/
 
 # 方式 2：放到用户目录
 mkdir -p ~/.local/bin
-cp obsidian-brain ~/.local/bin/
+cp skerry ~/.local/bin/
 export PATH="$HOME/.local/bin:$PATH"  # 加到 ~/.zshrc 或 ~/.bashrc
 ```
 
 然后验证安装：
 
 ```bash
-obsidian-brain version
+skerry version
 # 输出：
-# obsidian-brain 0.1.0
-# Data directory: /Users/yourname/.obsidian-brain
+# skerry 0.1.0
+# Data directory: /Users/yourname/.skerry
 ```
 
 ### CLI 命令
 
 ```bash
 # 启动（后台守护进程模式，默认绑定 0.0.0.0:9876）
-obsidian-brain start
+skerry start
 
 # 前台运行（调试用，日志直接输出到终端）
-obsidian-brain start --foreground
+skerry start --foreground
 
 # 指定绑定地址和端口
-obsidian-brain start --host 127.0.0.1 --port 8080
+skerry start --host 127.0.0.1 --port 8080
 
 # 停止
-obsidian-brain stop
+skerry stop
 
 # 查看运行状态（PID、运行时间、工具数、数据库路径）
-obsidian-brain status
+skerry status
 
 # 查看版本
-obsidian-brain version
+skerry version
 ```
 
 启动后浏览器访问 `http://localhost:9876`（本机）或 `http://<你的IP>:9876`（局域网）。
@@ -156,12 +158,12 @@ cd frontend && npm run dev
 
 ```bash
 cd backend
-OBRAIN__SERVER__PORT=9988 \
-OBRAIN__STORAGE__DB_PATH=/tmp/obsidianbrain-preview.db \
+SKERRY__SERVER__PORT=9988 \
+SKERRY__STORAGE__DB_PATH=/tmp/skerry-preview.db \
 cargo run -- start --foreground
 ```
 
-也可以设置 `OBRAIN_DATA_DIR=/tmp/obsidianbrain-preview`，一次隔离数据库、日志和时光机图片。图片跟随配置后的数据库目录保存。不要使用少一个下划线的 `OBRAIN_STORAGE__DB_PATH`，它不会覆盖正式数据库路径。
+也可以设置 `SKERRY_DATA_DIR=/tmp/skerry-preview`，一次隔离数据库、日志和时光机图片。图片跟随配置后的数据库目录保存。不要使用少一个下划线的 `SKERRY_STORAGE__DB_PATH`，它不会覆盖正式数据库路径。
 
 ### 产品官网
 
@@ -185,14 +187,14 @@ npm run dev
 
 ```bash
 export CUSTOM_LLM_API_KEY="你的百炼 Key"
-obsidian-brain start
+skerry start
 ```
 
 Windows PowerShell：
 
 ```powershell
 $env:CUSTOM_LLM_API_KEY = "你的百炼 Key"
-obsidian-brain.exe start
+skerry.exe start
 ```
 
 4. 在“Wiki 配置 → Agent Runtime”中启用“第三方模型供应商”，填写供应商、协议、Base URL、模型 ID 和环境变量名，再保存配置。阿里云百炼示例：
@@ -238,8 +240,8 @@ Harness 只接收后端召回的当前书籍证据。默认安全 Patch 会关�
 
 1. **代码默认值** — 内置在二进制中
 2. **`config/default.toml`** — 开发时从 `backend/config/` 读取（安装后的二进制不依赖此文件）
-3. **环境变量** — `OBRAIN__SERVER__HOST`、`OBRAIN__SERVER__PORT` 等（`__` 分隔层级）
-4. **数据库配置** — 通过 `obsidian-brain config set` 设置，持久化到 `~/.obsidian-brain/brain.db`；首页仅展示状态，功能配置在对应模块管理
+3. **环境变量** — `SKERRY__SERVER__HOST`、`SKERRY__SERVER__PORT` 等（`__` 分隔层级）
+4. **数据库配置** — 通过 `skerry config set` 设置，持久化到 `~/.skerry/skerry.db`；首页仅展示状态，功能配置在对应模块管理
 5. **CLI 参数** — `--host`、`--port`（仅当次启动有效，优先级最高）
 
 ### 可配置项
@@ -248,7 +250,7 @@ Harness 只接收后端召回的当前书籍证据。默认安全 Patch 会关�
 |---|---|---|---|
 | `server.host` | `config set server.host "0.0.0.0"` | 绑定地址。`0.0.0.0` 允许局域网访问，`127.0.0.1` 仅本机 | `0.0.0.0` |
 | `server.port` | `config set server.port 9876` | 服务端口 | `9876` |
-| `storage.db_path` | `config set storage.db_path "/path/to/brain.db"` | SQLite 数据库路径 | `~/.obsidian-brain/brain.db` |
+| `storage.db_path` | `config set storage.db_path "/path/to/skerry.db"` | SQLite 数据库路径 | `~/.skerry/skerry.db` |
 | `llm.provider` | `config set llm.provider "openai"` | LLM 提供商（`openai` 或 `ollama`） | `openai` |
 | `llm.model` | `config set llm.model "gpt-4o-mini"` | 模型名称 | `gpt-4o-mini` |
 | `llm.api_key` | `config set llm.api_key "sk-xxx"` | LLM API Key | 空 |
@@ -260,15 +262,15 @@ Harness 只接收后端召回的当前书籍证据。默认安全 Patch 会关�
 
 ```bash
 # 查看所有已保存的配置
-obsidian-brain config show
+skerry config show
 
 # 获取单个配置项
-obsidian-brain config get llm.model
+skerry config get llm.model
 
 # 设置配置项（持久化到数据库，重启后生效）
-obsidian-brain config set server.host "0.0.0.0"
-obsidian-brain config set llm.api_key "sk-xxx"
-obsidian-brain config set llm.model "gpt-4o-mini"
+skerry config set server.host "0.0.0.0"
+skerry config set llm.api_key "sk-xxx"
+skerry config set llm.model "gpt-4o-mini"
 ```
 
 时光机「图片存储」可查看原图目录、缓存用量、缺图和清理状态；保存缓存上限立即生效（0–4096 MiB，0 表示不缓存）。首页已移除本地图片与通用 LLM 的配置卡片；Book Wiki 的模型供应商在 Wiki 配置页面管理，已有配置不会因入口移除而删除。
@@ -278,11 +280,11 @@ obsidian-brain config set llm.model "gpt-4o-mini"
 默认绑定 `0.0.0.0`，局域网内其他设备可直接访问 `http://<你的IP>:9876`。
 
 如果无法访问：
-1. 确认配置：`obsidian-brain config get server.host` 应为 `0.0.0.0`
-2. 检查 macOS 防火墙：系统设置 → 网络 → 防火墙 → 允许 `obsidian-brain` 入站连接
+1. 确认配置：`skerry config get server.host` 应为 `0.0.0.0`
+2. 检查 macOS 防火墙：系统设置 → 网络 → 防火墙 → 允许 `skerry` 入站连接
 3. 确认 IP 地址：`ifconfig | grep inet` 获取局域网 IP
 
-如需仅本机访问：`obsidian-brain config set server.host "127.0.0.1"`，然后重启。
+如需仅本机访问：`skerry config set server.host "127.0.0.1"`，然后重启。
 
 ### 时光机旧图片迁移与数据完整性
 
@@ -290,7 +292,7 @@ obsidian-brain config set llm.model "gpt-4o-mini"
 
 启动时不会自动扫描或搬运旧目录。只需在时光机「图片存储」输入含 `Timeline/` 的旧库根目录，点击「复制旧图片」，一次性复制小记已引用的图片到本地原图目录。迁移可重复执行，旧库的 Markdown 和原图不会被修改、删除。缺失或不支持的图片会被报告，不会丢弃小记。
 
-也可使用一次性命令 `obsidian-brain migrate-timeline-images --database <已有数据库路径> --source <旧库根目录>`。它不启动服务、不连接 Obsidian，先创建包含 WAL 的一致数据库快照，保留已有备份，再复制图片；返回目标目录、快照路径与 copied/missing 结果。正式迁移前确认两个路径指向自己的数据。
+也可使用一次性命令 `skerry migrate-timeline-images --database <已有数据库路径> --source <旧库根目录>`。它不启动服务、不连接 Obsidian，先创建包含 WAL 的一致数据库快照，保留已有备份，再复制图片；返回目标目录、快照路径与 copied/missing 结果。正式迁移前确认两个路径指向自己的数据。
 
 支持 PNG、JPEG、GIF、WebP，每条最多 9 张、每张最多 20 MiB，并验证真实格式与解码尺寸。删除小记或移除图片时，事务先更新记录与持久化清理队列，再删除无引用原图和缓存；失败每 5 分钟及下次启动重试。取消编辑会释放新增暂存图片；异常中断的未引用暂存图片 24 小时后回收。
 
@@ -310,12 +312,12 @@ obsidian-brain config set llm.model "gpt-4o-mini"
 ## 架构
 
 ```
-ObsidianBrain/
+Skerry/
 ├── backend/
 │   ├── src/
 │   │   ├── main.rs              # CLI 入口（start/stop/status/config/version）
 │   │   ├── daemon.rs           # 后台进程管理（fork/setsid/PID/日志）
-│   │   ├── paths.rs            # 数据目录解析（~/.obsidian-brain/）
+│   │   ├── paths.rs            # 数据目录解析（~/.skerry/）
 │   │   ├── frontend_assets.rs  # rust-embed 嵌入前端
 │   │   ├── api/                # HTTP 路由 + 工具调用
 │   │   ├── core/               # 业务逻辑（Book Wiki, timeline, tasks, reader...）
@@ -339,21 +341,23 @@ ObsidianBrain/
 
 ## 数据目录
 
-默认运行时数据位于 `~/.obsidian-brain/`；时光机图片跟随 `storage.db_path` 所在目录：
+默认运行时数据位于 `~/.skerry/`；时光机图片跟随 `storage.db_path` 所在目录：
 
-默认 `brain.db` 使用同级 `timeline/`。自定义数据库文件名使用同级 `timeline-<文件名哈希>/`，避免同目录内的不同数据库误清理对方图片；以时光机「图片存储」显示的实际原图目录为准。
+运行时仅使用 `skerry` 命令、`SKERRY_DATA_DIR` 与 `SKERRY__…` 环境变量。默认数据位于 `~/.skerry/skerry.db`；不再读取旧名称的目录、环境变量或启动别名。
+
+默认 `skerry.db` 使用同级 `timeline/`。自定义数据库文件名使用同级 `timeline-<文件名哈希>/`，避免同目录内的不同数据库误清理对方图片；以时光机「图片存储」显示的实际原图目录为准。
 
 ```
-~/.obsidian-brain/
-├── brain.db              # SQLite（书架、Book Wiki、小记/附件元数据、个人任务、配置）
+~/.skerry/
+├── skerry.db              # SQLite（书架、Book Wiki、小记/附件元数据、个人任务、配置）
 ├── backups/              # 受管 SQLite 一致快照
 ├── exports/              # 单书 JSONL / Markdown Wiki 导出
 ├── artifacts/            # PPTX 等研究成果
 ├── timeline/
 │   ├── images/           # 时光机原图（不参与缓存淘汰）
 │   └── cache/            # 缩略图（默认 256 MiB，按 LRU 淘汰）
-├── obsidian-brain.pid    # PID 文件
-└── obsidian-brain.log    # 日志
+├── skerry.pid    # PID 文件
+└── skerry.log    # 日志
 ```
 
 ## 项目结构

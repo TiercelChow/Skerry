@@ -1,6 +1,6 @@
 //! Per-book annotations; never modifies a source document or reading progress.
 use crate::{
-    error::BrainError,
+    error::SkerryError,
     infra::{reader_progress_store::belongs, sqlite_store::SqliteStore},
     models::reader_bookmark::{BookmarkLocation, BookmarkWrite, ReaderBookmark},
 };
@@ -11,38 +11,38 @@ pub struct ReaderBookmarkStore {
     db: Arc<SqliteStore>,
 }
 
-fn invalid(message: &str) -> BrainError {
-    BrainError::KnowledgeValidation(format!("书签：{message}"))
+fn invalid(message: &str) -> SkerryError {
+    SkerryError::KnowledgeValidation(format!("书签：{message}"))
 }
 
-fn active_book(conn: &rusqlite::Connection, id: &str) -> Result<(String, String), BrainError> {
+fn active_book(conn: &rusqlite::Connection, id: &str) -> Result<(String, String), SkerryError> {
     conn.query_row(
         "SELECT path,kind FROM reader_books WHERE id=?1 AND shelf_state='active'",
         [id],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )
     .optional()?
-    .ok_or_else(|| BrainError::KnowledgeNotFound(format!("书籍 {id}")))
+    .ok_or_else(|| SkerryError::KnowledgeNotFound(format!("书籍 {id}")))
 }
 
 impl ReaderBookmarkStore {
     pub fn new(db: Arc<SqliteStore>) -> Self {
         Self { db }
     }
-    pub fn list(&self, book_id: &str) -> Result<Vec<ReaderBookmark>, BrainError> {
+    pub fn list(&self, book_id: &str) -> Result<Vec<ReaderBookmark>, SkerryError> {
         self.db.with_connection(|conn| {
             active_book(conn, book_id)?;
             let mut statement = conn.prepare("SELECT id,book_id,file_path,title,note_md,location_json,revision,created_at,updated_at FROM reader_bookmarks WHERE book_id=?1 ORDER BY file_path,created_at,id")?;
             let rows = statement.query_map([book_id], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?,r.get::<_,i64>(6)?,r.get::<_,String>(7)?,r.get::<_,String>(8)?)))?;
             rows.map(|row| {
                 let (id,book_id,file_path,title,note_md,json,revision,created_at,updated_at) = row?;
-                let location = serde_json::from_str(&json).map_err(|error| BrainError::Internal(format!("书签定位无法解析: {error}")))?;
+                let location = serde_json::from_str(&json).map_err(|error| SkerryError::Internal(format!("书签定位无法解析: {error}")))?;
                 Ok(ReaderBookmark { id,book_id,file_path,title,note_md,location,revision,created_at,updated_at })
             }).collect()
         })
     }
 
-    pub fn save(&self, mut draft: BookmarkWrite) -> Result<ReaderBookmark, BrainError> {
+    pub fn save(&self, mut draft: BookmarkWrite) -> Result<ReaderBookmark, SkerryError> {
         draft.title = draft.title.trim().to_string();
         if draft.book_id.is_empty()
             || draft.book_id.len() > 200
@@ -99,7 +99,7 @@ impl ReaderBookmarkStore {
             return Err(invalid("文件类型与定位类型不一致"));
         }
         let location_json = serde_json::to_string(&draft.location)
-            .map_err(|e| BrainError::Internal(e.to_string()))?;
+            .map_err(|e| SkerryError::Internal(e.to_string()))?;
         self.db.with_connection(|conn| {
             let tx = conn.unchecked_transaction()?;
             let (path,kind) = active_book(&tx, &draft.book_id)?;
@@ -110,7 +110,7 @@ impl ReaderBookmarkStore {
             let id = draft.id.clone().unwrap_or_else(||uuid::Uuid::new_v4().to_string());
             let (revision,created_at) = if let Some(revision) = draft.revision {
                 let created:Option<String> = tx.query_row("SELECT created_at FROM reader_bookmarks WHERE id=?1 AND book_id=?2 AND revision=?3", params![id,draft.book_id,revision], |r|r.get(0)).optional()?;
-                let created = created.ok_or_else(||BrainError::KnowledgeConflict("书签已更改或删除，请刷新后重试；当前草稿未覆盖".into()))?;
+                let created = created.ok_or_else(||SkerryError::KnowledgeConflict("书签已更改或删除，请刷新后重试；当前草稿未覆盖".into()))?;
                 tx.execute("UPDATE reader_bookmarks SET title=?1,note_md=?2,file_path=?3,location_json=?4,revision=revision+1,updated_at=?5 WHERE id=?6 AND book_id=?7 AND revision=?8",params![draft.title,draft.note_md,draft.file_path,location_json,now,id,draft.book_id,revision])?;
                 (revision+1,created)
             } else {
@@ -122,7 +122,7 @@ impl ReaderBookmarkStore {
         })
     }
 
-    pub fn delete(&self, book_id: &str, id: &str, revision: i64) -> Result<(), BrainError> {
+    pub fn delete(&self, book_id: &str, id: &str, revision: i64) -> Result<(), SkerryError> {
         self.db.with_connection(|conn| {
             let tx = conn.unchecked_transaction()?;
             active_book(&tx, book_id)?;
@@ -131,7 +131,7 @@ impl ReaderBookmarkStore {
                 params![book_id, id, revision],
             )?;
             if changed != 1 {
-                return Err(BrainError::KnowledgeConflict(
+                return Err(SkerryError::KnowledgeConflict(
                     "书签已更改或删除，请刷新后重试".into(),
                 ));
             }

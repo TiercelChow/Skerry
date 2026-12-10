@@ -350,11 +350,11 @@ cancelled                => 不纳入父节点分母
 ```rust
 #[async_trait]
 pub trait TaskIndexStore: Send + Sync {
-    async fn replace_document(&self, path: &str, content_hash: &str, document: &TaskDocument) -> Result<(), BrainError>;
-    async fn find_document_by_task(&self, task_id: Uuid) -> Result<Option<TaskDocumentMeta>, BrainError>;
-    async fn load_document(&self, path: &str) -> Result<Option<TaskDocument>, BrainError>;
-    async fn list_tasks(&self, query: &TaskQuery, today: NaiveDate) -> Result<TaskListResponse, BrainError>;
-    async fn calendar_tasks(&self, query: &CalendarTaskQuery, today: NaiveDate) -> Result<Vec<TaskSummary>, BrainError>;
+    async fn replace_document(&self, path: &str, content_hash: &str, document: &TaskDocument) -> Result<(), SkerryError>;
+    async fn find_document_by_task(&self, task_id: Uuid) -> Result<Option<TaskDocumentMeta>, SkerryError>;
+    async fn load_document(&self, path: &str) -> Result<Option<TaskDocument>, SkerryError>;
+    async fn list_tasks(&self, query: &TaskQuery, today: NaiveDate) -> Result<TaskListResponse, SkerryError>;
+    async fn calendar_tasks(&self, query: &CalendarTaskQuery, today: NaiveDate) -> Result<Vec<TaskSummary>, SkerryError>;
 }
 
 pub struct TaskDocumentMeta {
@@ -600,7 +600,7 @@ start_date <= :visible_end AND end_date >= :visible_start
 
 ### 10.3 错误映射
 
-| BrainError 变体 | HTTP | Tool code |
+| SkerryError 变体 | HTTP | Tool code |
 |---|---:|---|
 | `TaskNotFound` | 404 | `TASK_NOT_FOUND` |
 | `TaskValidation` | 422 | `TASK_VALIDATION_ERROR` |

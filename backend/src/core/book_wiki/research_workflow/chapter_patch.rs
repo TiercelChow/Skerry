@@ -45,7 +45,7 @@ fn references(chapter: &ResearchChapter) -> HashSet<usize> {
 }
 
 impl ChapterPatch {
-    pub(super) fn apply(&self, original: &ResearchChapter) -> Result<ResearchChapter, BrainError> {
+    pub(super) fn apply(&self, original: &ResearchChapter) -> Result<ResearchChapter, SkerryError> {
         validate_internal_text("patch.resolution", &self.resolution, 3000)?;
         if self.edits.len() > 32 {
             return Err(validation("局部修订最多32处，整章重组应使用完整改写"));

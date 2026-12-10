@@ -82,7 +82,7 @@ pub(super) fn combine(
     chapters: &[(String, String, ResearchChapter)],
     local: &[ArgumentReview],
     cross: Option<ArgumentReview>,
-) -> Result<ArgumentReview, BrainError> {
+) -> Result<ArgumentReview, SkerryError> {
     if local.len() != chapters.len() || chapters.len() < 2 {
         return Err(validation("分章推导复核缺少实际章节结果"));
     }
@@ -217,7 +217,7 @@ impl ArgumentReview {
     pub(super) fn validate(
         &self,
         chapters: &[(String, String, ResearchChapter)],
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let ids = chapters
             .iter()
             .map(|chapter| chapter.0.as_str())
@@ -299,7 +299,7 @@ mod tests {
     #[test]
     #[ignore = "local diagnostic: replay a saved review against its exact submitted manuscript without adding private content to the repository"]
     fn test_validate_saved_private_argument_review() {
-        let path = std::env::var("OBRAIN_ARGUMENT_REPLAY_FIXTURE").unwrap();
+        let path = std::env::var("SKERRY_ARGUMENT_REPLAY_FIXTURE").unwrap();
         let input: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let chapters = input["manuscript"]
             .as_array()

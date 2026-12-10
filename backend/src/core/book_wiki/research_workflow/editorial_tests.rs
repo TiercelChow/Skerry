@@ -22,7 +22,7 @@ struct TemporaryUpstreamRuntime {
 
 #[async_trait]
 impl AgentRuntime for TemporaryUpstreamRuntime {
-    async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+    async fn prompt(&self, request: AgentPromptRequest) -> Result<String, SkerryError> {
         if request
             .prompt
             .contains("<research_phase>report_argument_review</research_phase>")
@@ -30,7 +30,7 @@ impl AgentRuntime for TemporaryUpstreamRuntime {
             let mut remaining = self.failures.lock().unwrap();
             if *remaining > 0 {
                 *remaining -= 1;
-                return Err(BrainError::LlmApiError {
+                return Err(SkerryError::LlmApiError {
                     provider: "deepseek_harness".into(),
                     detail:
                         "ACP 调用失败: Internal error: turn failed: 上游服务暂不可用，请稍后重试"
@@ -51,7 +51,7 @@ struct ObservedProgressRuntime {
 
 #[async_trait]
 impl AgentRuntime for ObservedProgressRuntime {
-    async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+    async fn prompt(&self, request: AgentPromptRequest) -> Result<String, SkerryError> {
         if request
             .prompt
             .contains("<research_phase>report_argument_review</research_phase>")
@@ -174,7 +174,7 @@ struct LocalPatchRuntime {
 
 #[async_trait]
 impl AgentRuntime for LocalPatchRuntime {
-    async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+    async fn prompt(&self, request: AgentPromptRequest) -> Result<String, SkerryError> {
         let has_seed = request
             .prompt
             .split_once("<phase_seed_evidence>")
@@ -628,7 +628,7 @@ async fn test_targeted_argument_patch_preserves_unrelated_paragraphs_and_origina
 
 #[async_trait]
 impl AgentRuntime for ArgumentOnlyRuntime {
-    async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+    async fn prompt(&self, request: AgentPromptRequest) -> Result<String, SkerryError> {
         if request.prompt.contains("<report_review>") {
             return Ok(json!({"issues":[]}).to_string());
         }
@@ -669,7 +669,7 @@ impl AgentRuntime for ArgumentOnlyRuntime {
         }
         if phase == "report_argument_review" {
             if std::mem::take(&mut *self.interrupt_argument_once.lock().unwrap()) {
-                return Err(BrainError::Internal("模拟独立推导复核中断".into()));
+                return Err(SkerryError::Internal("模拟独立推导复核中断".into()));
             }
             let wrong = scope["manuscript"]
                 .as_array()
@@ -877,7 +877,7 @@ async fn test_written_report_without_durable_outline_approval_stops_before_new_m
 
 #[async_trait]
 impl AgentRuntime for EditorialRuntime {
-    async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+    async fn prompt(&self, request: AgentPromptRequest) -> Result<String, SkerryError> {
         if request.prompt.contains("<report_review>") {
             return Ok(json!({"issues":[]}).to_string());
         }
@@ -973,7 +973,7 @@ impl AgentRuntime for EditorialRuntime {
             let mut pending = self.fail_rewrite_once.lock().unwrap();
             if *pending {
                 *pending = false;
-                return Err(BrainError::Internal("模拟编辑改写中断".into()));
+                return Err(SkerryError::Internal("模拟编辑改写中断".into()));
             }
             answer["content_md"] = json!("已解释原有成本、改动及方向一致的机制；减少浪费与测量收益分别说明。FIXED_CAUSAL_DIRECTION");
         }

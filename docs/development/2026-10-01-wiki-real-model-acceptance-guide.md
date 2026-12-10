@@ -53,22 +53,22 @@
 前端构建与后端嵌入目录必须一致：当前后端使用的是 `frontend/dist_new`，不是默认 `dist`。
 
 ```bash
-cd /Users/tiercelchow/Documents/WorkSpace/MyProjects/ObsidianBrain/frontend
+cd /Users/tiercelchow/Documents/WorkSpace/MyProjects/Skerry/frontend
 npm run build -- --outDir dist_new
 ```
 
 另一个终端中，创建隔离目录并前台启动：
 
 ```bash
-cd /Users/tiercelchow/Documents/WorkSpace/MyProjects/ObsidianBrain/backend
-WIKI_ACCEPTANCE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/obsidianbrain-wiki-acceptance.XXXXXX")
+cd /Users/tiercelchow/Documents/WorkSpace/MyProjects/Skerry/backend
+WIKI_ACCEPTANCE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/skerry-wiki-acceptance.XXXXXX")
 mkdir -p "$WIKI_ACCEPTANCE_DIR/vault"
 echo "$WIKI_ACCEPTANCE_DIR"
-OBRAIN_DATA_DIR="$WIKI_ACCEPTANCE_DIR/data" \
-OBRAIN__STORAGE__DB_PATH="$WIKI_ACCEPTANCE_DIR/data/brain.db" \
-OBRAIN__VAULT__PATH="$WIKI_ACCEPTANCE_DIR/vault" \
-OBRAIN__VAULT__WATCH_ENABLED=false \
-OBRAIN__OBSIDIAN__ENABLED=false \
+SKERRY_DATA_DIR="$WIKI_ACCEPTANCE_DIR/data" \
+SKERRY__STORAGE__DB_PATH="$WIKI_ACCEPTANCE_DIR/data/skerry.db" \
+SKERRY__VAULT__PATH="$WIKI_ACCEPTANCE_DIR/vault" \
+SKERRY__VAULT__WATCH_ENABLED=false \
+SKERRY__OBSIDIAN__ENABLED=false \
 cargo run -- --host 127.0.0.1 --port 19988
 ```
 
@@ -76,8 +76,8 @@ cargo run -- --host 127.0.0.1 --port 19988
 
 重要约束：
 
-- 层级环境变量是 `OBRAIN__STORAGE__DB_PATH`，前缀后有两个下划线。少一个不会正确隔离数据库。
-- `OBRAIN_DATA_DIR` 还隔离成果文件、缩略图和应用日志；仅指定数据库路径不足以隔离全部产物。
+- 层级环境变量是 `SKERRY__STORAGE__DB_PATH`，前缀后有两个下划线。少一个不会正确隔离数据库。
+- `SKERRY_DATA_DIR` 还隔离成果文件、缩略图和应用日志；仅指定数据库路径不足以隔离全部产物。
 - 不使用 `config set` 来代替本步骤的启动配置。该命令走数据目录下的默认数据库路径，和启动时单独指定的数据库路径不是同一个选择入口。
 - 当前 Vite 开发代理固定指向 `9876`。不能直接打开原有 `5173` 页面并假定它指向隔离实例。若必须热更新，需单独配置测试代理，并明确核对实际后端地址。
 - 若恢复了旧数据库，其保存的系统配置可能包含原 Vault/Obsidian 地址；必须在隔离实例重新核对，不得因为环境变量已设置就假定所有保存配置都安全。

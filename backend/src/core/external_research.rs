@@ -5,7 +5,7 @@ use futures::StreamExt;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::infra::book_wiki_store::{AgentCapabilityGrant, BookWikiStore};
 
 const MAX_EXTERNAL_URL_CHARS: usize = 2_048;
@@ -21,14 +21,14 @@ pub async fn fetch_external_source(
     store: &BookWikiStore,
     grant: &AgentCapabilityGrant,
     arguments: Value,
-) -> Result<Value, BrainError> {
+) -> Result<Value, SkerryError> {
     let args: ExternalResearchArgs = serde_json::from_value(arguments).map_err(|error| {
-        BrainError::KnowledgeValidation(format!("外部研究工具参数校验失败: {error}"))
+        SkerryError::KnowledgeValidation(format!("外部研究工具参数校验失败: {error}"))
     })?;
     let url = validate_external_url(&args.url)?;
     let host = url
         .host_str()
-        .ok_or_else(|| BrainError::KnowledgeValidation("外部资料地址缺少域名".to_string()))?;
+        .ok_or_else(|| SkerryError::KnowledgeValidation("外部资料地址缺少域名".to_string()))?;
 
     // Consume the durable per-task quota before touching the network. Failed
     // attempts count too, which prevents an Agent from turning errors into an
@@ -40,10 +40,10 @@ pub async fn fetch_external_source(
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(15))
-        .user_agent("ObsidianBrain-BookWiki/0.1")
+        .user_agent("Skerry-BookWiki/0.1")
         .resolve(host, pinned_address)
         .build()
-        .map_err(|error| BrainError::FetchError {
+        .map_err(|error| SkerryError::FetchError {
             url: url.to_string(),
             detail: format!("安全 HTTP 客户端创建失败: {error}"),
         })?;
@@ -55,12 +55,12 @@ pub async fn fetch_external_source(
         )
         .send()
         .await
-        .map_err(|error| BrainError::FetchError {
+        .map_err(|error| SkerryError::FetchError {
             url: url.to_string(),
             detail: error.to_string(),
         })?;
     if !response.status().is_success() {
-        return Err(BrainError::FetchError {
+        return Err(SkerryError::FetchError {
             url: url.to_string(),
             detail: format!("远端返回 HTTP {}；不会自动跟随重定向", response.status()),
         });
@@ -76,7 +76,7 @@ pub async fn fetch_external_source(
         .trim()
         .to_ascii_lowercase();
     if !is_readable_content_type(&content_type) {
-        return Err(BrainError::FetchError {
+        return Err(SkerryError::FetchError {
             url: url.to_string(),
             detail: format!("不支持读取 {content_type}；外部研究仅允许文本资料"),
         });
@@ -84,19 +84,19 @@ pub async fn fetch_external_source(
     let mut body = Vec::new();
     let mut stream = response.bytes_stream();
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|error| BrainError::FetchError {
+        let chunk = chunk.map_err(|error| SkerryError::FetchError {
             url: url.to_string(),
             detail: error.to_string(),
         })?;
         if body.len().saturating_add(chunk.len()) > MAX_EXTERNAL_BODY_BYTES {
-            return Err(BrainError::FetchError {
+            return Err(SkerryError::FetchError {
                 url: url.to_string(),
                 detail: "外部文本超过 512 KiB 安全上限".to_string(),
             });
         }
         body.extend_from_slice(&chunk);
     }
-    let raw = String::from_utf8(body).map_err(|_| BrainError::FetchError {
+    let raw = String::from_utf8(body).map_err(|_| SkerryError::FetchError {
         url: url.to_string(),
         detail: "外部资料不是有效 UTF-8 文本".to_string(),
     })?;
@@ -128,22 +128,22 @@ pub async fn fetch_external_source(
     }))
 }
 
-fn validate_external_url(raw: &str) -> Result<reqwest::Url, BrainError> {
+fn validate_external_url(raw: &str) -> Result<reqwest::Url, SkerryError> {
     let raw = raw.trim();
     if raw.is_empty() || raw.chars().count() > MAX_EXTERNAL_URL_CHARS {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "外部资料 URL 不能为空且不能超过 2048 个字符".to_string(),
         ));
     }
     let url = reqwest::Url::parse(raw)
-        .map_err(|error| BrainError::KnowledgeValidation(format!("外部资料 URL 无效: {error}")))?;
+        .map_err(|error| SkerryError::KnowledgeValidation(format!("外部资料 URL 无效: {error}")))?;
     if url.scheme() != "https" || url.port_or_known_default() != Some(443) {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "外部研究只允许标准 443 端口的 HTTPS 地址".to_string(),
         ));
     }
     if !url.username().is_empty() || url.password().is_some() || url.host_str().is_none() {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "外部资料 URL 不允许凭据且必须包含域名".to_string(),
         ));
     }
@@ -152,23 +152,23 @@ fn validate_external_url(raw: &str) -> Result<reqwest::Url, BrainError> {
         .and_then(|host| host.parse::<IpAddr>().ok())
         .is_some()
     {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "外部研究不允许直接访问 IP 地址".to_string(),
         ));
     }
     Ok(url)
 }
 
-async fn resolve_public_addresses(host: &str, port: u16) -> Result<Vec<SocketAddr>, BrainError> {
+async fn resolve_public_addresses(host: &str, port: u16) -> Result<Vec<SocketAddr>, SkerryError> {
     let addresses = tokio::net::lookup_host((host, port))
         .await
-        .map_err(|error| BrainError::FetchError {
+        .map_err(|error| SkerryError::FetchError {
             url: format!("https://{host}"),
             detail: format!("域名解析失败: {error}"),
         })?
         .collect::<Vec<_>>();
     if addresses.is_empty() || addresses.iter().any(|address| !is_public_ip(address.ip())) {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "外部研究域名解析到了本机、内网或保留地址，已拒绝访问".to_string(),
         ));
     }

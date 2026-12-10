@@ -69,7 +69,7 @@ fn test_bookmarks_crud_persistence_isolation_and_optimistic_lock() {
     assert_eq!(updated.revision, 2);
     assert!(matches!(
         store.save(edit),
-        Err(BrainError::KnowledgeConflict(_))
+        Err(SkerryError::KnowledgeConflict(_))
     ));
     assert!(store.delete("b", &saved.id, 2).is_err());
     assert!(store.delete("a", &saved.id, 1).is_err());

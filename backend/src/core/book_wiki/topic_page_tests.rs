@@ -11,7 +11,7 @@ use std::sync::Mutex;
 
 #[derive(Default)]
 pub(super) struct TopicRuntime {
-    results: Mutex<VecDeque<Result<String, BrainError>>>,
+    results: Mutex<VecDeque<Result<String, SkerryError>>>,
     pub(super) prompts: Mutex<Vec<String>>,
     pub(super) emit_fragments: AtomicBool,
 }
@@ -21,14 +21,14 @@ impl TopicRuntime {
         self.results.lock().unwrap().push_back(Ok(markdown.into()));
     }
 
-    pub(super) fn fail(&self, error: BrainError) {
+    pub(super) fn fail(&self, error: SkerryError) {
         self.results.lock().unwrap().push_back(Err(error));
     }
 }
 
 #[async_trait]
 impl AgentRuntime for TopicRuntime {
-    async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+    async fn prompt(&self, request: AgentPromptRequest) -> Result<String, SkerryError> {
         self.prompts.lock().unwrap().push(request.prompt);
         self.results.lock().unwrap().pop_front().unwrap()
     }
@@ -38,7 +38,7 @@ impl AgentRuntime for TopicRuntime {
         request: AgentPromptRequest,
         events: Option<tokio::sync::mpsc::UnboundedSender<AgentRuntimeEvent>>,
         _: tokio::sync::watch::Receiver<bool>,
-    ) -> Result<String, BrainError> {
+    ) -> Result<String, SkerryError> {
         let answer = self.prompt(request).await?;
         if let Some(events) = events.filter(|_| self.emit_fragments.load(Ordering::Relaxed)) {
             for character in answer.chars() {
@@ -708,7 +708,7 @@ async fn test_answer_draft_adds_only_selected_text_and_exact_cited_ranges() {
         },
     );
     assert!(
-        matches!(other, Err(BrainError::KnowledgeConflict(message)) if message.contains("草稿"))
+        matches!(other, Err(SkerryError::KnowledgeConflict(message)) if message.contains("草稿"))
     );
     f.service.publish_topic(&f.base, id, &edited.id).unwrap();
     assert!(f
@@ -776,7 +776,7 @@ async fn test_answer_draft_rejects_stale_and_incomplete_answers() {
     };
     assert!(matches!(
         f.service.draft_topic_from_material(&f.base, id, request()),
-        Err(BrainError::KnowledgeValidation(_))
+        Err(SkerryError::KnowledgeValidation(_))
     ));
     store
         .complete_agent_run(
@@ -792,7 +792,7 @@ async fn test_answer_draft_rejects_stale_and_incomplete_answers() {
     f.service.sync(&f.base).unwrap();
     assert!(matches!(
         f.service.draft_topic_from_material(&f.base, id, request()),
-        Err(BrainError::KnowledgeConflict(message)) if message.contains("原文已变化")
+        Err(SkerryError::KnowledgeConflict(message)) if message.contains("原文已变化")
     ));
     let page = store.topic_page(&f.base, id).unwrap();
     assert!(page.draft.is_none());

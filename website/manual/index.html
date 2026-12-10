@@ -2,12 +2,14 @@
 <html lang="zh-CN" class="manual-document" data-theme="light">
   <head>
     <meta charset="UTF-8" />
+    <link rel="apple-touch-icon" sizes="180x180" href="../skerry-icon-180.png" />
+    <link rel="manifest" href="../site.webmanifest" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#f0f0f3" />
-    <meta name="description" content="ObsidianBrain 安装指南与使用手册：阅境轩、时光机、任务中枢和书籍 Wiki 的当前功能、操作步骤与数据说明。" />
-    <link rel="canonical" href="https://tiercelchow.github.io/ObsidianBrain/manual/" />
-    <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
-    <title>使用手册 · ObsidianBrain</title>
+    <meta name="description" content="Skerry 安装指南与使用手册：阅境轩、时光机、任务中枢和书籍 Wiki 的当前功能、操作步骤与数据说明。" />
+    <link rel="canonical" href="https://tiercelchow.github.io/Skerry/manual/" />
+    <link rel="icon" href="../skerry-icon-64.png" type="image/png" />
+    <title>使用手册 · Skerry</title>
     <script>document.documentElement.classList.add('js')</script>
   </head>
   <body class="manual-page">
@@ -33,9 +35,9 @@
     </svg>
     <header class="site-header">
       <div class="header-inner" data-glass="floating" data-glass-rim>
-        <a class="brand" href="../" aria-label="ObsidianBrain 首页">
-          <img class="brand-mark" src="../favicon.svg" alt="" width="32" height="32" />
-          <span>ObsidianBrain</span>
+        <a class="brand" href="../" aria-label="Skerry 首页">
+          <img class="brand-mark" src="../skerry-icon-64.png" alt="" width="32" height="32" />
+          <span>Skerry</span>
         </a>
 
         <nav class="site-nav" id="site-navigation" aria-label="主要导航" data-navigation>
@@ -52,7 +54,7 @@
             <svg aria-hidden="true"><use href="#icon-theme" /></svg>
             <span data-theme-label>浅色</span>
           </button>
-          <a class="github-button" href="https://github.com/TiercelChow/ObsidianBrain" target="_blank" rel="noreferrer">
+          <a class="github-button" href="https://github.com/TiercelChow/Skerry" target="_blank" rel="noreferrer">
             <svg aria-hidden="true"><use href="#icon-github" /></svg>
             <span>GitHub</span>
           </a>
@@ -65,7 +67,7 @@
     <main id="main-content" class="section-shell docs-shell">
       <header class="docs-intro" id="top">
         <a class="docs-back" href="../">← 产品首页</a>
-        <div class="docs-title-row"><div><span class="section-label">OBSIDIANBRAIN / HANDBOOK</span><h1>使用手册</h1></div><img src="../favicon.svg" width="72" height="72" alt="" /></div>
+        <div class="docs-title-row"><div><span class="section-label">SKERRY / HANDBOOK</span><h1>使用手册</h1></div><img src="../skerry-icon-192.png" width="72" height="72" alt="" /></div>
         <p class="docs-lead">本手册涵盖安装配置、文档阅读、图文记录、个人任务与书籍 Wiki，提供完整操作路径和数据管理说明。</p>
         <div class="version-notice"><span class="version-badge">当前版本</span><p><strong>已按现有实现核实</strong> · 功能部分介绍阅境轩、时光机、任务中枢和书籍 Wiki，另附 macOS 与 Windows 安装说明。</p></div>
       </header>
@@ -93,7 +95,7 @@
         <section id="start" class="manual-section">
           <span class="chapter-kicker">START HERE</span>
           <h2>从这里开始 — 核心功能与使用路径</h2>
-          <p>ObsidianBrain 是在自己的电脑上运行的阅读、记录、任务与书籍 AI 工作台。官网只提供介绍与手册，不能直接打开你的数据。不需要 Obsidian；阅读、小记和个人任务也不需要先配置 AI。</p>
+          <p>Skerry 是在自己的电脑上运行的阅读、记录、任务与书籍 AI 工作台。官网只提供介绍与手册，不能直接打开你的数据。不需要 Obsidian；阅读、小记和个人任务也不需要先配置 AI。</p>
           <div class="manual-jobs">
             <a href="#reader"><strong>文档阅读</strong><span>阅境轩：本地书架、Markdown / PDF 阅读与位置恢复。</span></a>
             <a href="#timeline"><strong>图文记录</strong><span>时光机：小记、图片与标签，支持检索、编辑和删除。</span></a>
@@ -120,14 +122,14 @@
         <section id="install" class="manual-section">
           <span class="chapter-kicker">00 / INSTALL</span>
           <h2>安装与启动</h2>
-          <p>下面介绍在目标电脑上从源码构建的安装方式；若使用发布包，请以对应 <a href="https://github.com/tiercelchow/ObsidianBrain/releases" target="_blank" rel="noopener noreferrer">GitHub Release</a> 的安装说明为准。前端会嵌入最终的单个可执行文件，构建完成后基础功能不再需要 Node.js 或 Rust；若启用默认的 DeepSeek Harness 书籍智能功能，则需保留可用的 npm / npx。</p>
+          <p>下面介绍在目标电脑上从源码构建的安装方式；若使用发布包，请以对应 <a href="https://github.com/tiercelchow/Skerry/releases" target="_blank" rel="noopener noreferrer">GitHub Release</a> 的安装说明为准。前端会嵌入最终的单个可执行文件，构建完成后基础功能不再需要 Node.js 或 Rust；若启用默认的 DeepSeek Harness 书籍智能功能，则需保留可用的 npm / npx。</p>
 
           <table class="info-table platform-table">
             <thead><tr><th>系统</th><th>处理器</th><th>当前方式</th><th>最终文件</th></tr></thead>
             <tbody>
-              <tr><td>macOS</td><td>Apple Silicon（arm64）</td><td>在 Apple Silicon Mac 上原生构建</td><td><code>obsidian-brain</code></td></tr>
-              <tr><td>macOS</td><td>Intel（x86_64）</td><td>在 Intel Mac 上原生构建</td><td><code>obsidian-brain</code></td></tr>
-              <tr><td>Windows 10 / 11</td><td>x86_64</td><td>使用 MSVC 工具链原生构建</td><td><code>obsidian-brain.exe</code></td></tr>
+              <tr><td>macOS</td><td>Apple Silicon（arm64）</td><td>在 Apple Silicon Mac 上原生构建</td><td><code>skerry</code></td></tr>
+              <tr><td>macOS</td><td>Intel（x86_64）</td><td>在 Intel Mac 上原生构建</td><td><code>skerry</code></td></tr>
+              <tr><td>Windows 10 / 11</td><td>x86_64</td><td>使用 MSVC 工具链原生构建</td><td><code>skerry.exe</code></td></tr>
             </tbody>
           </table>
 
@@ -142,14 +144,14 @@
             <li><span>1</span><div><strong>安装构建环境</strong><p>运行 <code>xcode-select --install</code> 安装 Apple 命令行工具，再从 <a href="https://nodejs.org/" target="_blank" rel="noreferrer">Node.js 官网</a>和 <a href="https://rust-lang.org/tools/install/" target="_blank" rel="noreferrer">Rust 官网</a>安装 Node.js 与 Rust。</p></div></li>
             <li><span>2</span><div><strong>下载并构建</strong><p>在终端依次执行下面的命令，先用 <code>npm ci</code> 安装锁定的前端依赖。<code>make install</code> 会构建前后端，再安装到当前用户的 <code>~/.local/bin/</code>，不需要 sudo；只构建而不安装可以运行 <code>make build</code>。</p></div></li>
           </ol>
-          <pre class="command-block"><code>git clone https://github.com/TiercelChow/ObsidianBrain.git
-cd ObsidianBrain/frontend
+          <pre class="command-block"><code>git clone https://github.com/TiercelChow/Skerry.git
+cd Skerry/frontend
 npm ci
 cd ..
 make install</code></pre>
           <ol class="manual-steps" start="3">
             <li><span>3</span><div><strong>加入 PATH</strong><p>若终端提示找不到命令，把 <code>export PATH="$HOME/.local/bin:$PATH"</code> 加入 <code>~/.zshrc</code>，然后重新打开终端。</p></div></li>
-            <li><span>4</span><div><strong>验证并启动</strong><p>运行 <code>obsidian-brain version</code> 检查安装，再运行 <code>obsidian-brain start</code>。</p></div></li>
+            <li><span>4</span><div><strong>验证并启动</strong><p>运行 <code>skerry version</code> 检查安装，再运行 <code>skerry start</code>。</p></div></li>
           </ol>
 
           <h3 id="install-windows">Windows 10 / 11：x86_64</h3>
@@ -158,8 +160,8 @@ make install</code></pre>
             <li><span>1</span><div><strong>准备工具链</strong><p>安装 <a href="https://nodejs.org/" target="_blank" rel="noreferrer">Node.js</a>、<a href="https://rust-lang.org/tools/install/" target="_blank" rel="noreferrer">Rustup</a> 和 <a href="https://visualstudio.microsoft.com/visual-cpp-build-tools/" target="_blank" rel="noreferrer">Visual Studio Build Tools</a>。Rustup 使用默认的 <code>x86_64-pc-windows-msvc</code> 工具链。</p></div></li>
             <li><span>2</span><div><strong>构建嵌入式前端</strong><p>先把 Vue 前端生成到后端要求的 <code>frontend/dist_new/</code>，再编译 release 可执行文件。</p></div></li>
           </ol>
-          <pre class="command-block"><code>git clone https://github.com/TiercelChow/ObsidianBrain.git
-Set-Location ObsidianBrain
+          <pre class="command-block"><code>git clone https://github.com/TiercelChow/Skerry.git
+Set-Location Skerry
 Set-Location frontend
 npm ci
 npx vue-tsc -b
@@ -167,19 +169,19 @@ npx vite build --outDir dist_new --emptyOutDir
 Set-Location ..\backend
 cargo build --release</code></pre>
           <ol class="manual-steps" start="3">
-            <li><span>3</span><div><strong>安装可执行文件</strong><p>构建结果位于 <code>backend\target\release\obsidian-brain.exe</code>。将它复制到固定目录，例如 <code>%LOCALAPPDATA%\ObsidianBrain\bin\</code>，并在 Windows「环境变量」中把该目录加入当前用户的 <code>Path</code>。</p></div></li>
-            <li><span>4</span><div><strong>验证并启动</strong><p>重新打开 PowerShell，运行 <code>obsidian-brain.exe version</code>，再运行 <code>obsidian-brain.exe start</code>。</p></div></li>
+            <li><span>3</span><div><strong>安装可执行文件</strong><p>构建结果位于 <code>backend\target\release\skerry.exe</code>。将它复制到固定目录，例如 <code>%LOCALAPPDATA%\Skerry\bin\</code>，并在 Windows「环境变量」中把该目录加入当前用户的 <code>Path</code>。</p></div></li>
+            <li><span>4</span><div><strong>验证并启动</strong><p>重新打开 PowerShell，运行 <code>skerry.exe version</code>，再运行 <code>skerry.exe start</code>。</p></div></li>
           </ol>
 
           <h3>首次打开</h3>
-          <pre class="command-block compact"><code>obsidian-brain start
+          <pre class="command-block compact"><code>skerry start
 # 浏览器访问 http://localhost:9876</code></pre>
           <ul class="manual-points">
-            <li><strong>停止服务：</strong><code>obsidian-brain stop</code></li>
-            <li><strong>查看状态：</strong><code>obsidian-brain status</code></li>
-            <li><strong>前台排错：</strong><code>obsidian-brain start --foreground</code></li>
-            <li><strong>数据目录：</strong>默认位于用户主目录下的 <code>.obsidian-brain/</code>；任务数据库也在其中。</li>
-            <li><strong>独立运行：</strong>不再需要 Obsidian 或 Local REST API 插件。小记和任务保存在本地 SQLite，时光机原图保存在数据库同级 <code>timeline/images/</code>；默认位于 <code>~/.obsidian-brain/</code>。</li>
+            <li><strong>停止服务：</strong><code>skerry stop</code></li>
+            <li><strong>查看状态：</strong><code>skerry status</code></li>
+            <li><strong>前台排错：</strong><code>skerry start --foreground</code></li>
+            <li><strong>数据目录：</strong>默认使用用户主目录下的 <code>.skerry/</code>，数据库为 <code>skerry.db</code>。可通过 <code>SKERRY_DATA_DIR</code> 指定目录，环境配置统一使用 <code>SKERRY__…</code>。</li>
+            <li><strong>独立运行：</strong>不再需要 Obsidian 或 Local REST API 插件。小记和任务保存在本地 SQLite，时光机原图保存在数据库同级 <code>timeline/images/</code>；默认位于 <code>~/.skerry/</code>。</li>
           </ul>
           <h3 id="install-phone">手机怎么打开</h3>
           <p>手机界面是访问电脑上的同一服务，不是独立手机安装包。电脑启动服务、允许受信任局域网访问后，手机连接同一网络，在浏览器打开 <code>http://电脑的局域网IP:9876</code>。手机选择的文件路径仍属于电脑，电脑关闭或服务停止后就不能访问。</p>
@@ -480,7 +482,7 @@ cargo build --release</code></pre>
         </div>
       </div>
     </main>
-    <footer class="site-footer"><div class="section-shell docs-footer"><a class="brand" href="../"><img class="brand-mark small" src="../favicon.svg" alt="" width="24" height="24" />ObsidianBrain</a><span>你的知识，你的工作空间。</span><a href="https://github.com/TiercelChow/ObsidianBrain" target="_blank" rel="noreferrer">GitHub ↗</a></div></footer>
+    <footer class="site-footer"><div class="section-shell docs-footer"><a class="brand" href="../"><img class="brand-mark small" src="../skerry-icon-64.png" alt="" width="24" height="24" />Skerry</a><span>你的知识，你的工作空间。</span><a href="https://github.com/TiercelChow/Skerry" target="_blank" rel="noreferrer">GitHub ↗</a></div></footer>
     <script type="module" src="../src/main.js"></script>
     <script type="module" src="../src/manual.js"></script>
   </body>

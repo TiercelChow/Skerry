@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 use super::BookWikiStore;
-use crate::error::BrainError;
+use crate::error::SkerryError;
 
 /// Server-owned revision/run metadata cannot grant evidence or tool permissions.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,7 +27,7 @@ impl BookWikiStore {
         &self,
         base_id: &str,
         conversation_id: &str,
-    ) -> Result<ConversationMemory, BrainError> {
+    ) -> Result<ConversationMemory, SkerryError> {
         self.db.with_connection(|conn| {
             check_scope(conn, base_id, conversation_id)?;
             let mut memory = load_memory(conn, base_id, conversation_id)?.unwrap_or_default();
@@ -53,7 +53,7 @@ impl BookWikiStore {
         run_id: &str,
         expected_revision: i64,
         memory: &ConversationMemory,
-    ) -> Result<ConversationMemory, BrainError> {
+    ) -> Result<ConversationMemory, SkerryError> {
         if expected_revision < 0 || expected_revision == i64::MAX {
             return Err(validation("会话记忆 revision 无效"));
         }
@@ -110,7 +110,7 @@ impl BookWikiStore {
                         .optional()?;
                     if let Some(previous) = previous_started_at {
                         let parse_time = |value: &str| DateTime::parse_from_rfc3339(value)
-                            .map_err(|error| BrainError::Internal(format!("会话运行时间损坏: {error}")));
+                            .map_err(|error| SkerryError::Internal(format!("会话运行时间损坏: {error}")));
                         if parse_time(&run_started_at)? < parse_time(&previous)? {
                             return Err(validation("迟到的旧问答不能覆盖较新的会话记忆"));
                         }
@@ -147,7 +147,7 @@ impl BookWikiStore {
     }
 }
 
-fn check_scope(conn: &Connection, base_id: &str, conversation_id: &str) -> Result<(), BrainError> {
+fn check_scope(conn: &Connection, base_id: &str, conversation_id: &str) -> Result<(), SkerryError> {
     let present: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM knowledge_conversation_scopes
          WHERE conversation_id=?1 AND knowledge_base_id=?2)",
@@ -161,7 +161,7 @@ fn check_scope(conn: &Connection, base_id: &str, conversation_id: &str) -> Resul
     }
 }
 
-fn entity_is_current(conn: &Connection, base_id: &str, id: &str) -> Result<bool, BrainError> {
+fn entity_is_current(conn: &Connection, base_id: &str, id: &str) -> Result<bool, SkerryError> {
     conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM knowledge_entries
          WHERE id=?1 AND knowledge_base_id=?2 AND status IN ('draft','verified'))",
@@ -175,7 +175,7 @@ fn load_memory(
     conn: &Connection,
     base_id: &str,
     conversation_id: &str,
-) -> Result<Option<ConversationMemory>, BrainError> {
+) -> Result<Option<ConversationMemory>, SkerryError> {
     let raw = conn
         .query_row(
             "SELECT objective, constraints_json, unresolved_questions_json, entity_ids_json,
@@ -198,7 +198,7 @@ fn load_memory(
         |(objective, constraints, questions, entities, revision, last_run_id)| {
             let parse = |value: &str| {
                 serde_json::from_str::<Vec<String>>(value)
-                    .map_err(|error| BrainError::Internal(format!("会话记忆内容损坏: {error}")))
+                    .map_err(|error| SkerryError::Internal(format!("会话记忆内容损坏: {error}")))
             };
             let memory = ConversationMemory {
                 objective,
@@ -209,14 +209,14 @@ fn load_memory(
                 last_run_id,
             };
             normalize_content(&memory)
-                .map_err(|error| BrainError::Internal(format!("会话记忆内容损坏: {error}")))?;
+                .map_err(|error| SkerryError::Internal(format!("会话记忆内容损坏: {error}")))?;
             Ok(memory)
         },
     )
     .transpose()
 }
 
-fn normalize_content(memory: &ConversationMemory) -> Result<ConversationMemory, BrainError> {
+fn normalize_content(memory: &ConversationMemory) -> Result<ConversationMemory, SkerryError> {
     let objective = memory.objective.trim();
     if objective.chars().count() > 800 || objective.contains('\0') {
         return Err(validation("会话目标超过 800 字符或包含非法字符"));
@@ -250,13 +250,13 @@ fn normalize_content(memory: &ConversationMemory) -> Result<ConversationMemory, 
     })
 }
 
-fn serialize_strings(values: &[String]) -> Result<String, BrainError> {
+fn serialize_strings(values: &[String]) -> Result<String, SkerryError> {
     serde_json::to_string(values)
-        .map_err(|error| BrainError::Internal(format!("会话记忆序列化失败: {error}")))
+        .map_err(|error| SkerryError::Internal(format!("会话记忆序列化失败: {error}")))
 }
 
-fn validation(message: impl Into<String>) -> BrainError {
-    BrainError::KnowledgeValidation(message.into())
+fn validation(message: impl Into<String>) -> SkerryError {
+    SkerryError::KnowledgeValidation(message.into())
 }
 
 #[cfg(test)]

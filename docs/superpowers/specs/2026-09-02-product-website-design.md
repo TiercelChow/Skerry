@@ -1,11 +1,11 @@
-# ObsidianBrain 产品官网设计
+# Skerry 产品官网设计
 
 日期：2026-09-02；官网重设计与手册迁移：2026-09-06
 
 ## 本轮范围（2026-09-06）
 
 - 产品首页改为居中首屏、大幅界面示意、前置交互场景展示、双列功能卡片和独立手册入口；继续复用应用配色、品牌图标及减弱动态效果设置。
-- 新增 `website/manual/index.html`，GitHub Pages 地址为 `/ObsidianBrain/manual/`。桌面采用固定在视口内的目录与单一正文滚动，手机采用可展开的吸顶章节导航。
+- 新增 `website/manual/index.html`，GitHub Pages 地址为 `/Skerry/manual/`。桌面采用固定在视口内的目录与单一正文滚动，手机采用可展开的吸顶章节导航。
 - 使用手册提供 macOS（Apple Silicon / Intel）与 Windows x86_64 的源码安装指南；功能部分仅保留阅境轩、时光机和任务中枢三个核心模块，移除其余模块章节与官网旧指南附录。
 - 删除应用内 `Manual.vue`、`/manual` 路由及侧边栏入口，不改变其他业务模块。
 - 三个章节均以当前前后端实现为准，说明实际交互、桌面与手机差异、数据落点和已知功能边界。
@@ -17,11 +17,11 @@
 
 ## 1. 背景
 
-ObsidianBrain 当前的 `frontend/` 是依赖本地 Rust 服务与 `/v1` API 的业务应用，不能作为公开产品官网直接托管在 GitHub Pages。项目需要一套独立、纯静态、可公开访问的介绍站，完整解释产品价值、功能范围、安装配置和主要使用方法。
+Skerry 当前的 `frontend/` 是依赖本地 Rust 服务与 `/v1` API 的业务应用，不能作为公开产品官网直接托管在 GitHub Pages。项目需要一套独立、纯静态、可公开访问的介绍站，完整解释产品价值、功能范围、安装配置和主要使用方法。
 
 ## 2. 目标
 
-- 发布到 `https://tiercelchow.github.io/ObsidianBrain/`。
+- 发布到 `https://tiercelchow.github.io/Skerry/`。
 - 让首次接触项目的人在一个页面内完成“认识产品—判断适合自己—安装—配置—开始使用”。
 - 官网视觉与业务应用保持一致，复用现有主题令牌、圆角、玻璃材质和动效语言。
 - 桌面端与手机端都具备独立编排，不依赖本地后端。
@@ -83,7 +83,7 @@ ObsidianBrain 当前的 `frontend/` 是依赖本地 Rust 服务与 `/v1` API 的
 - 使用独立的 Vanilla Vite 站点，目录为 `website/`。
 - HTML 保持语义化和渐进增强；JavaScript 只负责主题、移动导航、复制命令、功能切换和进入视口动画。
 - 图标使用内联 SVG，避免远程字体与图标依赖。
-- Vite `base` 设置为 `/ObsidianBrain/`，产物输出到 `website/dist/`。
+- Vite `base` 设置为 `/Skerry/`，产物输出到 `website/dist/`。
 - GitHub Actions 在 `website/` 执行 `npm ci`、测试、构建并发布 `dist/`。
 
 ## 9. 可访问性与 SEO

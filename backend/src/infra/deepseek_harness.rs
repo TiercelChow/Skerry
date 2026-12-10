@@ -12,12 +12,12 @@ use agent_client_protocol::util::MatchDispatch;
 use agent_client_protocol::{AcpAgent, AcpAgentConfig, Agent, ConnectionTo, SessionMessage};
 use async_trait::async_trait;
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::models::book_wiki::{RuntimeHealth, RuntimeProfile};
 
-pub const AGENT_RUNTIME_CANCELLED: &str = "OBSIDIANBRAIN_AGENT_RUNTIME_CANCELLED";
-const AGENT_RUNTIME_IDLE_TIMEOUT: &str = "OBSIDIANBRAIN_AGENT_RUNTIME_IDLE_TIMEOUT";
-const AGENT_RUNTIME_STARTUP_TIMEOUT: &str = "OBSIDIANBRAIN_AGENT_RUNTIME_STARTUP_TIMEOUT";
+pub const AGENT_RUNTIME_CANCELLED: &str = "SKERRY_AGENT_RUNTIME_CANCELLED";
+const AGENT_RUNTIME_IDLE_TIMEOUT: &str = "SKERRY_AGENT_RUNTIME_IDLE_TIMEOUT";
+const AGENT_RUNTIME_STARTUP_TIMEOUT: &str = "SKERRY_AGENT_RUNTIME_STARTUP_TIMEOUT";
 
 #[derive(Clone)]
 pub struct AgentPromptRequest {
@@ -73,21 +73,21 @@ pub enum AgentRuntimeEvent {
 
 #[async_trait]
 pub trait AgentRuntime: Send + Sync {
-    async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError>;
+    async fn prompt(&self, request: AgentPromptRequest) -> Result<String, SkerryError>;
 
     async fn prompt_with_events(
         &self,
         request: AgentPromptRequest,
         _events: Option<tokio::sync::mpsc::UnboundedSender<AgentRuntimeEvent>>,
         mut cancel: tokio::sync::watch::Receiver<bool>,
-    ) -> Result<String, BrainError> {
+    ) -> Result<String, SkerryError> {
         tokio::select! {
             result = self.prompt(request) => result,
             changed = cancel.changed() => {
                 if changed.is_ok() && *cancel.borrow() {
-                    Err(BrainError::KnowledgeValidation("Agent 运行已取消".to_string()))
+                    Err(SkerryError::KnowledgeValidation("Agent 运行已取消".to_string()))
                 } else {
-                    Err(BrainError::Internal("Agent 取消通道意外关闭".to_string()))
+                    Err(SkerryError::Internal("Agent 取消通道意外关闭".to_string()))
                 }
             }
         }
@@ -142,10 +142,10 @@ impl DeepSeekHarnessRuntime {
         request: AgentPromptRequest,
         events: Option<tokio::sync::mpsc::UnboundedSender<AgentRuntimeEvent>>,
         cancel: tokio::sync::watch::Receiver<bool>,
-    ) -> Result<String, BrainError> {
+    ) -> Result<String, SkerryError> {
         if *cancel.borrow() {
             emit_completion(events.as_ref(), "cancelled", false);
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "Agent 运行已取消".to_string(),
             ));
         }
@@ -199,7 +199,7 @@ impl DeepSeekHarnessRuntime {
 
         let operation = agent_client_protocol::Client
             .builder()
-            .name("ObsidianBrain")
+            .name("Skerry")
             .on_receive_request(
                 async move |request: RequestPermissionRequest, responder, _connection| {
                     tracing::warn!(
@@ -366,7 +366,7 @@ impl DeepSeekHarnessRuntime {
             .map_err(|error| {
                 if error.to_string().contains(AGENT_RUNTIME_CANCELLED) {
                     emit_completion(completion_events.as_ref(), "cancelled", false);
-                    BrainError::KnowledgeValidation("Agent 运行已取消".to_string())
+                    SkerryError::KnowledgeValidation("Agent 运行已取消".to_string())
                 } else if error.to_string().contains(AGENT_RUNTIME_IDLE_TIMEOUT) {
                     emit_completion(completion_events.as_ref(), "idle_timeout", false);
                     harness_error(with_retry_diagnostic(format!(
@@ -393,7 +393,7 @@ impl DeepSeekHarnessRuntime {
 
 #[async_trait]
 impl AgentRuntime for DeepSeekHarnessRuntime {
-    async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+    async fn prompt(&self, request: AgentPromptRequest) -> Result<String, SkerryError> {
         let (_cancel_guard, cancel) = tokio::sync::watch::channel(false);
         self.run_prompt(request, None, cancel).await
     }
@@ -403,7 +403,7 @@ impl AgentRuntime for DeepSeekHarnessRuntime {
         request: AgentPromptRequest,
         events: Option<tokio::sync::mpsc::UnboundedSender<AgentRuntimeEvent>>,
         cancel: tokio::sync::watch::Receiver<bool>,
-    ) -> Result<String, BrainError> {
+    ) -> Result<String, SkerryError> {
         self.run_prompt(request, events, cancel).await
     }
 }
@@ -509,7 +509,7 @@ impl StreamBridge {
         if let Some(meta) = notification
             .meta
             .as_ref()
-            .and_then(|m| m.get("obsidianbrain/stream"))
+            .and_then(|m| m.get("skerry/stream"))
         {
             // An unknown extension must not silently become an empty answer.
             if meta.get("version").and_then(serde_json::Value::as_u64) != Some(1) {
@@ -666,7 +666,7 @@ fn finish_answer(
     answer: String,
     reason: StopReason,
     events: Option<&tokio::sync::mpsc::UnboundedSender<AgentRuntimeEvent>>,
-) -> Result<String, BrainError> {
+) -> Result<String, SkerryError> {
     let empty = answer.trim().is_empty();
     let complete = !empty && matches!(reason, StopReason::EndTurn);
     emit_completion(events, stop_reason_code(reason), complete);
@@ -677,7 +677,7 @@ fn finish_answer(
         return Err(empty_answer_error(reason));
     }
     match reason {
-        StopReason::Cancelled => Err(BrainError::KnowledgeValidation("Agent 运行已取消".to_string())),
+        StopReason::Cancelled => Err(SkerryError::KnowledgeValidation("Agent 运行已取消".to_string())),
         StopReason::MaxTokens => Err(harness_error(
             "DeepSeek Harness 达到输出 token 上限，回答未完成；已生成正文保留为部分结果 (stop_reason=max_tokens)",
         )),
@@ -692,13 +692,13 @@ fn finish_answer(
     }
 }
 
-fn empty_answer_error(reason: StopReason) -> BrainError {
+fn empty_answer_error(reason: StopReason) -> SkerryError {
     let detail = match reason {
         StopReason::MaxTokens => "DeepSeek Harness 达到输出 token 上限且未返回正文",
         StopReason::MaxTurnRequests => "DeepSeek Harness 达到请求轮次上限且未返回正文",
         StopReason::Refusal => "DeepSeek Harness 拒绝回答",
         StopReason::Cancelled => {
-            return BrainError::KnowledgeValidation("Agent 运行已取消".to_string())
+            return SkerryError::KnowledgeValidation("Agent 运行已取消".to_string())
         }
         _ => "DeepSeek Harness 返回了空回答",
     };
@@ -790,8 +790,8 @@ fn inspect_runtime_profile(profile: RuntimeProfile) -> RuntimeHealth {
     }
 }
 
-fn harness_error(detail: impl Into<String>) -> BrainError {
-    BrainError::LlmApiError {
+fn harness_error(detail: impl Into<String>) -> SkerryError {
+    SkerryError::LlmApiError {
         provider: "deepseek_harness".to_string(),
         detail: detail.into(),
     }
@@ -822,7 +822,7 @@ mod tests {
         serde_json::from_value(serde_json::json!({
             "sessionId":session,
             "update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":""}},
-            "_meta":{"obsidianbrain/stream": data}
+            "_meta":{"skerry/stream": data}
         }))
         .unwrap()
     }
@@ -969,10 +969,10 @@ mod tests {
         .unwrap();
         let patch = workspace.path().join("bridge.json");
         let config = serde_json::json!([
-            {"id":"llm-pi-ai","config":{"providers":{"bridge-test":{"api":"openai-completions","baseURL":server.uri(),"apiKeyEnv":"OBRAIN_BRIDGE_DUMMY_KEY","models":[{"id":"test-model","name":"Test","contextWindow":32000,"maxTokens":1024,"reasoningEfforts":false}]}}}},
+            {"id":"llm-pi-ai","config":{"providers":{"bridge-test":{"api":"openai-completions","baseURL":server.uri(),"apiKeyEnv":"SKERRY_BRIDGE_DUMMY_KEY","models":[{"id":"test-model","name":"Test","contextWindow":32000,"maxTokens":1024,"reasoningEfforts":false}]}}}},
             {"id":"agent-default-model","config":{"provider":"bridge-test","model":"test-model"}},
             {"id":"acp","config":{"provider":"bridge-test","model":"test-model"}},
-            {"insert":[{"id":"obsidianbrain-stream","name":plugin,"disabled":false}]}
+            {"insert":[{"id":"skerry-stream","name":plugin,"disabled":false}]}
         ]);
         std::fs::write(&patch, config.to_string()).unwrap();
         let dump = std::process::Command::new("npx")
@@ -1002,7 +1002,7 @@ mod tests {
                     cwd: workspace.path().into(),
                     prompt: "Say hello without tools".into(),
                     patch_paths: vec![patch],
-                    credential_env: Some("OBRAIN_BRIDGE_DUMMY_KEY".into()),
+                    credential_env: Some("SKERRY_BRIDGE_DUMMY_KEY".into()),
                     credential_value: Some("dummy-loopback-only".into()),
                     timeout: Some(Duration::from_secs(45)),
                 },

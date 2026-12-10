@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 use std::sync::Arc;
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::AppContext;
 
 /// The core trait that every tool handler must implement.
@@ -24,7 +24,7 @@ pub trait ToolHandler: Send + Sync {
     fn module(&self) -> &str;
 
     /// Execute the tool with the given arguments and shared context.
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError>;
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError>;
 }
 
 /// Metadata about a registered tool, returned by the list endpoint.

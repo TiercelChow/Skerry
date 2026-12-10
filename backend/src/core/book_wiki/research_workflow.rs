@@ -62,8 +62,8 @@ pub(super) fn manuscript_review_profile(profile: &RuntimeProfile) -> RuntimeProf
     reviewed
 }
 
-fn is_output_truncation(error: &BrainError) -> bool {
-    matches!(error, BrainError::LlmApiError {provider,detail} if provider=="deepseek_harness" && detail.contains("stop_reason=max_tokens"))
+fn is_output_truncation(error: &SkerryError) -> bool {
+    matches!(error, SkerryError::LlmApiError {provider,detail} if provider=="deepseek_harness" && detail.contains("stop_reason=max_tokens"))
 }
 
 struct ResearchPhase<'a> {
@@ -76,7 +76,7 @@ struct ResearchPhase<'a> {
     evidence: Vec<KnowledgeEntryDetail>,
 }
 
-fn parse_phase<T: serde::de::DeserializeOwned>(answer: &str) -> Result<T, BrainError> {
+fn parse_phase<T: serde::de::DeserializeOwned>(answer: &str) -> Result<T, SkerryError> {
     let answer = answer.trim();
     let answer = answer
         .strip_prefix("```json\n")
@@ -85,17 +85,17 @@ fn parse_phase<T: serde::de::DeserializeOwned>(answer: &str) -> Result<T, BrainE
         .unwrap_or(answer)
         .trim();
     serde_json::from_str(answer).map_err(|error| {
-        BrainError::KnowledgeValidation(format!(
+        SkerryError::KnowledgeValidation(format!(
             "研究阶段必须返回单个完整 JSON 合同，不能为空、串接对象或缺少字段：{error}"
         ))
     })
 }
 
-fn phase_output_instructions(phase: &str) -> Result<String, BrainError> {
+fn phase_output_instructions(phase: &str) -> Result<String, SkerryError> {
     let contract = phase_contract(phase);
     let root_fields = contract
         .as_object()
-        .ok_or_else(|| BrainError::Internal("研究阶段缺少对象输出合同".into()))?
+        .ok_or_else(|| SkerryError::Internal("研究阶段缺少对象输出合同".into()))?
         .keys()
         .cloned()
         .collect::<Vec<_>>()
@@ -103,7 +103,7 @@ fn phase_output_instructions(phase: &str) -> Result<String, BrainError> {
     let mut instructions = format!(
         "<phase_output_contract>\n{}\n</phase_output_contract>\n只输出单个完整 JSON 对象；不输出围栏、前后解释、第二个对象、占位符或隐藏思考。顶层字段仅为 {root_fields}，必须保持示例的层级，不增加或重复字段，也不包装外层对象。示例值需要替换；枚举只选一个合法值。阶段由 research_phase 标签确定，当前合同优先于通用 Skill 的默认最终报告格式。\n",
         serde_json::to_string_pretty(&contract)
-            .map_err(|error| BrainError::Internal(format!("研究输出合同序列化失败：{error}")))?
+            .map_err(|error| SkerryError::Internal(format!("研究输出合同序列化失败：{error}")))?
     );
     if phase == "report_editorial_review" {
         instructions.push_str("checks 只包含 goal_alignment、argument_flow、readability、consistency 四个对象；关闭 checks 后，在顶层输出 chapters 和 section_checks。chapters 的每项只使用 id、title、transition、omit_repeated_intro、revision_instructions、full_rewrite；title 是唯一标题字段，不增加 title_final 等别名。先完成层级和括号核对，再输出。\n");
@@ -114,10 +114,10 @@ fn phase_output_instructions(phase: &str) -> Result<String, BrainError> {
 fn validate_new_research_plan(
     plan: &ResearchPlan,
     profile: &RuntimeProfile,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     validate_research_plan(plan)?;
     if plan.report_title.is_none() {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "研究规划缺少面向读者的材料标题 report_title".into(),
         ));
     }
@@ -129,12 +129,12 @@ fn validate_new_research_plan(
             continue;
         };
         let estimate = question.expected_output_tokens.ok_or_else(|| {
-            BrainError::KnowledgeValidation(format!(
+            SkerryError::KnowledgeValidation(format!(
                 "questions[{index}].expected_output_tokens 缺失：当前存在已知的单次输出约束，必须估计本主题必要正文篇幅，以便按容量拆分"
             ))
         })?;
         if estimate > capacity.visible_body_ceiling_tokens {
-            return Err(BrainError::KnowledgeValidation(format!(
+            return Err(SkerryError::KnowledgeValidation(format!(
                 "questions[{index}].expected_output_tokens={estimate} 超过当前单次输出可规划的正文上限 {}（有效输出上限 {}，约束依据 {}，JSON/发现结构预留 {}，推理规划余量 {}）；请拆分主题或减少同一阶段的证据要求，不能删掉必需论证。若单项也无法容纳，请调整模型上下文窗口、供应商输出上限或推理策略",
                 capacity.visible_body_ceiling_tokens,
                 capacity.effective_output_cap_tokens,
@@ -160,7 +160,7 @@ fn reader_heading_key(value: &str) -> String {
 fn validate_reader_facing_plan_titles(
     plan: &ResearchPlan,
     brief: &ResearchBrief,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     // Older unconfirmed tasks keep their saved editorial contract. For a new
     // confirmed brief, the planner's research questions are not the report TOC.
     if !brief.confirmed {
@@ -168,7 +168,7 @@ fn validate_reader_facing_plan_titles(
     }
     let title = plan.report_title.as_deref().unwrap_or_default().trim();
     if title.ends_with(['?', '？']) || title.starts_with("问：") || title.starts_with("问:") {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "(research_editorial_title) report_title 必须是面向读者的材料标题，不能直接写成提问；请保留研究目标，改写完整规划".into(),
         ));
     }
@@ -182,12 +182,12 @@ fn validate_reader_facing_plan_titles(
             || title.starts_with("问:")
             || copied_question
         {
-            return Err(BrainError::KnowledgeValidation(format!(
+            return Err(SkerryError::KnowledgeValidation(format!(
                 "(research_editorial_title) questions[{index}].title 直接照搬研究问题；question 保持内部取证提问，title 请改为材料中的对象、机制、条件或有据可查的论题"
             )));
         }
         if !seen.insert(reader_heading_key(title)) {
-            return Err(BrainError::KnowledgeValidation(format!(
+            return Err(SkerryError::KnowledgeValidation(format!(
                 "(research_editorial_title) questions[{index}].title 与前面的章节标题重复；每个主题需要不同的阅读职责和标题，不能机械复述同一问题"
             )));
         }
@@ -197,14 +197,14 @@ fn validate_reader_facing_plan_titles(
 
 /// Keep all section identities in the synthesis prompt. Long findings remain
 /// available from the run-scoped paged manifest tool, never silently dropped.
-fn project_integration_manifest(manifest: &Value, token_budget: u64) -> Result<Value, BrainError> {
+fn project_integration_manifest(manifest: &Value, token_budget: u64) -> Result<Value, SkerryError> {
     let full = manifest.to_string();
     if estimated_tokens(&full) <= token_budget {
         return Ok(manifest.clone());
     }
     let sections = manifest["sections"]
         .as_array()
-        .ok_or_else(|| BrainError::Internal("研究综合矩阵缺少章节列表".into()))?;
+        .ok_or_else(|| SkerryError::Internal("研究综合矩阵缺少章节列表".into()))?;
     let finding_count = sections
         .iter()
         .map(|section| section["findings"].as_array().map_or(0, Vec::len))
@@ -224,7 +224,7 @@ fn project_integration_manifest(manifest: &Value, token_budget: u64) -> Result<V
         "notice": "这是容量内投影，不是完整发现矩阵；遗漏的章节摘要、发现与引用对象需用 knowledge_get_research_manifest 分页读取。旧章节编号不是本轮已读证据。",
     });
     if estimated_tokens(&projected.to_string()) > token_budget {
-        return Err(BrainError::KnowledgeValidation("(research_integration_hard_limit) 全部章节身份与版本也无法放入综合输入；请提高真实上下文容量或拆分研究，已完成章节保留".into()));
+        return Err(SkerryError::KnowledgeValidation("(research_integration_hard_limit) 全部章节身份与版本也无法放入综合输入；请提高真实上下文容量或拆分研究，已完成章节保留".into()));
     }
     for (index, section) in sections.iter().enumerate() {
         for field in ["title", "summary"] {
@@ -254,7 +254,7 @@ fn project_integration_manifest(manifest: &Value, token_budget: u64) -> Result<V
             let mut candidate = projected.clone();
             candidate["sections"][section_index]["findings"]
                 .as_array_mut()
-                .ok_or_else(|| BrainError::Internal("研究综合投影发现列表损坏".into()))?
+                .ok_or_else(|| SkerryError::Internal("研究综合投影发现列表损坏".into()))?
                 .push(finding.clone());
             candidate["omitted_finding_count"] = json!(projected["omitted_finding_count"]
                 .as_u64()
@@ -307,7 +307,7 @@ fn phase_contract(phase: &str) -> serde_json::Value {
 }
 
 impl BookWikiService {
-    fn research_topic_hints(&self, base: &str, query: &str) -> Result<Vec<Value>, BrainError> {
+    fn research_topic_hints(&self, base: &str, query: &str) -> Result<Vec<Value>, SkerryError> {
         let mut pages_seen = HashSet::new();
         self.store.search_topic_sections(base, query, false)?
             .into_iter()
@@ -336,7 +336,7 @@ impl BookWikiService {
     fn research_phase_prompt(
         &self,
         phase: &ResearchPhase<'_>,
-    ) -> Result<(String, Vec<String>), BrainError> {
+    ) -> Result<(String, Vec<String>), SkerryError> {
         let independent_review = is_independent_research_review(phase.phase);
         let focused_context = is_focused_research_phase(phase.phase);
         let documents = if focused_context {
@@ -512,9 +512,9 @@ impl BookWikiService {
         &self,
         mut phase: ResearchPhase<'_>,
         persist: F,
-    ) -> Result<T, BrainError>
+    ) -> Result<T, SkerryError>
     where
-        F: Fn(&ResearchStageClaim, &str, &str) -> Result<T, BrainError>,
+        F: Fn(&ResearchStageClaim, &str, &str) -> Result<T, SkerryError>,
     {
         let mut repair = None;
         let mut format_repairs = 0;
@@ -569,7 +569,7 @@ impl BookWikiService {
                     prompt
                 };
                 phase.resources.check_prompt(&invocation_prompt)?;
-                Ok::<_, BrainError>((evidence_ids, skills, manifest_topics, invocation_prompt))
+                Ok::<_, SkerryError>((evidence_ids, skills, manifest_topics, invocation_prompt))
             })();
             let (evidence_ids, skills, manifest_topics, invocation_prompt) = match prepared {
                 Ok(value) => value,
@@ -634,7 +634,7 @@ impl BookWikiService {
                         Err(_) => return Err(error),
                     };
                     if !cancelled && is_harness_turn_limit(&error) {
-                        let terminal = BrainError::KnowledgeValidation(format!(
+                        let terminal = SkerryError::KnowledgeValidation(format!(
                             "(research_turn_limit) 当前研究阶段达到 Harness 请求轮次上限，增加输出 token 不能解决；部分输出和已完成章节保留。请检查阶段取证范围，缩小主题另建任务，或在调整运行配置后显式恢复当前阶段。原错误：{error}"
                         ));
                         self.store
@@ -648,7 +648,7 @@ impl BookWikiService {
                         return Err(error);
                     }
                     if output_expansions >= MAX_PHASE_OUTPUT_EXPANSIONS {
-                        let terminal = BrainError::KnowledgeValidation(format!("(research_output_retry_exhausted) 当前研究阶段已独立扩容 {MAX_PHASE_OUTPUT_EXPANSIONS} 次仍未完成；部分输出和已完成章节保留，请调整模型最大输出/推理策略或拆分主题后恢复。原错误：{error}"));
+                        let terminal = SkerryError::KnowledgeValidation(format!("(research_output_retry_exhausted) 当前研究阶段已独立扩容 {MAX_PHASE_OUTPUT_EXPANSIONS} 次仍未完成；部分输出和已完成章节保留，请调整模型最大输出/推理策略或拆分主题后恢复。原错误：{error}"));
                         if self
                             .store
                             .fail_research_stage(&claim, &terminal.to_string(), false)
@@ -678,7 +678,7 @@ impl BookWikiService {
                         let mut expanded =
                             resources.expand_output_after_truncation(phase.profile, previous)?;
                         expanded.fit_expansion_to_input(invocation_tokens, previous)?;
-                        Ok::<_, BrainError>((parent_run_id, expanded))
+                        Ok::<_, SkerryError>((parent_run_id, expanded))
                     })();
                     let (parent_run_id, expanded) = match expansion {
                         Ok(value) => value,
@@ -721,7 +721,7 @@ impl BookWikiService {
                         phase.payload["patch_source_run_id"]
                             .as_str()
                             .ok_or_else(|| {
-                                BrainError::Internal("局部修订缺少原稿来源运行".into())
+                                SkerryError::Internal("局部修订缺少原稿来源运行".into())
                             })?
                     } else {
                         &run
@@ -746,7 +746,7 @@ impl BookWikiService {
                     // hide the original failure. A lost stage claim cannot retry.
                     if format_repairs >= MAX_PHASE_FORMAT_REPAIRS
                         || cancelled
-                        || !matches!(error, BrainError::KnowledgeValidation(_))
+                        || !matches!(error, SkerryError::KnowledgeValidation(_))
                         || recorded_failure.is_err()
                     {
                         return Err(error);
@@ -770,14 +770,14 @@ impl BookWikiService {
                 }
             }
         }
-        Err(BrainError::Internal("研究阶段未产生明确终态".into()))
+        Err(SkerryError::Internal("研究阶段未产生明确终态".into()))
     }
 
     fn application_research_stage(
         &self,
         task: &KnowledgeTask,
         key: &str,
-    ) -> Result<(ResearchStageClaim, String), BrainError> {
+    ) -> Result<(ResearchStageClaim, String), SkerryError> {
         let claim = self.store.claim_research_stage(&task.id, key)?;
         let input = json!({"knowledge_task_id":task.id,"research_stage_key":key,"research_claim_id":claim.claim_id,"research_claim_attempt":claim.attempt,
             "external_research":{"enabled":task.external_research_enabled},"application_phase":true});
@@ -798,7 +798,7 @@ impl BookWikiService {
         question: &ResearchQuestion,
         catalog_size: usize,
         previous_run: Option<&str>,
-    ) -> Result<ResearchResources, BrainError> {
+    ) -> Result<ResearchResources, SkerryError> {
         // A saved plan may outlive the model configuration it was created
         // against. Never silently clamp a full section below its declared
         // necessary body and then ask the model to satisfy the old contract.
@@ -810,7 +810,7 @@ impl BookWikiService {
             ),
         ) {
             if expected > capacity.visible_body_ceiling_tokens {
-                return Err(BrainError::KnowledgeValidation(format!(
+                return Err(SkerryError::KnowledgeValidation(format!(
                         "(research_section_output_hard_limit) 已保存主题“{}”规划约需 {} token 正文，当前模型单次输出扣除 JSON/发现结构与推理规划余量后仅约 {} token（有效输出上限 {}）。模型配置可能已变化；尚未启动该主题 Run。请调整模型最大输出或推理策略，或缩小范围另建任务；已完成主题保留。",
                         question.title,
                         expected,
@@ -828,7 +828,7 @@ impl BookWikiService {
         profile: &RuntimeProfile,
         mut resources: ResearchResources,
         previous_run: Option<&str>,
-    ) -> Result<ResearchResources, BrainError> {
+    ) -> Result<ResearchResources, SkerryError> {
         let Some(run) = previous_run
             .map(|id| self.store.get_agent_run(id))
             .transpose()?
@@ -863,8 +863,8 @@ impl BookWikiService {
         &self,
         task_id: &str,
         stage: &ResearchStageSummary,
-        error: &BrainError,
-    ) -> Result<(), BrainError> {
+        error: &SkerryError,
+    ) -> Result<(), SkerryError> {
         let message = error.to_string().chars().take(2000).collect::<String>();
         if stage.status == "failed" && stage.error.as_deref() == Some(message.as_str()) {
             return Ok(());
@@ -904,7 +904,7 @@ impl BookWikiService {
     pub(super) async fn execute_research_workflow(
         &self,
         task: &KnowledgeTask,
-    ) -> Result<(String, String, Vec<KnowledgeEntrySummary>), BrainError> {
+    ) -> Result<(String, String, Vec<KnowledgeEntrySummary>), SkerryError> {
         let profile = self.active_runtime_profile()?;
         self.store.ensure_research_workspace(&task.id)?;
         self.store.invalidate_changed_research_evidence(&task.id)?;
@@ -912,7 +912,7 @@ impl BookWikiService {
         let workspace = self
             .store
             .get_research_workspace(&task.id)?
-            .ok_or_else(|| BrainError::Internal("研究工作区未创建".into()))?;
+            .ok_or_else(|| SkerryError::Internal("研究工作区未创建".into()))?;
         let plan = if let Some(plan) = workspace.plan {
             plan
         } else {
@@ -942,7 +942,7 @@ impl BookWikiService {
                 validate_new_research_plan(&plan, &profile)?;
                 validate_reader_facing_plan_titles(&plan, &task.brief)?;
                 if task.brief.confirmed && plan.depth != task.brief.depth {
-                    return Err(BrainError::KnowledgeValidation(format!("研究规划 depth={} 与用户确认的 {} 不一致",plan.depth,task.brief.depth)));
+                    return Err(SkerryError::KnowledgeValidation(format!("研究规划 depth={} 与用户确认的 {} 不一致",plan.depth,task.brief.depth)));
                 }
                 self.store.save_research_plan(claim,run,&plan)?;
                 Ok(plan)
@@ -1081,7 +1081,7 @@ impl BookWikiService {
         }
         let run = report
             .content_run_id
-            .ok_or_else(|| BrainError::Internal("完整报告缺少来源运行身份".into()))?;
+            .ok_or_else(|| SkerryError::Internal("完整报告缺少来源运行身份".into()))?;
         let evidence = self.store.list_agent_run_citation_entries(&run)?;
         Ok((run, report.content_md, evidence))
     }
@@ -1235,12 +1235,12 @@ pub(super) mod tests {
         struct EditorialPlanRuntime(AtomicUsize);
         #[async_trait]
         impl AgentRuntime for EditorialPlanRuntime {
-            async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+            async fn prompt(&self, request: AgentPromptRequest) -> Result<String, SkerryError> {
                 if !request
                     .prompt
                     .contains("<research_phase>plan</research_phase>")
                 {
-                    return Err(BrainError::Internal("测试在规划后停止".into()));
+                    return Err(SkerryError::Internal("测试在规划后停止".into()));
                 }
                 let attempt = self.0.fetch_add(1, Ordering::SeqCst);
                 let mut plan = phase_contract("plan");
@@ -1286,7 +1286,7 @@ pub(super) mod tests {
 
     #[async_trait]
     impl AgentRuntime for CitationRepairRuntime {
-        async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+        async fn prompt(&self, request: AgentPromptRequest) -> Result<String, SkerryError> {
             let mut calls = self.calls.lock().unwrap();
             calls.push(request.prompt);
             let content_md = if calls.len() <= self.invalid_answers {
@@ -1304,7 +1304,7 @@ pub(super) mod tests {
 
     #[async_trait]
     impl AgentRuntime for PlanRepairRuntime {
-        async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+        async fn prompt(&self, request: AgentPromptRequest) -> Result<String, SkerryError> {
             let mut calls = self.calls.lock().unwrap();
             calls.push(request.prompt);
             let mut answer = phase_contract("plan");
@@ -1766,9 +1766,9 @@ pub(super) mod tests {
                 )
                 .unwrap(),
         );
-        let error: BrainError = service
+        let error: SkerryError = service
             .persist_model_research_phase(plan_phase(&task, &profile), |_, _, _| {
-                Ok::<_, BrainError>(())
+                Ok::<_, SkerryError>(())
             })
             .await
             .unwrap_err();
@@ -1812,7 +1812,7 @@ pub(super) mod tests {
 
     #[async_trait]
     impl AgentRuntime for OutputAwarePlanRuntime {
-        async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+        async fn prompt(&self, request: AgentPromptRequest) -> Result<String, SkerryError> {
             let mut calls = self.calls.lock().unwrap();
             calls.push(request.prompt);
             let mut answer = phase_contract("plan");
@@ -1906,7 +1906,7 @@ pub(super) mod tests {
 
     #[async_trait]
     impl AgentRuntime for ExpandingResearchRuntime {
-        async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+        async fn prompt(&self, request: AgentPromptRequest) -> Result<String, SkerryError> {
             if request.prompt.contains("<report_review>") {
                 return Ok(r#"{"issues":[]}"#.into());
             }
@@ -1962,7 +1962,7 @@ pub(super) mod tests {
                 return Ok(answer.to_string());
             }
             if occurrence - usize::from(self.format_first) <= self.truncations {
-                return Err(BrainError::LlmApiError {
+                return Err(SkerryError::LlmApiError {
                     provider: "deepseek_harness".into(),
                     detail: "模拟输出截断 (stop_reason=max_tokens)".into(),
                 });
@@ -1983,7 +1983,7 @@ pub(super) mod tests {
             request: AgentPromptRequest,
             events: Option<tokio::sync::mpsc::UnboundedSender<AgentRuntimeEvent>>,
             _cancel: tokio::sync::watch::Receiver<bool>,
-        ) -> Result<String, BrainError> {
+        ) -> Result<String, SkerryError> {
             let result = self.prompt(request).await;
             if result.is_err() {
                 if let Some(events) = events {
@@ -2150,7 +2150,7 @@ pub(super) mod tests {
                 }),
             );
             let profile = service.active_runtime_profile().unwrap();
-            let result: Result<(), BrainError> = service
+            let result: Result<(), SkerryError> = service
                 .persist_model_research_phase(plan_phase(&task, &profile), |_, _, _| Ok(()))
                 .await;
             assert!(result.is_err());
@@ -2180,9 +2180,9 @@ pub(super) mod tests {
         struct TurnLimitRuntime(Arc<AtomicUsize>);
         #[async_trait]
         impl AgentRuntime for TurnLimitRuntime {
-            async fn prompt(&self, _request: AgentPromptRequest) -> Result<String, BrainError> {
+            async fn prompt(&self, _request: AgentPromptRequest) -> Result<String, SkerryError> {
                 self.0.fetch_add(1, Ordering::SeqCst);
-                Err(BrainError::LlmApiError {
+                Err(SkerryError::LlmApiError {
                     provider: "deepseek_harness".into(),
                     detail: "DeepSeek Harness 达到请求轮次上限 (stop_reason=max_turn_requests)"
                         .into(),
@@ -2194,7 +2194,7 @@ pub(super) mod tests {
                 request: AgentPromptRequest,
                 events: Option<tokio::sync::mpsc::UnboundedSender<AgentRuntimeEvent>>,
                 _cancel: tokio::sync::watch::Receiver<bool>,
-            ) -> Result<String, BrainError> {
+            ) -> Result<String, SkerryError> {
                 if let Some(events) = events {
                     let _ = events.send(AgentRuntimeEvent::TextDelta {
                         delta: "未完成的规划".into(),
@@ -2549,17 +2549,17 @@ pub(super) mod tests {
     async fn test_research_phase_storage_failure_returns_original_error_without_model_repair() {
         let (_dir, service, task, calls) = plan_repair_fixture(false);
         let profile = service.active_runtime_profile().unwrap();
-        let result: Result<(), BrainError> = service
+        let result: Result<(), SkerryError> = service
             .persist_model_research_phase(plan_phase(&task, &profile), |_, _, answer| {
                 let plan: ResearchPlan = parse_phase(answer)?;
                 validate_research_plan(&plan)?;
-                Err(BrainError::Internal(
+                Err(SkerryError::Internal(
                     "SQLite CHECK constraint failed: kind".into(),
                 ))
             })
             .await;
         assert!(
-            matches!(result, Err(BrainError::Internal(ref message)) if message.contains("SQLite CHECK"))
+            matches!(result, Err(SkerryError::Internal(ref message)) if message.contains("SQLite CHECK"))
         );
         assert_eq!(
             calls.lock().unwrap().len(),
@@ -2583,16 +2583,16 @@ pub(super) mod tests {
     async fn test_research_phase_stale_source_conflict_does_not_retry_model() {
         let (_dir, service, task, calls) = plan_repair_fixture(false);
         let profile = service.active_runtime_profile().unwrap();
-        let result: Result<(), BrainError> = service
+        let result: Result<(), SkerryError> = service
             .persist_model_research_phase(plan_phase(&task, &profile), |_, _, answer| {
                 let plan: ResearchPlan = parse_phase(answer)?;
                 validate_research_plan(&plan)?;
-                Err(BrainError::KnowledgeConflict(
+                Err(SkerryError::KnowledgeConflict(
                     "阶段保存前来源已变化，不能认证旧证据".into(),
                 ))
             })
             .await;
-        assert!(matches!(result, Err(BrainError::KnowledgeConflict(_))));
+        assert!(matches!(result, Err(SkerryError::KnowledgeConflict(_))));
         assert_eq!(calls.lock().unwrap().len(), 1);
         let workspace = service
             .store
@@ -2659,15 +2659,15 @@ pub(super) mod tests {
     async fn test_research_phase_contract_repair_stops_after_second_validation_failure() {
         let (_dir, service, task, calls) = plan_repair_fixture(false);
         let profile = service.active_runtime_profile().unwrap();
-        let result: Result<(), BrainError> = service
+        let result: Result<(), SkerryError> = service
             .persist_model_research_phase(plan_phase(&task, &profile), |_, _, _| {
-                Err(BrainError::KnowledgeValidation(
+                Err(SkerryError::KnowledgeValidation(
                     "具体字段仍不符合合同".into(),
                 ))
             })
             .await;
         assert!(
-            matches!(result, Err(BrainError::KnowledgeValidation(ref message)) if message == "具体字段仍不符合合同")
+            matches!(result, Err(SkerryError::KnowledgeValidation(ref message)) if message == "具体字段仍不符合合同")
         );
         assert_eq!(calls.lock().unwrap().len(), 2);
         let workspace = service
@@ -2684,7 +2684,7 @@ pub(super) mod tests {
         for cancelled in [false, true] {
             let (_dir, service, task, calls) = plan_repair_fixture(false);
             let profile = service.active_runtime_profile().unwrap();
-            let result: Result<(), BrainError> = service
+            let result: Result<(), SkerryError> = service
                 .persist_model_research_phase(plan_phase(&task, &profile), |_, _, _| {
                     if cancelled {
                         service.store.request_task_cancel(&task.id)?;
@@ -2695,11 +2695,11 @@ pub(super) mod tests {
                             .store
                             .fail_task_execution(&task.id, "执行器已停止")?;
                     }
-                    Err(BrainError::KnowledgeValidation("保留最初字段错误".into()))
+                    Err(SkerryError::KnowledgeValidation("保留最初字段错误".into()))
                 })
                 .await;
             assert!(
-                matches!(result, Err(BrainError::KnowledgeValidation(ref message)) if message == "保留最初字段错误")
+                matches!(result, Err(SkerryError::KnowledgeValidation(ref message)) if message == "保留最初字段错误")
             );
             assert_eq!(calls.lock().unwrap().len(), 1);
             let workspace = service
@@ -2717,7 +2717,7 @@ pub(super) mod tests {
 
     #[async_trait]
     impl AgentRuntime for PhasedRuntime {
-        async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+        async fn prompt(&self, request: AgentPromptRequest) -> Result<String, SkerryError> {
             if let Some(answer) =
                 super::super::presentation_storyboard::tests::planning_answer(&request.prompt)
             {
@@ -2748,7 +2748,7 @@ pub(super) mod tests {
                 let scope: serde_json::Value = serde_json::from_str(raw).unwrap();
                 if scope["question"]["id"] == "boundary" && !*self.failed.lock().unwrap() {
                     *self.failed.lock().unwrap() = true;
-                    return Err(BrainError::KnowledgeValidation(
+                    return Err(SkerryError::KnowledgeValidation(
                         "模拟后续章节临时失败".into(),
                     ));
                 }
@@ -2762,7 +2762,7 @@ pub(super) mod tests {
                 let mut pending = self.synthesis_failure_pending.lock().unwrap();
                 if *pending {
                     *pending = false;
-                    return Err(BrainError::KnowledgeValidation(
+                    return Err(SkerryError::KnowledgeValidation(
                         "模拟综合阶段暂时失败".into(),
                     ));
                 }
@@ -2783,7 +2783,7 @@ pub(super) mod tests {
         }
         #[async_trait]
         impl AgentRuntime for LongReportRuntime {
-            async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+            async fn prompt(&self, request: AgentPromptRequest) -> Result<String, SkerryError> {
                 if let Some(answer) =
                     super::super::presentation_storyboard::tests::planning_answer(&request.prompt)
                 {
@@ -2824,7 +2824,7 @@ pub(super) mod tests {
                     let mut calls = self.presentation_calls.lock().unwrap();
                     *calls += 1;
                     if *calls == 1 {
-                        return Err(BrainError::LlmApiError {
+                        return Err(SkerryError::LlmApiError {
                             provider: "deepseek_harness".into(),
                             detail: "演示策划达到输出上限 (stop_reason=max_tokens)".into(),
                         });
@@ -2876,7 +2876,7 @@ pub(super) mod tests {
                         .parse::<usize>()
                         .unwrap();
                     if i == 9 && attempt == 10 {
-                        return Err(BrainError::KnowledgeValidation("模拟末章写作中断".into()));
+                        return Err(SkerryError::KnowledgeValidation("模拟末章写作中断".into()));
                     }
                     assert!(scope["frozen_sources"][0]["citation"] == "[S1]");
                     assert!(request.prompt.contains(&format!("LATE_q{i}")));
@@ -3066,11 +3066,11 @@ pub(super) mod tests {
         }
         #[async_trait]
         impl AgentRuntime for CappedPresentationRuntime {
-            async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+            async fn prompt(&self, request: AgentPromptRequest) -> Result<String, SkerryError> {
                 if request.prompt.contains("演示文稿策划器") {
                     *self.calls.lock().unwrap() += 1;
                     if !*self.allow_success.lock().unwrap() {
-                        return Err(BrainError::LlmApiError {
+                        return Err(SkerryError::LlmApiError {
                             provider: "deepseek_harness".into(),
                             detail: "演示策划达到输出上限 (stop_reason=max_tokens)".into(),
                         });
@@ -3302,10 +3302,10 @@ pub(super) mod tests {
         struct PresentationTurnLimitRuntime(Arc<Mutex<usize>>);
         #[async_trait]
         impl AgentRuntime for PresentationTurnLimitRuntime {
-            async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+            async fn prompt(&self, request: AgentPromptRequest) -> Result<String, SkerryError> {
                 if request.prompt.contains("演示文稿策划器") {
                     *self.0.lock().unwrap() += 1;
-                    return Err(BrainError::LlmApiError {
+                    return Err(SkerryError::LlmApiError {
                         provider: "deepseek_harness".into(),
                         detail: "演示策划达到请求轮次上限 (stop_reason=max_turn_requests)".into(),
                     });

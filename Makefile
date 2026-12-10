@@ -18,19 +18,19 @@ backend:
 # Install the binary to the user-local bin (no sudo needed).
 install: build
 	@mkdir -p $(PREFIX)/bin
-	cp backend/target/release/obsidian-brain $(PREFIX)/bin/
+	cp backend/target/release/skerry $(PREFIX)/bin/
 # On macOS (esp. 26/Tahoe arm64), the linker's ad-hoc signature is only valid
 # in the build path; a cp'd binary has no matching Gatekeeper rule and the kernel
 # SIGKILLs it before main() (exit 137). Re-sign explicitly so it runs anywhere.
 ifeq ($(shell uname -s),Darwin)
-	codesign --force --sign - $(PREFIX)/bin/obsidian-brain
+	codesign --force --sign - $(PREFIX)/bin/skerry
 endif
-	@echo "Installed: $(PREFIX)/bin/obsidian-brain"
-	@echo "Run 'obsidian-brain start' to start the server."
+	@echo "Installed: $(PREFIX)/bin/skerry"
+	@echo "Run 'skerry start' to start the server."
 
 # Remove the installed binary.
 uninstall:
-	rm -f $(PREFIX)/bin/obsidian-brain
+	rm -f $(PREFIX)/bin/skerry
 	@echo "Uninstalled."
 
 # Cross-compile for Windows x86_64 (requires: rustup target add x86_64-pc-windows-gnu; brew install mingw-w64).
@@ -47,7 +47,7 @@ WIN_ENV = $(if $(WIN_TOOLCHAIN),PATH="$(HOME)/.rustup/toolchains/$(WIN_TOOLCHAIN
 build-windows: frontend
 	@test -n "$(WIN_TOOLCHAIN)" || echo "warning: no rustup toolchain has x86_64-pc-windows-gnu; run 'rustup target add x86_64-pc-windows-gnu'"
 	cd backend && $(WIN_ENV) cargo build --release --target x86_64-pc-windows-gnu
-	@echo "Windows binary: backend/target/x86_64-pc-windows-gnu/release/obsidian-brain.exe"
+	@echo "Windows binary: backend/target/x86_64-pc-windows-gnu/release/skerry.exe"
 
 # Clean build artifacts.
 clean:

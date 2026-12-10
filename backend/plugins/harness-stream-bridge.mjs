@@ -1,5 +1,5 @@
 // Run-scoped Cordis plugin. No tools, credentials, global state or private SDK APIs.
-export const name = 'obsidianbrain-stream'
+export const name = 'skerry-stream'
 export const inject = ['llm', 'agents', 'sessions']
 export function installBridge(ctx, send, now = Date.now) {
   const calls = new Map()
@@ -7,7 +7,7 @@ export function installBridge(ctx, send, now = Date.now) {
     jsonrpc: '2.0', method: 'session/update', params: {
       sessionId,
       update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '' } },
-      _meta: { 'obsidianbrain/stream': { version: 1, ...data } },
+      _meta: { 'skerry/stream': { version: 1, ...data } },
     },
   })
   // Agent frames exclude title/compaction calls and carry exact retry identity.

@@ -2,14 +2,14 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::json;
 
 use super::{stable_id, BookWikiStore};
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::models::wiki_review::{TopicReviewPage, TopicReviewReport};
 
 impl BookWikiStore {
     pub(crate) fn topic_review_pages(
         &self,
         base_id: &str,
-    ) -> Result<Vec<TopicReviewPage>, BrainError> {
+    ) -> Result<Vec<TopicReviewPage>, SkerryError> {
         self.db.with_connection(|conn| {
             let mut query = conn.prepare(
                 "SELECT p.id,p.title,r.id,r.run_id,r.markdown,
@@ -35,13 +35,13 @@ impl BookWikiStore {
         &self,
         base_id: &str,
         snapshot: &str,
-    ) -> Result<Option<TopicReviewReport>, BrainError> {
+    ) -> Result<Option<TopicReviewReport>, SkerryError> {
         self.db.with_connection(|conn| {
             let raw: Option<String> = conn.query_row(
                 "SELECT report_json FROM wiki_topic_reviews WHERE knowledge_base_id=?1 AND snapshot_hash=?2",
                 params![base_id, snapshot], |row| row.get(0),
             ).optional()?;
-            raw.map(|raw| serde_json::from_str(&raw).map_err(|error| BrainError::Internal(error.to_string())))
+            raw.map(|raw| serde_json::from_str(&raw).map_err(|error| SkerryError::Internal(error.to_string())))
                 .transpose()
         })
     }
@@ -51,12 +51,12 @@ impl BookWikiStore {
         base_id: &str,
         snapshot: &str,
         report: &TopicReviewReport,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let raw = serde_json::to_string(report)
-            .map_err(|error| BrainError::Internal(error.to_string()))?;
+            .map_err(|error| SkerryError::Internal(error.to_string()))?;
         self.db.transaction(|conn| {
             if review_snapshot(conn, base_id)? != snapshot {
-                return Err(BrainError::KnowledgeConflict("体检期间主题或原文已变化，请重新检查".into()));
+                return Err(SkerryError::KnowledgeConflict("体检期间主题或原文已变化，请重新检查".into()));
             }
             conn.execute(
                 "INSERT INTO wiki_topic_reviews(knowledge_base_id,snapshot_hash,report_json) VALUES(?1,?2,?3)
@@ -79,7 +79,7 @@ pub(crate) fn topic_review_snapshot(pages: &[TopicReviewPage]) -> String {
     )
 }
 
-fn review_snapshot(conn: &Connection, base_id: &str) -> Result<String, BrainError> {
+fn review_snapshot(conn: &Connection, base_id: &str) -> Result<String, SkerryError> {
     let mut query = conn.prepare(
         "SELECT p.id,r.id,EXISTS(SELECT 1 FROM wiki_topic_stale_revisions s WHERE s.revision_id=r.id)
          FROM wiki_topic_pages p JOIN wiki_topic_revisions r ON r.id=p.published_id

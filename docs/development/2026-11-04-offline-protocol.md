@@ -1,6 +1,6 @@
 # 手机离线只读同步协议
 
-2026-11-04。实现位于 `backend/src/api/handlers/offline.rs`。手机端方案见同级 HMObsidianBrain 项目的 `docs/2026-11-04-offline-readonly-design.md`。
+2026-11-04。实现位于 `backend/src/api/handlers/offline.rs`。手机端方案见同级 HMSkerry 项目的 `docs/2026-11-04-offline-readonly-design.md`。
 
 ## 身份
 

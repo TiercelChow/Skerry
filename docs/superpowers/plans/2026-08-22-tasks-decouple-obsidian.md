@@ -14,7 +14,7 @@
 - Frontend gates per commit, run from `frontend/`: `npx vue-tsc -b`（typecheck）and `npm test`（node --test，24 个策略/单元测试）.
 - Commit format: Conventional Commits（e.g. `refactor(tasks): ...`）. No commit touches unrelated files.
 - 禁止生产代码 `.unwrap()` / `.expect()`（测试除外）.
-- The user's live backend is the **installed release binary** `/usr/local/bin/obsidian-brain`; nothing in Tasks 1–6 changes it. Rollout happens only in Task 7.
+- The user's live backend is the **installed release binary** `/usr/local/bin/skerry`; nothing in Tasks 1–6 changes it. Rollout happens only in Task 7.
 - Never read or write anything under `/Users/tiercelchow/Documents/Obsidian/TiercelChow's Blog/Tasks/` during implementation (the running old binary still owns those files).
 - New short tasks get one dedicated document per task with path key `db:short:{uuid}`; new long tasks use `db:long:{uuid}`. Existing document rows keep their `Tasks/...md` paths unchanged.
 - API surface after this plan: exactly 10 task tools (the `sync_tasks` tool is removed).
@@ -32,7 +32,7 @@ Additive only: the index store gains the ability to reconstruct a `TaskDocument`
 
 **Interfaces:**
 - Consumes: existing `TaskIndexStore` trait, existing parse helpers (`parse_uuid`, `parse_enum`, `parse_datetime`, `optional_row`, `conversion_error`), existing tables.
-- Produces: `async fn load_document(&self, path: &str) -> Result<Option<TaskDocument>, BrainError>` on `TaskIndexStore`; `impl FromStr for TaskEventType`（variants map from their `as_str` strings）. Task 3's service rewrite calls `self.index.load_document(&meta.path)`.
+- Produces: `async fn load_document(&self, path: &str) -> Result<Option<TaskDocument>, SkerryError>` on `TaskIndexStore`; `impl FromStr for TaskEventType`（variants map from their `as_str` strings）. Task 3's service rewrite calls `self.index.load_document(&meta.path)`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -193,13 +193,13 @@ In `backend/src/infra/task_index_store.rs`:
 (a) Add to the `TaskIndexStore` trait (after `find_document_by_task`):
 
 ```rust
-    async fn load_document(&self, path: &str) -> Result<Option<TaskDocument>, BrainError>;
+    async fn load_document(&self, path: &str) -> Result<Option<TaskDocument>, SkerryError>;
 ```
 
 (b) Add the impl in `impl TaskIndexStore for SqliteTaskIndexStore` (after `find_document_by_task`). Note `schema` / `extra` / `freeform_notes` are transitional fills — Task 3 removes those three fields:
 
 ```rust
-    async fn load_document(&self, path: &str) -> Result<Option<TaskDocument>, BrainError> {
+    async fn load_document(&self, path: &str) -> Result<Option<TaskDocument>, SkerryError> {
         self.db.with_connection(|conn| {
             let header = conn.query_row(
                 "SELECT document_kind, storage_month, revision
@@ -221,7 +221,7 @@ In `backend/src/infra/task_index_store.rs`:
                 "short_month" => TaskDocumentKind::ShortMonth,
                 "long_task" => TaskDocumentKind::LongTask,
                 other => {
-                    return Err(BrainError::TaskDocumentCorrupt {
+                    return Err(SkerryError::TaskDocumentCorrupt {
                         path: path.to_string(),
                         detail: format!("未知文档类型: {other}"),
                     })
@@ -374,10 +374,10 @@ Delete the user-visible sync feature: the tool API (11 tools → 10), the servic
 
 - [ ] **Step 1: Backend — delete the service method**
 
-In `backend/src/core/tasks/service.rs`, delete the whole `pub async fn sync_tasks(&self, dry_run: bool) -> Result<TaskSyncResult, BrainError> { ... }` block (starts `let mut result = TaskSyncResult::default();`, ends with the `for stored_path in self.index.list_document_paths()...` deletion pass) and the helper:
+In `backend/src/core/tasks/service.rs`, delete the whole `pub async fn sync_tasks(&self, dry_run: bool) -> Result<TaskSyncResult, SkerryError> { ... }` block (starts `let mut result = TaskSyncResult::default();`, ends with the `for stored_path in self.index.list_document_paths()...` deletion pass) and the helper:
 
 ```rust
-fn sync_error(path: &str, error: &BrainError) -> TaskSyncError {
+fn sync_error(path: &str, error: &SkerryError) -> TaskSyncError {
     TaskSyncError {
         path: path.to_string(),
         code: error.error_code().to_string(),
@@ -647,7 +647,7 @@ In `backend/src/core/tasks/service.rs` tests module:
                 expected_version: created.task.document_version.clone(),
             })
             .await;
-        assert!(matches!(stale, Err(BrainError::TaskVersionConflict(_))));
+        assert!(matches!(stale, Err(SkerryError::TaskVersionConflict(_))));
     }
 ```
 
@@ -827,13 +827,13 @@ impl TaskService {
 (c) `get_task` (no markdown, no self-heal — the DB is authoritative):
 
 ```rust
-    pub async fn get_task(&self, task_id: Uuid) -> Result<TaskDetail, BrainError> {
+    pub async fn get_task(&self, task_id: Uuid) -> Result<TaskDetail, SkerryError> {
         let meta = self.meta_for_task(task_id).await?;
         let document = self
             .index
             .load_document(&meta.path)
             .await?
-            .ok_or_else(|| BrainError::TaskNotFound(task_id.to_string()))?;
+            .ok_or_else(|| SkerryError::TaskNotFound(task_id.to_string()))?;
         let version = DocumentVersion {
             revision: meta.revision,
             content_hash: meta.content_hash,
@@ -848,7 +848,7 @@ impl TaskService {
     async fn create_short_task(
         &self,
         request: TaskCreateRequest,
-    ) -> Result<TaskWriteResponse, BrainError> {
+    ) -> Result<TaskWriteResponse, SkerryError> {
         let storage_month = self.clock.storage_month();
         let id = Uuid::new_v4();
         let path = format!("db:short:{id}");
@@ -890,7 +890,7 @@ impl TaskService {
     async fn create_long_task(
         &self,
         request: TaskCreateRequest,
-    ) -> Result<TaskWriteResponse, BrainError> {
+    ) -> Result<TaskWriteResponse, SkerryError> {
         let id = Uuid::new_v4();
         let path = format!("db:long:{id}");
         let now = self.clock.now_utc();
@@ -933,9 +933,9 @@ impl TaskService {
         task_id: Uuid,
         expected_version: DocumentVersion,
         mutate: F,
-    ) -> Result<TaskWriteResponse, BrainError>
+    ) -> Result<TaskWriteResponse, SkerryError>
     where
-        F: FnOnce(&mut TaskDocument, DateTime<Utc>, i64) -> Result<(), BrainError>,
+        F: FnOnce(&mut TaskDocument, DateTime<Utc>, i64) -> Result<(), SkerryError>,
     {
         let meta = self.meta_for_task(task_id).await?;
         let path_lock = self.path_lock(&meta.path)?;
@@ -944,7 +944,7 @@ impl TaskService {
             .index
             .load_document(&meta.path)
             .await?
-            .ok_or_else(|| BrainError::TaskNotFound(task_id.to_string()))?;
+            .ok_or_else(|| SkerryError::TaskNotFound(task_id.to_string()))?;
         let actual_version = DocumentVersion {
             revision: meta.revision,
             content_hash: meta.content_hash.clone(),
@@ -965,8 +965,8 @@ impl TaskService {
         path: &str,
         document: TaskDocument,
         focused_task_id: Uuid,
-    ) -> Result<TaskWriteResponse, BrainError> {
-        document.validate().map_err(BrainError::TaskValidation)?;
+    ) -> Result<TaskWriteResponse, SkerryError> {
+        document.validate().map_err(SkerryError::TaskValidation)?;
         let version = DocumentVersion {
             revision: document.revision,
             content_hash: version_token(path, document.revision),
@@ -1280,8 +1280,8 @@ cd ../backend && cargo build --release
 Tell the user to run:
 
 ```bash
-sudo cp backend/target/release/obsidian-brain /usr/local/bin/obsidian-brain
-# then restart the service the way they usually do (obsidian-brain start)
+sudo cp backend/target/release/skerry /usr/local/bin/skerry
+# then restart the service the way they usually do (skerry start)
 ```
 
 (The migration to schema v10 runs automatically on first startup.)
@@ -1290,8 +1290,8 @@ sudo cp backend/target/release/obsidian-brain /usr/local/bin/obsidian-brain
 
 ```bash
 # 1. migration applied + schema clean
-sqlite3 ~/.obsidian-brain/brain.db "SELECT version FROM _migrations ORDER BY version DESC LIMIT 1"   # → 10
-sqlite3 ~/.obsidian-brain/brain.db "SELECT COUNT(*) FROM sqlite_master WHERE name='task_sync_queue'" # → 0
+sqlite3 ~/.skerry/skerry.db "SELECT version FROM _migrations ORDER BY version DESC LIMIT 1"   # → 10
+sqlite3 ~/.skerry/skerry.db "SELECT COUNT(*) FROM sqlite_master WHERE name='task_sync_queue'" # → 0
 
 # 2. existing tasks still listed (count should match pre-cutover state)
 curl -s -X POST http://127.0.0.1:9876/v1/tools/call -H 'Content-Type: application/json' \
@@ -1306,7 +1306,7 @@ Also load the Tasks page in a browser: list renders, detail opens (no 位置 row
 
 - [ ] **Step 6: Update project memory**
 
-In `~/.claude/projects/-Users-tiercelchow-Documents-WorkSpace-MyProjects-ObsidianBrain/memory/`:
+In `~/.claude/projects/-Users-tiercelchow-Documents-WorkSpace-MyProjects-Skerry/memory/`:
 - Update `backend-run-via-debug-binary.md`: the "no delete-progress tool API → edit md + sync_tasks" workaround is obsolete — SQLite is now the sole authority; removing progress entries is no longer possible via vault edits.
 - Update `task-management-reliability-gaps.md`: the 5 unimplemented reliability items (startup scan, queue drain, external-edit warning, dup-id sync_error, index fallback) are moot — the mechanisms they described were deleted. Rewrite the memory to say so (or replace its content with a note that decoupling landed 2026-08-22 and the gaps no longer apply).
 - Update `MEMORY.md` index lines accordingly.

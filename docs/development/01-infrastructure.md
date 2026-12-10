@@ -98,7 +98,7 @@ backend/src/
 | 文件 | 职责 | 核心类型 |
 |------|------|----------|
 | `config.rs` | 配置加载、校验、环境覆盖 | `AppConfig`, `ServerConfig`, `VaultConfig` |
-| `error.rs` | 统一错误枚举、转换、降级 | `BrainError` |
+| `error.rs` | 统一错误枚举、转换、降级 | `SkerryError` |
 | `sqlite_store.rs` | 连接管理、迁移、CRUD | `SqliteStore` |
 | `file_watcher.rs` | Vault 文件监控、防抖、事件分发 | `FileWatcher`, `FileChangeEvent` |
 | `obsidian_client.rs` | Obsidian Local REST API 封装 | `ObsidianClient` |
@@ -241,7 +241,7 @@ pub struct StorageConfig {
     pub db_path: PathBuf,
 }
 
-fn default_db_path() -> PathBuf { PathBuf::from("./data/brain.db") }
+fn default_db_path() -> PathBuf { PathBuf::from("./data/skerry.db") }
 
 /// 日志配置
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -262,7 +262,7 @@ use config::{Config, Environment, File};
 
 impl AppConfig {
     /// 加载配置：TOML 文件 → 环境变量覆盖
-    pub fn load(config_path: Option<&str>) -> Result<Self, BrainError> {
+    pub fn load(config_path: Option<&str>) -> Result<Self, SkerryError> {
         let path = config_path.unwrap_or("config/default.toml");
 
         let builder = Config::builder()
@@ -272,18 +272,18 @@ impl AppConfig {
             .add_source(File::with_name(path).required(false))
             // 3. 加载本地覆盖配置（不提交到版本控制）
             .add_source(File::with_name("config/local").required(false))
-            // 4. 环境变量覆盖（OBRAIN_SERVER__PORT=9877）
+            // 4. 环境变量覆盖（SKERRY_SERVER__PORT=9877）
             .add_source(
-                Environment::with_prefix("OBRAIN")
+                Environment::with_prefix("SKERRY")
                     .separator("__")
                     .try_parsing(true),
             );
 
         let config = builder.build()
-            .map_err(|e| BrainError::ConfigError(format!("配置加载失败: {e}")))?;
+            .map_err(|e| SkerryError::ConfigError(format!("配置加载失败: {e}")))?;
 
         let app_config: AppConfig = config.try_deserialize()
-            .map_err(|e| BrainError::ConfigError(format!("配置解析失败: {e}")))?;
+            .map_err(|e| SkerryError::ConfigError(format!("配置解析失败: {e}")))?;
 
         app_config.validate()?;
         Ok(app_config)
@@ -296,40 +296,40 @@ impl AppConfig {
 ```rust
 /// 配置校验 trait
 pub trait Validate {
-    fn validate(&self) -> Result<(), BrainError>;
+    fn validate(&self) -> Result<(), SkerryError>;
 }
 
 impl Validate for AppConfig {
-    fn validate(&self) -> Result<(), BrainError> {
+    fn validate(&self) -> Result<(), SkerryError> {
         // 校验 vault 路径
         if !self.vault.path.exists() {
-            return Err(BrainError::ConfigError(
+            return Err(SkerryError::ConfigError(
                 format!("Vault 路径不存在: {:?}", self.vault.path)
             ));
         }
         if !self.vault.path.is_dir() {
-            return Err(BrainError::ConfigError(
+            return Err(SkerryError::ConfigError(
                 format!("Vault 路径不是目录: {:?}", self.vault.path)
             ));
         }
 
         // 校验端口范围
         if self.server.port < 1024 || self.server.port > 65535 {
-            return Err(BrainError::ConfigError(
+            return Err(SkerryError::ConfigError(
                 format!("端口号超出范围: {}", self.server.port)
             ));
         }
 
         // 校验 Obsidian API 配置
         if self.obsidian.enabled && self.obsidian.url.is_empty() {
-            return Err(BrainError::ConfigError(
+            return Err(SkerryError::ConfigError(
                 "Obsidian API URL 不能为空".to_string()
             ));
         }
 
         // 校验分块参数
         if self.memory.chunk_min_tokens >= self.memory.chunk_max_tokens {
-            return Err(BrainError::ConfigError(
+            return Err(SkerryError::ConfigError(
                 "chunk_min_tokens 必须小于 chunk_max_tokens".to_string()
             ));
         }
@@ -357,23 +357,23 @@ pub struct SqliteStore {
 
 impl SqliteStore {
     /// 初始化 SQLite 连接并执行迁移
-    pub fn new(db_path: &Path) -> Result<Self, BrainError> {
+    pub fn new(db_path: &Path) -> Result<Self, SkerryError> {
         // 确保父目录存在
         if let Some(parent) = db_path.parent() {
             std::fs::create_dir_all(parent)
-                .map_err(|e| BrainError::IoError(e))?;
+                .map_err(|e| SkerryError::IoError(e))?;
         }
 
         let conn = Connection::open(db_path)
-            .map_err(|e| BrainError::Internal(format!("SQLite 打开失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("SQLite 打开失败: {e}")))?;
 
         // 启用 WAL 模式（提升并发读性能）
         conn.execute_batch("PRAGMA journal_mode=WAL;")
-            .map_err(|e| BrainError::Internal(format!("WAL 设置失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("WAL 设置失败: {e}")))?;
 
         // 设置 busy timeout（防止并发写冲突）
         conn.execute_batch("PRAGMA busy_timeout=5000;")
-            .map_err(|e| BrainError::Internal(format!("busy_timeout 设置失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("busy_timeout 设置失败: {e}")))?;
 
         let store = SqliteStore {
             conn: Arc::new(Mutex::new(conn)),
@@ -383,18 +383,18 @@ impl SqliteStore {
     }
 
     /// 执行事务
-    pub fn transaction<F, T>(&self, f: F) -> Result<T, BrainError>
+    pub fn transaction<F, T>(&self, f: F) -> Result<T, SkerryError>
     where
-        F: FnOnce(&Connection) -> Result<T, BrainError>,
+        F: FnOnce(&Connection) -> Result<T, SkerryError>,
     {
         let conn = self.conn.lock().unwrap();
         conn.execute_batch("BEGIN IMMEDIATE;")
-            .map_err(|e| BrainError::Internal(format!("事务开始失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("事务开始失败: {e}")))?;
 
         match f(&conn) {
             Ok(result) => {
                 conn.execute_batch("COMMIT;")
-                    .map_err(|e| BrainError::Internal(format!("事务提交失败: {e}")))?;
+                    .map_err(|e| SkerryError::Internal(format!("事务提交失败: {e}")))?;
                 Ok(result)
             }
             Err(e) => {
@@ -446,7 +446,7 @@ const MIGRATIONS: &[Migration] = &[
 ];
 
 impl SqliteStore {
-    fn run_migrations(&self) -> Result<(), BrainError> {
+    fn run_migrations(&self) -> Result<(), SkerryError> {
         let conn = self.conn.lock().unwrap();
 
         // 创建迁移版本追踪表
@@ -456,7 +456,7 @@ impl SqliteStore {
                 description TEXT NOT NULL,
                 applied_at DATETIME DEFAULT CURRENT_TIMESTAMP
             );"
-        ).map_err(|e| BrainError::Internal(format!("迁移表创建失败: {e}")))?;
+        ).map_err(|e| SkerryError::Internal(format!("迁移表创建失败: {e}")))?;
 
         // 获取当前版本
         let current_version: u32 = conn
@@ -476,13 +476,13 @@ impl SqliteStore {
                     migration.description
                 );
                 conn.execute_batch(migration.sql)
-                    .map_err(|e| BrainError::Internal(
+                    .map_err(|e| SkerryError::Internal(
                         format!("迁移 v{} 执行失败: {e}", migration.version)
                     ))?;
                 conn.execute(
                     "INSERT INTO _migrations (version, description) VALUES (?1, ?2)",
                     params![migration.version, migration.description],
-                ).map_err(|e| BrainError::Internal(
+                ).map_err(|e| SkerryError::Internal(
                     format!("迁移 v{} 记录失败: {e}", migration.version)
                 ))?;
             }
@@ -581,7 +581,7 @@ CREATE TABLE IF NOT EXISTS app_state (
 ```rust
 /// 应用状态操作
 impl SqliteStore {
-    pub fn get_state(&self, key: &str) -> Result<Option<String>, BrainError> {
+    pub fn get_state(&self, key: &str) -> Result<Option<String>, SkerryError> {
         let conn = self.conn.lock().unwrap();
         let result = conn.query_row(
             "SELECT value FROM app_state WHERE key = ?1",
@@ -591,18 +591,18 @@ impl SqliteStore {
         match result {
             Ok(val) => Ok(Some(val)),
             Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-            Err(e) => Err(BrainError::Internal(format!("状态查询失败: {e}"))),
+            Err(e) => Err(SkerryError::Internal(format!("状态查询失败: {e}"))),
         }
     }
 
-    pub fn set_state(&self, key: &str, value: &str) -> Result<(), BrainError> {
+    pub fn set_state(&self, key: &str, value: &str) -> Result<(), SkerryError> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
             "INSERT INTO app_state (key, value, updated_at)
              VALUES (?1, ?2, CURRENT_TIMESTAMP)
              ON CONFLICT(key) DO UPDATE SET value = ?2, updated_at = CURRENT_TIMESTAMP",
             params![key, value],
-        ).map_err(|e| BrainError::Internal(format!("状态写入失败: {e}")))?;
+        ).map_err(|e| SkerryError::Internal(format!("状态写入失败: {e}")))?;
         Ok(())
     }
 }
@@ -745,7 +745,7 @@ impl FileWatcher {
         vault_path: &Path,
         exclude_patterns: Vec<String>,
         debounce_ms: u64,
-    ) -> Result<(Self, mpsc::Receiver<FileChangeEvent>), BrainError> {
+    ) -> Result<(Self, mpsc::Receiver<FileChangeEvent>), SkerryError> {
         let (tx, rx) = mpsc::channel(1024);
 
         let debouncer = Debouncer::new(debounce_ms, tx.clone());
@@ -785,10 +785,10 @@ impl FileWatcher {
                     }
                 }
             }
-        ).map_err(|e| BrainError::Internal(format!("文件监控初始化失败: {e}")))?;
+        ).map_err(|e| SkerryError::Internal(format!("文件监控初始化失败: {e}")))?;
 
         watcher.watch(vault_path, RecursiveMode::Recursive)
-            .map_err(|e| BrainError::Internal(format!("Vault 监控启动失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("Vault 监控启动失败: {e}")))?;
 
         tracing::info!("文件监控启动: {:?}", vault_path);
 
@@ -871,12 +871,12 @@ pub struct FileStat {
 
 ```rust
 impl ObsidianClient {
-    pub fn new(config: &ObsidianConfig) -> Result<Self, BrainError> {
+    pub fn new(config: &ObsidianConfig) -> Result<Self, SkerryError> {
         let client = reqwest::Client::builder()
             .danger_accept_invalid_certs(true) // 自签名证书
             .timeout(Duration::from_secs(30))
             .build()
-            .map_err(|e| BrainError::Internal(format!("HTTP 客户端创建失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("HTTP 客户端创建失败: {e}")))?;
 
         Ok(Self {
             client,
@@ -886,13 +886,13 @@ impl ObsidianClient {
     }
 
     /// 健康检查
-    pub async fn health_check(&self) -> Result<bool, BrainError> {
+    pub async fn health_check(&self) -> Result<bool, SkerryError> {
         let resp = self.client
             .get(format!("{}/", self.base_url))
             .header("Authorization", format!("Bearer {}", self.api_key))
             .send()
             .await
-            .map_err(|e| BrainError::ObsidianApiError(format!("连接失败: {e}")))?;
+            .map_err(|e| SkerryError::ObsidianApiError(format!("连接失败: {e}")))?;
 
         Ok(resp.status().is_success())
     }
@@ -904,7 +904,7 @@ impl ObsidianClient {
 ```rust
 impl ObsidianClient {
     /// 搜索笔记（JsonLogic 查询）
-    pub async fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchResultItem>, BrainError> {
+    pub async fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchResultItem>, SkerryError> {
         // POST /search/ with JsonLogic
         let body = serde_json::json!({
             "in": [query, {"var": "content"}]
@@ -917,18 +917,18 @@ impl ObsidianClient {
             .json(&body)
             .send()
             .await
-            .map_err(|e| BrainError::ObsidianApiError(format!("搜索请求失败: {e}")))?;
+            .map_err(|e| SkerryError::ObsidianApiError(format!("搜索请求失败: {e}")))?;
 
         if !response.status().is_success() {
             let status = response.status();
             let err_body = response.text().await.unwrap_or_default();
-            return Err(BrainError::ObsidianApiError(
+            return Err(SkerryError::ObsidianApiError(
                 format!("搜索 API 错误 {status}: {err_body}")
             ));
         }
 
         let results: Vec<SearchResultItem> = response.json().await
-            .map_err(|e| BrainError::ObsidianApiError(format!("搜索响应解析失败: {e}")))?;
+            .map_err(|e| SkerryError::ObsidianApiError(format!("搜索响应解析失败: {e}")))?;
 
         tracing::debug!(
             query = %query,
@@ -953,16 +953,16 @@ impl ObsidianClient {
 ```rust
 impl ObsidianClient {
     /// 读取文件内容
-    pub async fn read_file(&self, path: &str) -> Result<String, BrainError> {
+    pub async fn read_file(&self, path: &str) -> Result<String, SkerryError> {
         let response = self.client
             .get(format!("{}/vault/{}", self.base_url, path))
             .header("Authorization", format!("Bearer {}", self.api_key))
             .send()
             .await
-            .map_err(|e| BrainError::ObsidianApiError(format!("读取文件失败: {e}")))?;
+            .map_err(|e| SkerryError::ObsidianApiError(format!("读取文件失败: {e}")))?;
 
         if response.status().as_u16() == 404 {
-            return Err(BrainError::NoteNotFound(
+            return Err(SkerryError::NoteNotFound(
                 std::path::PathBuf::from(path)
             ));
         }
@@ -970,17 +970,17 @@ impl ObsidianClient {
         if !response.status().is_success() {
             let status = response.status();
             let err_body = response.text().await.unwrap_or_default();
-            return Err(BrainError::ObsidianApiError(
+            return Err(SkerryError::ObsidianApiError(
                 format!("读取文件错误 {status}: {err_body}")
             ));
         }
 
         response.text().await
-            .map_err(|e| BrainError::ObsidianApiError(format!("响应读取失败: {e}")))
+            .map_err(|e| SkerryError::ObsidianApiError(format!("响应读取失败: {e}")))
     }
 
     /// 写入文件
-    pub async fn write_file(&self, path: &str, content: &str) -> Result<(), BrainError> {
+    pub async fn write_file(&self, path: &str, content: &str) -> Result<(), SkerryError> {
         let response = self.client
             .put(format!("{}/vault/{}", self.base_url, path))
             .header("Authorization", format!("Bearer {}", self.api_key))
@@ -988,12 +988,12 @@ impl ObsidianClient {
             .body(content.to_string())
             .send()
             .await
-            .map_err(|e| BrainError::ObsidianApiError(format!("写入文件失败: {e}")))?;
+            .map_err(|e| SkerryError::ObsidianApiError(format!("写入文件失败: {e}")))?;
 
         if !response.status().is_success() && response.status().as_u16() != 204 {
             let status = response.status();
             let err_body = response.text().await.unwrap_or_default();
-            return Err(BrainError::ObsidianApiError(
+            return Err(SkerryError::ObsidianApiError(
                 format!("写入文件错误 {status}: {err_body}")
             ));
         }
@@ -1002,7 +1002,7 @@ impl ObsidianClient {
     }
 
     /// 列出目录文件
-    pub async fn list_files(&self, dir: &str) -> Result<Vec<String>, BrainError> {
+    pub async fn list_files(&self, dir: &str) -> Result<Vec<String>, SkerryError> {
         let url = if dir.is_empty() {
             format!("{}/vault/", self.base_url)
         } else {
@@ -1014,12 +1014,12 @@ impl ObsidianClient {
             .header("Authorization", format!("Bearer {}", self.api_key))
             .send()
             .await
-            .map_err(|e| BrainError::ObsidianApiError(format!("列出文件失败: {e}")))?;
+            .map_err(|e| SkerryError::ObsidianApiError(format!("列出文件失败: {e}")))?;
 
         if !response.status().is_success() {
             let status = response.status();
             let err_body = response.text().await.unwrap_or_default();
-            return Err(BrainError::ObsidianApiError(
+            return Err(SkerryError::ObsidianApiError(
                 format!("列出文件错误 {status}: {err_body}")
             ));
         }
@@ -1031,7 +1031,7 @@ impl ObsidianClient {
         }
 
         let resp: FileListResponse = response.json().await
-            .map_err(|e| BrainError::ObsidianApiError(format!("响应解析失败: {e}")))?;
+            .map_err(|e| SkerryError::ObsidianApiError(format!("响应解析失败: {e}")))?;
 
         Ok(resp.files)
     }
@@ -1043,13 +1043,13 @@ impl ObsidianClient {
 ```rust
 impl ObsidianClient {
     /// 获取今日周期笔记
-    pub async fn get_periodic_note(&self) -> Result<Option<String>, BrainError> {
+    pub async fn get_periodic_note(&self) -> Result<Option<String>, SkerryError> {
         let response = self.client
             .get(format!("{}/periodic/daily/", self.base_url))
             .header("Authorization", format!("Bearer {}", self.api_key))
             .send()
             .await
-            .map_err(|e| BrainError::ObsidianApiError(format!("获取周期笔记失败: {e}")))?;
+            .map_err(|e| SkerryError::ObsidianApiError(format!("获取周期笔记失败: {e}")))?;
 
         if response.status().as_u16() == 404 {
             return Ok(None);
@@ -1058,7 +1058,7 @@ impl ObsidianClient {
         if !response.status().is_success() {
             let status = response.status();
             let err_body = response.text().await.unwrap_or_default();
-            return Err(BrainError::ObsidianApiError(
+            return Err(SkerryError::ObsidianApiError(
                 format!("获取周期笔记错误 {status}: {err_body}")
             ));
         }
@@ -1069,24 +1069,24 @@ impl ObsidianClient {
         }
 
         let note: PeriodicNote = response.json().await
-            .map_err(|e| BrainError::ObsidianApiError(format!("响应解析失败: {e}")))?;
+            .map_err(|e| SkerryError::ObsidianApiError(format!("响应解析失败: {e}")))?;
 
         Ok(Some(note.content))
     }
 
     /// 执行 Obsidian 命令
-    pub async fn execute_command(&self, command_id: &str) -> Result<(), BrainError> {
+    pub async fn execute_command(&self, command_id: &str) -> Result<(), SkerryError> {
         let response = self.client
             .post(format!("{}/commands/{}/", self.base_url, command_id))
             .header("Authorization", format!("Bearer {}", self.api_key))
             .send()
             .await
-            .map_err(|e| BrainError::ObsidianApiError(format!("执行命令失败: {e}")))?;
+            .map_err(|e| SkerryError::ObsidianApiError(format!("执行命令失败: {e}")))?;
 
         if !response.status().is_success() && response.status().as_u16() != 204 {
             let status = response.status();
             let err_body = response.text().await.unwrap_or_default();
-            return Err(BrainError::ObsidianApiError(
+            return Err(SkerryError::ObsidianApiError(
                 format!("执行命令错误 {status}: {err_body}")
             ));
         }
@@ -1150,16 +1150,16 @@ pub struct StreamChunk {
 #[async_trait]
 pub trait LlmProvider: Send + Sync {
     /// 同步聊天（等待完整响应）
-    async fn chat(&self, messages: &[ChatMessage]) -> Result<ChatResponse, BrainError>;
+    async fn chat(&self, messages: &[ChatMessage]) -> Result<ChatResponse, SkerryError>;
 
     /// 流式聊天
     async fn chat_stream(
         &self,
         messages: &[ChatMessage],
-    ) -> Result<mpsc::Receiver<StreamChunk>, BrainError>;
+    ) -> Result<mpsc::Receiver<StreamChunk>, SkerryError>;
 
     /// 简单文本生成（便捷方法）
-    async fn generate(&self, prompt: &str) -> Result<String, BrainError> {
+    async fn generate(&self, prompt: &str) -> Result<String, SkerryError> {
         let messages = vec![
             ChatMessage {
                 role: MessageRole::User,
@@ -1195,18 +1195,18 @@ pub struct OpenAiProvider {
 }
 
 impl OpenAiProvider {
-    pub fn new(config: &LlmConfig) -> Result<Self, BrainError> {
+    pub fn new(config: &LlmConfig) -> Result<Self, SkerryError> {
         let api_key = config.api_key_env
             .as_ref()
             .and_then(|env| std::env::var(env).ok())
-            .ok_or_else(|| BrainError::ConfigError(
+            .ok_or_else(|| SkerryError::ConfigError(
                 "OpenAI API Key 未配置".to_string()
             ))?;
 
         let client = Client::builder()
             .timeout(Duration::from_secs(60))
             .build()
-            .map_err(|e| BrainError::Internal(format!("HTTP 客户端创建失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("HTTP 客户端创建失败: {e}")))?;
 
         Ok(OpenAiProvider {
             client,
@@ -1222,7 +1222,7 @@ impl OpenAiProvider {
 
 #[async_trait]
 impl LlmProvider for OpenAiProvider {
-    async fn chat(&self, messages: &[ChatMessage]) -> Result<ChatResponse, BrainError> {
+    async fn chat(&self, messages: &[ChatMessage]) -> Result<ChatResponse, SkerryError> {
         // 构造请求、发送、解析响应（省略完整代码，与原文一致）
         todo!()
     }
@@ -1230,7 +1230,7 @@ impl LlmProvider for OpenAiProvider {
     async fn chat_stream(
         &self,
         messages: &[ChatMessage],
-    ) -> Result<mpsc::Receiver<StreamChunk>, BrainError> {
+    ) -> Result<mpsc::Receiver<StreamChunk>, SkerryError> {
         // SSE 流式解析（省略完整代码，与原文一致）
         todo!()
     }
@@ -1247,11 +1247,11 @@ pub struct OllamaProvider {
 }
 
 impl OllamaProvider {
-    pub fn new(config: &LlmConfig) -> Result<Self, BrainError> {
+    pub fn new(config: &LlmConfig) -> Result<Self, SkerryError> {
         let client = Client::builder()
             .timeout(Duration::from_secs(120))
             .build()
-            .map_err(|e| BrainError::Internal(format!("HTTP 客户端创建失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("HTTP 客户端创建失败: {e}")))?;
 
         Ok(OllamaProvider {
             client,
@@ -1264,7 +1264,7 @@ impl OllamaProvider {
 
 #[async_trait]
 impl LlmProvider for OllamaProvider {
-    async fn chat(&self, messages: &[ChatMessage]) -> Result<ChatResponse, BrainError> {
+    async fn chat(&self, messages: &[ChatMessage]) -> Result<ChatResponse, SkerryError> {
         // Ollama /api/chat 端点（省略完整代码，与原文一致）
         todo!()
     }
@@ -1272,7 +1272,7 @@ impl LlmProvider for OllamaProvider {
     async fn chat_stream(
         &self,
         messages: &[ChatMessage],
-    ) -> Result<mpsc::Receiver<StreamChunk>, BrainError> {
+    ) -> Result<mpsc::Receiver<StreamChunk>, SkerryError> {
         todo!()
     }
 }
@@ -1284,7 +1284,7 @@ impl LlmProvider for OllamaProvider {
 pub struct LlmClientFactory;
 
 impl LlmClientFactory {
-    pub fn create(config: &LlmConfig) -> Result<Box<dyn LlmProvider>, BrainError> {
+    pub fn create(config: &LlmConfig) -> Result<Box<dyn LlmProvider>, SkerryError> {
         match config.provider {
             LlmProviderType::Openai => {
                 Ok(Box::new(OpenAiProvider::new(config)?))
@@ -1304,14 +1304,14 @@ impl LlmClientFactory {
 
 ## 8. 统一错误处理 (error.rs)
 
-### 8.1 BrainError 枚举
+### 8.1 SkerryError 枚举
 
 ```rust
 use std::fmt;
 
 /// 全局统一错误类型
 #[derive(Debug)]
-pub enum BrainError {
+pub enum SkerryError {
     // ── 配置与启动 ──
     ConfigError(String),
 
@@ -1348,65 +1348,65 @@ pub enum BrainError {
     Internal(String),
 }
 
-impl fmt::Display for BrainError {
+impl fmt::Display for SkerryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            BrainError::ConfigError(msg) => write!(f, "配置错误: {msg}"),
-            BrainError::VaultNotFound(p) => write!(f, "Vault 不存在: {:?}", p),
-            BrainError::NoteNotFound(p) => write!(f, "笔记不存在: {:?}", p),
-            BrainError::ParseError { path, detail } =>
+            SkerryError::ConfigError(msg) => write!(f, "配置错误: {msg}"),
+            SkerryError::VaultNotFound(p) => write!(f, "Vault 不存在: {:?}", p),
+            SkerryError::NoteNotFound(p) => write!(f, "笔记不存在: {:?}", p),
+            SkerryError::ParseError { path, detail } =>
                 write!(f, "解析错误 {:?}: {detail}", path),
-            BrainError::ObsidianApiError(msg) => write!(f, "Obsidian API 错误: {msg}"),
-            BrainError::RepoNotFound(p) => write!(f, "仓库不存在: {:?}", p),
-            BrainError::GitError { path, detail } =>
+            SkerryError::ObsidianApiError(msg) => write!(f, "Obsidian API 错误: {msg}"),
+            SkerryError::RepoNotFound(p) => write!(f, "仓库不存在: {:?}", p),
+            SkerryError::GitError { path, detail } =>
                 write!(f, "Git 错误 {:?}: {detail}", path),
-            BrainError::LlmApiError { provider, detail } =>
+            SkerryError::LlmApiError { provider, detail } =>
                 write!(f, "LLM 错误 [{provider}]: {detail}"),
-            BrainError::FetchError { url, detail } =>
+            SkerryError::FetchError { url, detail } =>
                 write!(f, "抓取错误 [{url}]: {detail}"),
-            BrainError::IoError(e) => write!(f, "IO 错误: {e}"),
-            BrainError::Internal(msg) => write!(f, "内部错误: {msg}"),
+            SkerryError::IoError(e) => write!(f, "IO 错误: {e}"),
+            SkerryError::Internal(msg) => write!(f, "内部错误: {msg}"),
         }
     }
 }
 
-impl std::error::Error for BrainError {}
+impl std::error::Error for SkerryError {}
 ```
 
 ### 8.2 From 转换
 
 ```rust
-impl From<std::io::Error> for BrainError {
-    fn from(e: std::io::Error) -> Self { BrainError::IoError(e) }
+impl From<std::io::Error> for SkerryError {
+    fn from(e: std::io::Error) -> Self { SkerryError::IoError(e) }
 }
 
-impl From<rusqlite::Error> for BrainError {
+impl From<rusqlite::Error> for SkerryError {
     fn from(e: rusqlite::Error) -> Self {
-        BrainError::Internal(format!("SQLite 错误: {e}"))
+        SkerryError::Internal(format!("SQLite 错误: {e}"))
     }
 }
 
-impl From<reqwest::Error> for BrainError {
+impl From<reqwest::Error> for SkerryError {
     fn from(e: reqwest::Error) -> Self {
         if e.is_timeout() {
-            BrainError::Internal(format!("HTTP 超时: {e}"))
+            SkerryError::Internal(format!("HTTP 超时: {e}"))
         } else if e.is_connect() {
-            BrainError::Internal(format!("连接失败: {e}"))
+            SkerryError::Internal(format!("连接失败: {e}"))
         } else {
-            BrainError::Internal(format!("HTTP 错误: {e}"))
+            SkerryError::Internal(format!("HTTP 错误: {e}"))
         }
     }
 }
 
-impl From<serde_json::Error> for BrainError {
+impl From<serde_json::Error> for SkerryError {
     fn from(e: serde_json::Error) -> Self {
-        BrainError::Internal(format!("JSON 错误: {e}"))
+        SkerryError::Internal(format!("JSON 错误: {e}"))
     }
 }
 
-impl From<git2::Error> for BrainError {
+impl From<git2::Error> for SkerryError {
     fn from(e: git2::Error) -> Self {
-        BrainError::GitError {
+        SkerryError::GitError {
             path: std::path::PathBuf::from("unknown"),
             detail: e.to_string(),
         }
@@ -1417,28 +1417,28 @@ impl From<git2::Error> for BrainError {
 ### 8.3 错误码映射
 
 ```rust
-impl BrainError {
+impl SkerryError {
     pub fn error_code(&self) -> &'static str {
         match self {
-            BrainError::ConfigError(_) => "CONFIG_ERROR",
-            BrainError::VaultNotFound(_) => "VAULT_NOT_FOUND",
-            BrainError::NoteNotFound(_) => "NOTE_NOT_FOUND",
-            BrainError::ParseError { .. } => "PARSE_ERROR",
-            BrainError::ObsidianApiError(_) => "OBSIDIAN_API_ERROR",
-            BrainError::RepoNotFound(_) => "REPO_NOT_FOUND",
-            BrainError::GitError { .. } => "GIT_ERROR",
-            BrainError::LlmApiError { .. } => "LLM_API_ERROR",
-            BrainError::FetchError { .. } => "FETCH_ERROR",
-            BrainError::IoError(_) => "IO_ERROR",
-            BrainError::Internal(_) => "INTERNAL_ERROR",
+            SkerryError::ConfigError(_) => "CONFIG_ERROR",
+            SkerryError::VaultNotFound(_) => "VAULT_NOT_FOUND",
+            SkerryError::NoteNotFound(_) => "NOTE_NOT_FOUND",
+            SkerryError::ParseError { .. } => "PARSE_ERROR",
+            SkerryError::ObsidianApiError(_) => "OBSIDIAN_API_ERROR",
+            SkerryError::RepoNotFound(_) => "REPO_NOT_FOUND",
+            SkerryError::GitError { .. } => "GIT_ERROR",
+            SkerryError::LlmApiError { .. } => "LLM_API_ERROR",
+            SkerryError::FetchError { .. } => "FETCH_ERROR",
+            SkerryError::IoError(_) => "IO_ERROR",
+            SkerryError::Internal(_) => "INTERNAL_ERROR",
         }
     }
 
     pub fn is_degradable(&self) -> bool {
         matches!(self,
-            BrainError::ObsidianApiError(_)
-            | BrainError::LlmApiError { .. }
-            | BrainError::FetchError { .. }
+            SkerryError::ObsidianApiError(_)
+            | SkerryError::LlmApiError { .. }
+            | SkerryError::FetchError { .. }
         )
     }
 }
@@ -1463,7 +1463,7 @@ config/<指定路径>.toml ── 用户覆盖
 config/local.toml ────── 本地覆盖（不入版本控制）
   │
   ▼
-环境变量 OBRAIN_* ────── 运行时覆盖
+环境变量 SKERRY_* ────── 运行时覆盖
   │
   ▼
 serde deserialize ────── 类型校验
@@ -1673,7 +1673,7 @@ async fn test_obsidian_client_read_file() {
 
 ```toml
 [package]
-name = "obsidian-brain"
+name = "skerry"
 version = "0.1.0"
 edition = "2021"
 

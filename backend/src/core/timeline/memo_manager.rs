@@ -4,7 +4,7 @@ use rusqlite::{params, Connection};
 use std::sync::Arc;
 use uuid::Uuid;
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::infra::sqlite_store::SqliteStore;
 use crate::infra::timeline_images::TimelineImages;
 use crate::models::timeline::{BrowseTimelineRequest, Memo, MemoCreateRequest, MemoQuery};
@@ -23,18 +23,18 @@ impl MemoManager {
         Self { db, images }
     }
 
-    fn validate(&self, request: &MemoCreateRequest, old: &[String]) -> Result<(), BrainError> {
+    fn validate(&self, request: &MemoCreateRequest, old: &[String]) -> Result<(), SkerryError> {
         if request.content.trim().is_empty() && request.images.is_empty() {
-            return Err(BrainError::MemoValidation("请填写内容或添加图片".into()));
+            return Err(SkerryError::MemoValidation("请填写内容或添加图片".into()));
         }
         if request.content.len() > 100_000 || request.images.len() > 9 || request.tags.len() > 30 {
-            return Err(BrainError::MemoValidation(
+            return Err(SkerryError::MemoValidation(
                 "内容过长、图片超过 9 张或标签超过 30 个".into(),
             ));
         }
         for path in &request.images {
             if !old.contains(path) && self.images.asset(path).is_err() {
-                return Err(BrainError::MemoValidation(format!(
+                return Err(SkerryError::MemoValidation(format!(
                     "图片不存在或尚未完成上传: {path}"
                 )));
             }
@@ -42,7 +42,7 @@ impl MemoManager {
         Ok(())
     }
 
-    pub async fn create_memo(&self, request: MemoCreateRequest) -> Result<Memo, BrainError> {
+    pub async fn create_memo(&self, request: MemoCreateRequest) -> Result<Memo, SkerryError> {
         let _guard = self.images.mutation.lock().await;
         self.validate(&request, &[])?;
         let now = Utc::now();
@@ -65,12 +65,12 @@ impl MemoManager {
         Ok(memo)
     }
 
-    pub fn get_memo(&self, id: &str) -> Result<Memo, BrainError> {
+    pub fn get_memo(&self, id: &str) -> Result<Memo, SkerryError> {
         let rows = self.db.query_memos("SELECT id,timestamp,date,content,images,tags,file_path,created_at,revision FROM memos WHERE id=?", &[id.into()])?;
         rows.into_iter()
             .next()
             .map(|r| self.row_to_memo(r))
-            .ok_or_else(|| BrainError::MemoNotFound(id.into()))
+            .ok_or_else(|| SkerryError::MemoNotFound(id.into()))
     }
 
     pub async fn update_memo(
@@ -78,7 +78,7 @@ impl MemoManager {
         id: &str,
         revision: i64,
         request: MemoCreateRequest,
-    ) -> Result<Memo, BrainError> {
+    ) -> Result<Memo, SkerryError> {
         let _guard = self.images.mutation.lock().await;
         let old = self.get_memo(id)?;
         self.validate(&request, &old.images)?;
@@ -90,7 +90,7 @@ impl MemoManager {
             ..old.clone()
         };
         self.db.transaction(|conn| {
-            if conn.execute("UPDATE memos SET content=?1,images=?2,tags=?3,revision=revision+1 WHERE id=?4 AND revision=?5",params![updated.content,json(&updated.images)?,json(&updated.tags)?,id,revision])? !=1 { return Err(BrainError::MemoConflict("小记已被修改，请刷新后重试".into())); }
+            if conn.execute("UPDATE memos SET content=?1,images=?2,tags=?3,revision=revision+1 WHERE id=?4 AND revision=?5",params![updated.content,json(&updated.images)?,json(&updated.tags)?,id,revision])? !=1 { return Err(SkerryError::MemoConflict("小记已被修改，请刷新后重试".into())); }
             queue_old_images(conn,&old)?;
             publish_references(conn,&updated)?;
             Ok(())
@@ -102,7 +102,7 @@ impl MemoManager {
         Ok(updated)
     }
 
-    pub async fn delete_memo(&self, id: &str, revision: i64) -> Result<u64, BrainError> {
+    pub async fn delete_memo(&self, id: &str, revision: i64) -> Result<u64, SkerryError> {
         let _guard = self.images.mutation.lock().await;
         let old = self.get_memo(id)?;
         self.db.transaction(|conn| {
@@ -111,7 +111,7 @@ impl MemoManager {
                 params![id, revision],
             )? != 1
             {
-                return Err(BrainError::MemoConflict(
+                return Err(SkerryError::MemoConflict(
                     "小记已被修改，请刷新后重试".into(),
                 ));
             }
@@ -122,7 +122,7 @@ impl MemoManager {
     }
 
     /// 统计小记总数
-    pub fn count_memos(&self) -> Result<u32, BrainError> {
+    pub fn count_memos(&self) -> Result<u32, SkerryError> {
         self.db.count_memos()
     }
 
@@ -130,7 +130,7 @@ impl MemoManager {
     pub async fn browse_timeline(
         &self,
         request: BrowseTimelineRequest,
-    ) -> Result<Vec<Memo>, BrainError> {
+    ) -> Result<Vec<Memo>, SkerryError> {
         let mut sql = String::from(
             "SELECT id, timestamp, date, content, images, tags, file_path, created_at, revision FROM memos WHERE 1=1",
         );
@@ -156,7 +156,7 @@ impl MemoManager {
     }
 
     /// 搜索小记
-    pub async fn search_memos(&self, query: MemoQuery) -> Result<Vec<Memo>, BrainError> {
+    pub async fn search_memos(&self, query: MemoQuery) -> Result<Vec<Memo>, SkerryError> {
         let mut sql = String::from(
             "SELECT id, timestamp, date, content, images, tags, file_path, created_at, revision FROM memos WHERE (content LIKE ? OR tags LIKE ?)",
         );
@@ -222,11 +222,11 @@ impl MemoManager {
     }
 }
 
-fn json(items: &[String]) -> Result<String, BrainError> {
-    serde_json::to_string(items).map_err(|e| BrainError::Internal(e.to_string()))
+fn json(items: &[String]) -> Result<String, SkerryError> {
+    serde_json::to_string(items).map_err(|e| SkerryError::Internal(e.to_string()))
 }
 
-fn queue_old_images(conn: &Connection, memo: &Memo) -> Result<(), BrainError> {
+fn queue_old_images(conn: &Connection, memo: &Memo) -> Result<(), SkerryError> {
     for path in &memo.images {
         conn.execute(
             "INSERT OR IGNORE INTO timeline_image_gc(path) VALUES(?1)",
@@ -237,7 +237,7 @@ fn queue_old_images(conn: &Connection, memo: &Memo) -> Result<(), BrainError> {
     Ok(())
 }
 
-fn publish_references(conn: &Connection, memo: &Memo) -> Result<(), BrainError> {
+fn publish_references(conn: &Connection, memo: &Memo) -> Result<(), SkerryError> {
     for path in &memo.images {
         conn.execute("UPDATE timeline_images SET pending=0 WHERE path=?1", [path])?;
         conn.execute("DELETE FROM timeline_image_gc WHERE path=?1", [path])?;

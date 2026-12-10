@@ -17,7 +17,7 @@ import {
   taskNeedsPolling,
 } from './wiki-acceptance.mjs'
 
-const workspace = '/tmp/obsidianbrain-wiki-acceptance.example'
+const workspace = '/tmp/skerry-wiki-acceptance.example'
 const book = { id: acceptanceBookId(workspace), path: path.join(workspace, 'sources') }
 const health = { storage: { path: workspace, exists: true } }
 
@@ -70,7 +70,7 @@ test('mutations require a matching storage root and an empty or owned bookshelf'
 })
 
 test('health paths are canonicalized so macOS temporary directory aliases match safely', async t => {
-  const temporary = await mkdtemp(path.join(os.tmpdir(), 'obsidianbrain-wiki-acceptance.test.'))
+  const temporary = await mkdtemp(path.join(os.tmpdir(), 'skerry-wiki-acceptance.test.'))
   t.after(() => rm(temporary, { recursive: true, force: true }))
   const alias = path.join(temporary, 'alias')
   await symlink(temporary, alias)

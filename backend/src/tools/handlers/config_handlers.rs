@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::tools::definitions;
 use crate::tools::traits::ToolHandler;
 use crate::AppContext;
@@ -29,7 +29,7 @@ impl ToolHandler for GetConfigHandler {
         "system"
     }
 
-    async fn handle(&self, _args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, _args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let config = &ctx.config;
         let mut data = json!({"llm":{
             "provider":config.llm.provider,"model":config.llm.model,"api_key":"",
@@ -39,7 +39,7 @@ impl ToolHandler for GetConfigHandler {
         }});
         if let Some(cached) = ctx.db.get_state(CONFIG_KEY)? {
             let saved: Value = serde_json::from_str(&cached)
-                .map_err(|e| BrainError::ConfigError(e.to_string()))?;
+                .map_err(|e| SkerryError::ConfigError(e.to_string()))?;
             if let Some(llm) = saved.get("llm").and_then(Value::as_object) {
                 if let Some(current) = data["llm"].as_object_mut() {
                     current.extend(llm.clone());
@@ -71,7 +71,7 @@ impl ToolHandler for SaveConfigHandler {
         "system"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         if let Some(mb) = args
             .get("timeline")
             .and_then(|v| v.get("cache_limit_mb"))
@@ -87,7 +87,7 @@ impl ToolHandler for SaveConfigHandler {
             .get_state(CONFIG_KEY)?
             .map(|v| serde_json::from_str::<Value>(&v))
             .transpose()
-            .map_err(|e| BrainError::ConfigError(e.to_string()))?
+            .map_err(|e| SkerryError::ConfigError(e.to_string()))?
             .unwrap_or_else(|| json!({}));
         if let Some(llm) = args.get("llm") {
             let old_key = saved.get("llm").and_then(|l| l.get("api_key")).cloned();
@@ -149,7 +149,7 @@ impl ToolHandler for VerifyLlmHandler {
         "system"
     }
 
-    async fn handle(&self, args: Value, _ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, _ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let mut config = crate::config::LlmConfig::default();
         if let Some(p) = args.get("provider").and_then(|v| v.as_str()) {
             config.provider = p.to_string();
@@ -170,7 +170,7 @@ impl ToolHandler for VerifyLlmHandler {
         // Create provider
         let provider =
             crate::infra::llm_client::LlmClientFactory::create(&config).map_err(|e| {
-                BrainError::LlmApiError {
+                SkerryError::LlmApiError {
                     provider: config.provider.clone(),
                     detail: format!("创建 LLM 客户端失败: {e}"),
                 }

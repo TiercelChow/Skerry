@@ -7,7 +7,7 @@ use super::{
     estimated_tokens, hash_text, model_json, retryable_topic_error, topic_output_budget,
     BookWikiService, MAX_PLAN_INPUT_TOKENS, WIKI_EDITORIAL_RULES,
 };
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::infra::book_wiki_store::topic_id;
 use crate::models::book_wiki::{KnowledgeBaseSummary, RuntimeProfile};
 use crate::models::wiki_topics::{
@@ -164,7 +164,7 @@ impl BookWikiService {
         build: &TopicBookBuild,
         baseline: &mut Vec<TopicSourceStamp>,
         previous: &[TopicSourceStamp],
-    ) -> Result<UpdatedPages, BrainError> {
+    ) -> Result<UpdatedPages, SkerryError> {
         let base_id = &context.base.id;
         let unavailable: HashSet<_> = build
             .sources
@@ -332,7 +332,7 @@ impl BookWikiService {
                     let record = pages
                         .iter_mut()
                         .find(|page| page.page_id == page_id)
-                        .ok_or_else(|| BrainError::Internal("来源分配后主题页消失".into()))?;
+                        .ok_or_else(|| SkerryError::Internal("来源分配后主题页消失".into()))?;
                     record.revision_id = None;
                     if !affected.contains(&page_id) {
                         affected.push(page_id);
@@ -433,7 +433,7 @@ impl BookWikiService {
         &self,
         known_revision: Option<&str>,
         current: Option<&TopicPage>,
-    ) -> Result<bool, BrainError> {
+    ) -> Result<bool, SkerryError> {
         let Some((page, draft)) =
             current.and_then(|page| page.draft.as_ref().map(|draft| (page, draft)))
         else {
@@ -457,7 +457,7 @@ impl BookWikiService {
         edit: &SourceEdit<'_>,
         pages: &[String],
         titles: &HashMap<String, String>,
-    ) -> Result<Value, BrainError> {
+    ) -> Result<Value, SkerryError> {
         let current = self
             .store
             .topic_book_source_text(base_id, &edit.source.version)?;
@@ -504,10 +504,10 @@ impl BookWikiService {
         batch: &[usize],
         titles: &HashMap<String, String>,
         seen_ids: &HashSet<String>,
-    ) -> Result<UpdateResponse, BrainError> {
+    ) -> Result<UpdateResponse, SkerryError> {
         let prompt = update_prompt(context, materials, catalogue);
         if estimated_tokens(&prompt) > update_input_limit(context.profile) {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "来源变化和主题目录超出当前模型的规划空间".into(),
             ));
         }
@@ -592,10 +592,10 @@ fn parse_routes(
     batch: &[usize],
     titles: &HashMap<String, String>,
     seen_ids: &HashSet<String>,
-) -> Result<UpdateResponse, BrainError> {
+) -> Result<UpdateResponse, SkerryError> {
     let (value, _) = model_json::single_json_object(answer)?;
     let result: UpdateResponse = serde_json::from_value(value).map_err(|error| {
-        BrainError::KnowledgeValidation(format!("来源变更计划格式有误：{error}"))
+        SkerryError::KnowledgeValidation(format!("来源变更计划格式有误：{error}"))
     })?;
     let mut received = HashSet::new();
     let mut ids = seen_ids.clone();
@@ -614,7 +614,7 @@ fn parse_routes(
                 .iter()
                 .any(|id| !titles.contains_key(id) || !targets.insert(id))
         {
-            return Err(BrainError::KnowledgeValidation(format!(
+            return Err(SkerryError::KnowledgeValidation(format!(
                 "原文 {} 的更新目标或理由无效",
                 route.source
             )));
@@ -633,7 +633,7 @@ fn parse_routes(
                         || !links.insert(&link.page_id)
                 })
             {
-                return Err(BrainError::KnowledgeValidation(format!(
+                return Err(SkerryError::KnowledgeValidation(format!(
                     "新增主题「{}」的标题、范围或阅读关系无效",
                     page.title
                 )));
@@ -641,7 +641,7 @@ fn parse_routes(
         }
     }
     if received.len() != batch.len() {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "来源维护计划遗漏了变化的原文".into(),
         ));
     }

@@ -909,7 +909,7 @@ git commit -m "docs(tasks): record wave-2 drawer and activity interactions"
 ### Task 6: 验证与构建产物
 
 **Files:**
-- Build: `frontend/dist_new/`（vite 产物）、`backend/target/release/obsidian-brain`（rust-embed 嵌入新前端）
+- Build: `frontend/dist_new/`（vite 产物）、`backend/target/release/skerry`（rust-embed 嵌入新前端）
 
 **Interfaces:**
 - Consumes: Task 1-5 的全部提交。

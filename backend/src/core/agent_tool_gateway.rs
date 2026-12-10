@@ -2,7 +2,7 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::infra::book_wiki_store::{AdaptiveRunBudget, AgentCapabilityGrant, BookWikiStore};
 
 pub const AGENT_KNOWLEDGE_TOOLS: &[&str] = &[
@@ -177,14 +177,14 @@ pub fn call_agent_knowledge_tool(
     token: &str,
     tool: &str,
     arguments: Value,
-) -> Result<Value, BrainError> {
+) -> Result<Value, SkerryError> {
     if tool == AGENT_EXTERNAL_RESEARCH_TOOL {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "外部研究工具必须通过异步 MCP 网关调用".to_string(),
         ));
     }
     if !AGENT_KNOWLEDGE_TOOLS.contains(&tool) {
-        return Err(BrainError::KnowledgeValidation(format!(
+        return Err(SkerryError::KnowledgeValidation(format!(
             "未知的 Agent 知识工具: {tool}"
         )));
     }
@@ -300,7 +300,7 @@ pub fn call_agent_knowledge_tool(
             if matches!(entry.entry.status.as_str(), "stale" | "archived")
                 || entry.source_impact_count > 0
             {
-                return Err(BrainError::KnowledgeValidation("该知识的来源或依赖需要复核，不能作为当前证据；请检索当前编译知识或读取当前原文。历史正文可在 Wiki 工作台查看。".into()));
+                return Err(SkerryError::KnowledgeValidation("该知识的来源或依赖需要复核，不能作为当前证据；请检索当前编译知识或读取当前原文。历史正文可在 Wiki 工作台查看。".into()));
             }
             let total_chars = entry.content_md.chars().count();
             let offset = args.offset_chars.unwrap_or(0).min(total_chars);
@@ -317,7 +317,7 @@ pub fn call_agent_knowledge_tool(
             entry.citations.truncate(50);
             entry.versions.clear();
             let mut result = serde_json::to_value(entry)
-                .map_err(|error| BrainError::Internal(format!("知识条目序列化失败: {error}")))?;
+                .map_err(|error| SkerryError::Internal(format!("知识条目序列化失败: {error}")))?;
             result["offset_chars"] = json!(offset);
             result["total_chars"] = json!(total_chars);
             result["has_more"] = json!(offset.saturating_add(max_chars) < total_chars);
@@ -328,24 +328,24 @@ pub fn call_agent_knowledge_tool(
             let args: ResearchSectionArgs = parse_arguments(arguments)?;
             let run = store.get_agent_run(&grant.run_id)?;
             if run.input["research_stage_key"] != "synthesis" {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "仅综合阶段可读取本任务的保存章节".into(),
                 ));
             }
             let task_id = run.input["knowledge_task_id"].as_str().ok_or_else(|| {
-                BrainError::KnowledgeValidation("章节读取缺少当前任务范围".into())
+                SkerryError::KnowledgeValidation("章节读取缺少当前任务范围".into())
             })?;
             let task = store.get_task(task_id)?;
             require_scope(&grant, &task.knowledge_base_id)?;
             if let Some(chapter) = args.question_id.strip_prefix("author:") {
                 let checkpoint = &run.input["research_author_checkpoint"];
                 if checkpoint["slot"] != "edit" {
-                    return Err(BrainError::KnowledgeValidation(
+                    return Err(SkerryError::KnowledgeValidation(
                         "长报告章节只在全文编辑阶段开放".into(),
                     ));
                 }
                 let generation = checkpoint["generation"].as_str().ok_or_else(|| {
-                    BrainError::KnowledgeValidation("全文编辑缺少成稿版本".into())
+                    SkerryError::KnowledgeValidation("全文编辑缺少成稿版本".into())
                 })?;
                 return store.read_research_author_chapter_page(
                     task_id,
@@ -366,12 +366,12 @@ pub fn call_agent_knowledge_tool(
             let args: ResearchManifestArgs = parse_arguments(arguments)?;
             let run = store.get_agent_run(&grant.run_id)?;
             if run.input["research_stage_key"] != "synthesis" {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "仅综合阶段可读取本任务的完整发现矩阵".into(),
                 ));
             }
             let task_id = run.input["knowledge_task_id"].as_str().ok_or_else(|| {
-                BrainError::KnowledgeValidation("综合矩阵读取缺少当前任务范围".into())
+                SkerryError::KnowledgeValidation("综合矩阵读取缺少当前任务范围".into())
             })?;
             let task = store.get_task(task_id)?;
             require_scope(&grant, &task.knowledge_base_id)?;
@@ -385,13 +385,13 @@ pub fn call_agent_knowledge_tool(
         "knowledge_get_research_baseline" => {
             let args: ResearchBaselineArgs = parse_arguments(arguments)?;
             let run = store.get_agent_run(&grant.run_id)?;
-            let task = run.input["knowledge_task_id"]
-                .as_str()
-                .ok_or_else(|| BrainError::KnowledgeValidation("当前Run没有研究任务身份".into()))?;
+            let task = run.input["knowledge_task_id"].as_str().ok_or_else(|| {
+                SkerryError::KnowledgeValidation("当前Run没有研究任务身份".into())
+            })?;
             let stage_key = run.input["research_stage_key"].as_str().unwrap_or_default();
             let question = if let Some(question) = stage_key.strip_prefix("section:") {
                 if args.question_id.as_deref().is_some_and(|id| id != question) {
-                    return Err(BrainError::KnowledgeValidation(
+                    return Err(SkerryError::KnowledgeValidation(
                         "章节不能读取其他主题的冻结基线".into(),
                     ));
                 }
@@ -401,12 +401,12 @@ pub fn call_agent_knowledge_tool(
                     .as_deref()
                     .filter(|id| !id.is_empty())
                     .ok_or_else(|| {
-                        BrainError::KnowledgeValidation(
+                        SkerryError::KnowledgeValidation(
                             "综合读取冻结基线必须指定本任务的question_id".into(),
                         )
                     })?
             } else {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "仅研究章节或综合可读取本任务冻结基线".into(),
                 ));
             };
@@ -452,12 +452,12 @@ pub fn call_agent_knowledge_tool(
                 args.deliverable_type.as_deref().unwrap_or("report"),
             )?;
             serde_json::to_value(task)
-                .map_err(|error| BrainError::Internal(format!("研究任务序列化失败: {error}")))
+                .map_err(|error| SkerryError::Internal(format!("研究任务序列化失败: {error}")))
         }
         "knowledge_report_progress" => {
             let args: ReportProgressArgs = parse_arguments(arguments)?;
             if !(0.0..=100.0).contains(&args.percent) {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "Agent 进度必须在 0 到 100 之间".to_string(),
                 ));
             }
@@ -469,7 +469,7 @@ pub fn call_agent_knowledge_tool(
                 &json!({ "percent": args.percent }),
             )?;
             serde_json::to_value(event)
-                .map_err(|error| BrainError::Internal(format!("进度事件序列化失败: {error}")))
+                .map_err(|error| SkerryError::Internal(format!("进度事件序列化失败: {error}")))
         }
         _ => unreachable!("agent tool allowlist and dispatcher must stay aligned"),
     }
@@ -499,13 +499,13 @@ fn object_schema(properties: Value, required: &[&str]) -> Value {
     })
 }
 
-fn parse_arguments<T: DeserializeOwned>(arguments: Value) -> Result<T, BrainError> {
+fn parse_arguments<T: DeserializeOwned>(arguments: Value) -> Result<T, SkerryError> {
     serde_json::from_value(arguments).map_err(|error| {
-        BrainError::KnowledgeValidation(format!("Agent 工具参数校验失败: {error}"))
+        SkerryError::KnowledgeValidation(format!("Agent 工具参数校验失败: {error}"))
     })
 }
 
-fn require_scope(grant: &AgentCapabilityGrant, base_id: &str) -> Result<(), BrainError> {
+fn require_scope(grant: &AgentCapabilityGrant, base_id: &str) -> Result<(), SkerryError> {
     if grant
         .knowledge_base_ids
         .iter()
@@ -513,16 +513,16 @@ fn require_scope(grant: &AgentCapabilityGrant, base_id: &str) -> Result<(), Brai
     {
         Ok(())
     } else {
-        Err(BrainError::KnowledgeValidation(
+        Err(SkerryError::KnowledgeValidation(
             "Agent 工具不能访问未授权的知识库".to_string(),
         ))
     }
 }
 
-fn validate_query(query: &str) -> Result<(), BrainError> {
+fn validate_query(query: &str) -> Result<(), SkerryError> {
     let query = query.trim();
     if query.is_empty() || query.chars().count() > 2_000 {
-        Err(BrainError::KnowledgeValidation(
+        Err(SkerryError::KnowledgeValidation(
             "Agent 检索词不能为空且不能超过 2000 个字符".to_string(),
         ))
     } else {

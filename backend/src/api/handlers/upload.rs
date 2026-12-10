@@ -1,4 +1,4 @@
-use crate::{error::BrainError, AppContext};
+use crate::{error::SkerryError, AppContext};
 use axum::extract::{Multipart, Path, State};
 use axum::http::header;
 use axum::response::{IntoResponse, Json, Response};
@@ -9,28 +9,28 @@ use std::sync::Arc;
 pub async fn upload_images(
     State(ctx): State<Arc<AppContext>>,
     mut multipart: Multipart,
-) -> Result<Json<Value>, BrainError> {
+) -> Result<Json<Value>, SkerryError> {
     let mut paths = Vec::new();
     let upload = async {
         while let Some(field) = multipart
             .next_field()
             .await
-            .map_err(|e| BrainError::MemoValidation(format!("读取上传内容失败: {e}")))?
+            .map_err(|e| SkerryError::MemoValidation(format!("读取上传内容失败: {e}")))?
         {
             if field.name() != Some("images") {
-                return Err(BrainError::MemoValidation("仅接受 images 图片字段".into()));
+                return Err(SkerryError::MemoValidation("仅接受 images 图片字段".into()));
             }
             if paths.len() >= 9 {
-                return Err(BrainError::MemoValidation("一次最多上传 9 张图片".into()));
+                return Err(SkerryError::MemoValidation("一次最多上传 9 张图片".into()));
             }
             let bytes = field
                 .bytes()
                 .await
-                .map_err(|e| BrainError::MemoValidation(format!("读取图片失败: {e}")))?;
+                .map_err(|e| SkerryError::MemoValidation(format!("读取图片失败: {e}")))?;
             paths.push(ctx.memo_manager.images.upload(&bytes).await?);
         }
         if paths.is_empty() {
-            return Err(BrainError::MemoValidation("没有图片".into()));
+            return Err(SkerryError::MemoValidation("没有图片".into()));
         }
         Ok(())
     }
@@ -47,7 +47,7 @@ pub async fn upload_images(
 pub async fn serve_image(
     State(ctx): State<Arc<AppContext>>,
     Path(path): Path<String>,
-) -> Result<Response, BrainError> {
+) -> Result<Response, SkerryError> {
     let (bytes, mime) = ctx.memo_manager.images.original(&path).await?;
     Ok(image_response(bytes, mime))
 }
@@ -55,7 +55,7 @@ pub async fn serve_image(
 pub async fn serve_thumbnail(
     State(ctx): State<Arc<AppContext>>,
     Path(path): Path<String>,
-) -> Result<Response, BrainError> {
+) -> Result<Response, SkerryError> {
     let (bytes, mime) = ctx.memo_manager.images.thumbnail(&path).await?;
     Ok(image_response(bytes, mime))
 }

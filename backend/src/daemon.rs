@@ -34,27 +34,31 @@ pub fn is_running() -> bool {
     }
 }
 
-/// 命令名是否属于 ObsidianBrain：安装名为 obsidian-brain，
-/// 测试二进制名会把连字符换成下划线，统一归一化后再匹配。
-fn is_brain_command(command: &str) -> bool {
-    command.replace('_', "-").contains("obsidian-brain")
+/// Identify Skerry by basename, including Cargo test binaries.
+fn is_skerry_command(command: &str) -> bool {
+    let name = command.rsplit(['/', '\\']).next().unwrap_or_default();
+    let name = name.strip_suffix(".exe").unwrap_or(name).replace('_', "-");
+    name == "skerry"
+        || name.strip_prefix("skerry-").is_some_and(|hash| {
+            hash.len() == 16 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
 }
 
-/// 端口上属于 ObsidianBrain 的监听进程 PID（用于 PID 文件丢失时的 stop 回退）。
-fn brain_listener_pids(port: u16) -> Vec<i32> {
+/// Skerry listener PIDs, used when the PID file is missing.
+fn skerry_listener_pids(port: u16) -> Vec<i32> {
     port_listeners(port)
         .into_iter()
-        .filter(|(_, command)| is_brain_command(command))
+        .filter(|(_, command)| is_skerry_command(command))
         .map(|(pid, _)| pid)
         .collect()
 }
 
 /// stop 的目标进程：PID 文件指向存活进程时优先信任它；
-/// 文件缺失或指向死进程时回退到端口发现（只匹配 ObsidianBrain 自己的进程）。
+/// 文件缺失或指向死进程时回退到端口发现（只匹配 Skerry）。
 fn stop_targets(pid: Option<i32>, port: u16) -> Vec<i32> {
     match pid.filter(|pid| is_process_running(*pid)) {
         Some(pid) => vec![pid],
-        None => brain_listener_pids(port),
+        None => skerry_listener_pids(port),
     }
 }
 
@@ -70,7 +74,7 @@ pub fn port_conflict_message(port: u16) -> Option<String> {
         .collect::<Vec<_>>()
         .join("、");
     Some(format!(
-        "端口 {port} 已被 {detail} 占用；请先执行 obsidian-brain stop 或 kill 上述进程"
+        "端口 {port} 已被 {detail} 占用；请先执行 skerry stop 或 kill 上述进程"
     ))
 }
 
@@ -188,7 +192,7 @@ mod platform {
         let targets = stop_targets(read_pid(), port);
         if targets.is_empty() {
             remove_pid();
-            // PID 文件失联但端口上有非 ObsidianBrain 进程时，给出可诊断的报错
+            // PID 文件失联但端口上有其他进程时，给出可诊断的报错
             if let Some(message) = port_conflict_message(port) {
                 return Err(io::Error::other(message));
             }
@@ -287,12 +291,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_is_brain_command_accepts_hyphen_and_underscore_binary_names() {
-        assert!(is_brain_command("obsidian-brain"));
-        assert!(is_brain_command("obsidian_brain-63508b9f40434a21"));
-        assert!(!is_brain_command("nginx"));
-        assert!(!is_brain_command("python3"));
-        assert!(!is_brain_command(""));
+    fn test_is_skerry_command_accepts_hyphen_and_underscore_binary_names() {
+        assert!(is_skerry_command("skerry"));
+        assert!(is_skerry_command("/Users/person/.local/bin/skerry"));
+        assert!(is_skerry_command("C:\\Apps\\skerry.exe"));
+        assert!(is_skerry_command("skerry-63508b9f40434a21"));
+        assert!(!is_skerry_command("obsidian-brain"));
+        assert!(!is_skerry_command("obsidian_brain-63508b9f40434a21"));
+        assert!(!is_skerry_command("nginx"));
+        assert!(!is_skerry_command("python3"));
+        assert!(!is_skerry_command(""));
+        assert!(!is_skerry_command("/apps/skerry/python3"));
+        assert!(!is_skerry_command("not-skerry"));
+        assert!(!is_skerry_command("skerry-helper"));
+        assert!(!is_skerry_command("not-obsidian-brain"));
     }
 
     #[cfg(unix)]
@@ -322,7 +334,7 @@ mod tests {
         assert!(
             found
                 .iter()
-                .any(|(pid, command)| *pid == own && is_brain_command(command)),
+                .any(|(pid, command)| *pid == own && is_skerry_command(command)),
             "expected own pid {own} among {found:?}"
         );
     }

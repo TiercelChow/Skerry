@@ -8,7 +8,7 @@
 
 ## 1. 环境与修复范围
 
-继续使用独立 `19988` 实例、`/private/tmp/obsidianbrain-wiki-acceptance.Y13fGt`，书籍仅为八篇虚构北辰 Cache 材料，Obsidian 和文件监控禁用。供应商 `acceptance-bailian-y13fgt`、百炼兼容协议、`deepseek-v4.1-flash`、Harness `0.1.5-rc.1` 保持不变；未声明模型容量仍按应用规划值处理，不能当作供应商的 1M 能力证明。凭据仅进入进程环境，不保存在仓库或本记录。
+继续使用独立 `19988` 实例、`/private/tmp/skerry-wiki-acceptance.Y13fGt`，书籍仅为八篇虚构北辰 Cache 材料，Obsidian 和文件监控禁用。供应商 `acceptance-bailian-y13fgt`、百炼兼容协议、`deepseek-v4.1-flash`、Harness `0.1.5-rc.1` 保持不变；未声明模型容量仍按应用规划值处理，不能当作供应商的 1M 能力证明。凭据仅进入进程环境，不保存在仓库或本记录。
 
 本轮解决的确定性缺陷：
 

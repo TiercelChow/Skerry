@@ -93,15 +93,15 @@ struct SavedPresentation {
 fn saved_for_edit(
     store: &BookWikiStore,
     artifact_id: &str,
-) -> Result<SavedPresentation, BrainError> {
+) -> Result<SavedPresentation, SkerryError> {
     let artifact = store.get_artifact(artifact_id)?;
     if artifact.artifact_type != "pptx" || artifact.validation_state != "valid" {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "需要一份已校验的 PPTX".into(),
         ));
     }
     let legacy =
-        || BrainError::KnowledgeValidation("这份演示没有保存逐页规划，请从报告生成新版".into());
+        || SkerryError::KnowledgeValidation("这份演示没有保存逐页规划，请从报告生成新版".into());
     let task_id = artifact.knowledge_task_id.clone().ok_or_else(legacy)?;
     let run = store.get_agent_run(artifact.agent_run_id.as_deref().ok_or_else(legacy)?)?;
     if run.knowledge_base_id.as_deref() != Some(artifact.knowledge_base_id.as_str())
@@ -122,7 +122,7 @@ fn saved_for_edit(
     let output = run.output.as_ref().ok_or_else(legacy)?;
     let spec = match output.get("presentation_spec") {
         Some(spec) => serde_json::from_value(spec.clone())
-            .map_err(|error| BrainError::Internal(format!("已保存的演示规格损坏: {error}")))?,
+            .map_err(|error| SkerryError::Internal(format!("已保存的演示规格损坏: {error}")))?,
         None => parse_saved_presentation_spec(
             output["answer"].as_str().ok_or_else(legacy)?,
             sources.len(),
@@ -142,7 +142,7 @@ fn outline_sections(
     ranges: Value,
     title: String,
     findings: &[ResearchFinding],
-) -> Result<Vec<PresentationOutlineSection>, BrainError> {
+) -> Result<Vec<PresentationOutlineSection>, SkerryError> {
     if ranges.is_null() {
         return Ok(vec![PresentationOutlineSection {
             title,
@@ -151,19 +151,19 @@ fn outline_sections(
         }]);
     }
     let sections: Vec<PresentationOutlineSection> = serde_json::from_value(ranges)
-        .map_err(|error| BrainError::Internal(format!("无法读取报告大纲: {error}")))?;
+        .map_err(|error| SkerryError::Internal(format!("无法读取报告大纲: {error}")))?;
     let mut next = 0;
     for section in &sections {
         if section.finding_start != next
             || section.finding_end < next
             || section.finding_end > findings.len()
         {
-            return Err(BrainError::Internal("报告大纲缺少完整的发现范围".into()));
+            return Err(SkerryError::Internal("报告大纲缺少完整的发现范围".into()));
         }
         next = section.finding_end;
     }
     if sections.is_empty() || next != findings.len() {
-        return Err(BrainError::Internal("报告大纲未覆盖全部章节发现".into()));
+        return Err(SkerryError::Internal("报告大纲未覆盖全部章节发现".into()));
     }
     Ok(sections)
 }
@@ -173,11 +173,11 @@ impl BookWikiService {
         &self,
         task_id: &str,
         request: PresentationPlanPreviewRequest,
-    ) -> Result<PresentationOutlinePreview, BrainError> {
+    ) -> Result<PresentationOutlinePreview, SkerryError> {
         request
             .pagination
             .validate()
-            .map_err(BrainError::KnowledgeValidation)?;
+            .map_err(SkerryError::KnowledgeValidation)?;
         self.store
             .require_current_presentation_report(task_id, &request.report_run_id)?;
         let task = self.store.get_task(task_id)?;
@@ -185,7 +185,7 @@ impl BookWikiService {
             .store
             .get_research_stage_content(task_id, "report", None)?;
         if report.content_run_id.as_deref() != Some(request.report_run_id.as_str()) {
-            return Err(BrainError::KnowledgeConflict(
+            return Err(SkerryError::KnowledgeConflict(
                 "研究报告已更新，请重新打开大纲".into(),
             ));
         }
@@ -213,7 +213,7 @@ impl BookWikiService {
     pub(crate) fn saved_presentation_outline(
         &self,
         artifact_id: &str,
-    ) -> Result<SavedPresentationOutline, BrainError> {
+    ) -> Result<SavedPresentationOutline, SkerryError> {
         let saved = saved_for_edit(&self.store, artifact_id)?;
         let read_only_reason = if saved.spec.schema_version != "2.0" {
             Some("此版本可浏览大纲，从报告生成新版后即可逐页编辑。".into())
@@ -225,7 +225,8 @@ impl BookWikiService {
             ) {
                 Ok(()) => None,
                 Err(
-                    BrainError::KnowledgeConflict(reason) | BrainError::KnowledgeValidation(reason),
+                    SkerryError::KnowledgeConflict(reason)
+                    | SkerryError::KnowledgeValidation(reason),
                 ) => Some(reason),
                 Err(error) => return Err(error),
             }
@@ -265,10 +266,10 @@ impl BookWikiService {
         &self,
         artifact_id: &str,
         request: PresentationPageEditRequest,
-    ) -> Result<KnowledgeArtifact, BrainError> {
+    ) -> Result<KnowledgeArtifact, SkerryError> {
         let mut saved = saved_for_edit(&self.store, artifact_id)?;
         if saved.report_run_id != request.report_run_id || saved.spec.schema_version != "2.0" {
-            return Err(BrainError::KnowledgeConflict(
+            return Err(SkerryError::KnowledgeConflict(
                 "逐页修订需要当前报告的新版演示".into(),
             ));
         }
@@ -295,7 +296,7 @@ impl BookWikiService {
 
         let original = self.artifact_path(artifact_id)?.0;
         if hash_file(&original)? != saved.artifact.content_hash {
-            return Err(BrainError::KnowledgeConflict(
+            return Err(SkerryError::KnowledgeConflict(
                 "PPTX 文件已修改，请从研究报告生成新版本".into(),
             ));
         }
@@ -314,7 +315,7 @@ impl BookWikiService {
             }
             let validation = validate_pptx(&staged)?;
             if validation.slide_count != saved.spec.slides.len() + 1 {
-                return Err(BrainError::KnowledgeConflict(
+                return Err(SkerryError::KnowledgeConflict(
                     "PPTX 文件页数与已保存的大纲不一致".into(),
                 ));
             }
@@ -329,14 +330,14 @@ impl BookWikiService {
                 ),
             });
             let mut details = serde_json::to_value(&quality)
-                .map_err(|error| BrainError::Internal(format!("无法保存演示校验结果: {error}")))?;
+                .map_err(|error| SkerryError::Internal(format!("无法保存演示校验结果: {error}")))?;
             if let Some(paging) = saved.artifact.validation_details.get("pagination") {
                 details["pagination"] = paging.clone();
             }
             details["edited_page"] = json!(request.page);
             details["revises_artifact_id"] = json!(saved.artifact.id);
             let spec = serde_json::to_value(&saved.spec)
-                .map_err(|error| BrainError::Internal(format!("无法保存逐页修订: {error}")))?;
+                .map_err(|error| SkerryError::Internal(format!("无法保存逐页修订: {error}")))?;
             let hash = hash_file(&staged)?;
             let size = std::fs::metadata(&staged)?.len() as i64;
             std::fs::rename(&staged, &destination)?;

@@ -1,8 +1,8 @@
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use chrono::{Local, NaiveDate};
 
 /// Browser calendar day; parsing must round-trip to reject ambiguous dates.
-pub fn overview_date(value: Option<&str>) -> Result<NaiveDate, BrainError> {
+pub fn overview_date(value: Option<&str>) -> Result<NaiveDate, SkerryError> {
     let Some(value) = value else {
         return Ok(Local::now().date_naive());
     };
@@ -15,12 +15,14 @@ pub fn overview_date(value: Option<&str>) -> Result<NaiveDate, BrainError> {
             }
         })
     {
-        return Err(BrainError::TaskValidation("首页日期应为 YYYY-MM-DD".into()));
+        return Err(SkerryError::TaskValidation(
+            "首页日期应为 YYYY-MM-DD".into(),
+        ));
     }
     NaiveDate::parse_from_str(value, "%Y-%m-%d")
         .ok()
         .filter(|day| day.to_string() == value)
-        .ok_or_else(|| BrainError::TaskValidation("首页日期应为 YYYY-MM-DD".into()))
+        .ok_or_else(|| SkerryError::TaskValidation("首页日期应为 YYYY-MM-DD".into()))
 }
 
 #[cfg(test)]

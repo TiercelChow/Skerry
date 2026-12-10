@@ -6,9 +6,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概况
 
-ObsidianBrain 是本地优先的 **Rust 知识引擎 + 个人工作台**：后端 Axum/Tokio，Vue 3 前端在**编译期嵌入**为单一二进制（rust-embed）。数据全部落在 `~/.obsidian-brain/`（SQLite `brain.db` 为唯一事实来源）。
+Skerry 是本地优先的 **Rust 知识引擎 + 个人工作台**：后端 Axum/Tokio，Vue 3 前端在**编译期嵌入**为单一二进制（rust-embed）。数据全部落在 `~/.skerry/`（SQLite `skerry.db` 为唯一事实来源）。
 
-对外以 **Tool API** 暴露 90 个工具，兼容 MCP 与 OpenAI function calling。主要产品面：阅境轩（Markdown/PDF 阅读器 + 每书隔离的 Book Wiki）、时光机与任务中枢、灵感熔炉与智识雷达。
+对外以 **Tool API** 暴露 92 个工具，兼容 MCP 与 OpenAI function calling。主要产品面：阅境轩（Markdown/PDF 阅读器 + 每书隔离的 Book Wiki）、时光机与任务中枢、灵感熔炉与智识雷达。
 
 **权威文档**：`docs/top_design.md`（v1.3 总纲）、`docs/development/08-llm-wiki.md`（v3.14，按迁移编号记录 Book Wiki 实施状态，是理解旗舰特性最快的入口）。
 
@@ -37,9 +37,9 @@ make install                            # → ~/.local/bin/（macOS 自动 codes
 **隔离数据库做手工验证**（注意前缀后是**双**下划线）：
 
 ```bash
-OBRAIN__SERVER__PORT=9988 OBRAIN__STORAGE__DB_PATH=/tmp/ob.db cargo run -- start --foreground
-OBRAIN_DATA_DIR=/tmp/ob-preview         # 一次性隔离 db/日志/缩略图
-# OBRAIN_STORAGE__DB_PATH（少一个下划线）不会覆盖正式库，会静默写错地方
+SKERRY__SERVER__PORT=9988 SKERRY__STORAGE__DB_PATH=/tmp/ob.db cargo run -- start --foreground
+SKERRY_DATA_DIR=/tmp/ob-preview         # 一次性隔离 db/日志/缩略图
+# SKERRY_STORAGE__DB_PATH（少一个下划线）不会覆盖正式库，会静默写错地方
 ```
 
 服务默认监听 `0.0.0.0:9876`；`GET /v1/health` 返回组件状态与工具数。
@@ -107,7 +107,7 @@ api/ (handlers, router)  →  core/ (业务逻辑)  →  infra/ (SQLite / HTTP �
 
 ### 配置优先级（低 → 高）
 
-代码默认值 < `config/default.toml` < `OBRAIN__*` 环境变量 < 数据库内 `system_config` < CLI `--host/--port`。
+代码默认值 < `config/default.toml` < `SKERRY__*` 环境变量 < 数据库内 `system_config` < CLI `--host/--port`。
 
 `backend/config/default.toml` 有意只留 `[server]` 和 `[storage]`；Vault / Obsidian / LLM 配置正常从 Web 控制面板写入数据库。
 
@@ -150,7 +150,7 @@ api/ (handlers, router)  →  core/ (业务逻辑)  →  infra/ (SQLite / HTTP �
 
 **代码**：
 
-- 生产代码禁止 `.unwrap()` / `.expect()`（测试除外）；错误用 `BrainError`（`backend/src/error.rs`），它实现了 `IntoResponse`，handler 可直接 `Result<_, BrainError>`。
+- 生产代码禁止 `.unwrap()` / `.expect()`（测试除外）；错误用 `SkerryError`（`backend/src/error.rs`），它实现了 `IntoResponse`，handler 可直接 `Result<_, SkerryError>`。
 - 遵循 Rust 2021、`cargo fmt`、clippy 零 warning；异步只用 Tokio。
 - 用户可见文案（错误信息、UI）是**中文**。
 - 测试命名 `test_<函数>_<场景>_<预期>`；单元测试内联在各模块的 `#[cfg(test)]`（无 `tests/` 目录），handler 集成测试可用 `AppContext::for_test()`（`backend/src/main.rs:636`）。

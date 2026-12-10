@@ -2,7 +2,7 @@ use config::{Config, Environment, File};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 
 // ── Top-level ──
 
@@ -28,45 +28,47 @@ pub struct AppConfig {
 }
 
 impl AppConfig {
-    pub fn load() -> Result<Self, BrainError> {
+    pub fn load() -> Result<Self, SkerryError> {
         let builder = Config::builder()
             .add_source(File::with_name("config/default").required(false))
             .add_source(File::with_name("config/local").required(false))
-            .add_source(
-                Environment::with_prefix("OBRAIN")
-                    .separator("__")
-                    .try_parsing(true),
-            );
+            .add_source(configuration_environment());
 
         let config = builder
             .build()
-            .map_err(|e| BrainError::ConfigError(format!("配置加载失败: {e}")))?;
+            .map_err(|e| SkerryError::ConfigError(format!("配置加载失败: {e}")))?;
 
         let app_config: AppConfig = config
             .try_deserialize()
-            .map_err(|e| BrainError::ConfigError(format!("配置解析失败: {e}")))?;
+            .map_err(|e| SkerryError::ConfigError(format!("配置解析失败: {e}")))?;
 
         app_config.validate()?;
         Ok(app_config)
     }
 
-    pub fn validate(&self) -> Result<(), BrainError> {
+    pub fn validate(&self) -> Result<(), SkerryError> {
         if self.server.port < 1024 {
-            return Err(BrainError::ConfigError(format!(
+            return Err(SkerryError::ConfigError(format!(
                 "端口号不能低于 1024: {}",
                 self.server.port
             )));
         }
         if self.memory.chunk_min_tokens >= self.memory.chunk_max_tokens {
-            return Err(BrainError::ConfigError(
+            return Err(SkerryError::ConfigError(
                 "chunk_min_tokens 必须小于 chunk_max_tokens".to_string(),
             ));
         }
         if self.qdrant.vector_size == 0 {
-            return Err(BrainError::ConfigError("向量维度不能为 0".to_string()));
+            return Err(SkerryError::ConfigError("向量维度不能为 0".to_string()));
         }
         Ok(())
     }
+}
+
+fn configuration_environment() -> Environment {
+    Environment::with_prefix("SKERRY")
+        .separator("__")
+        .try_parsing(true)
 }
 
 // ── Sub-configs ──
@@ -240,7 +242,7 @@ fn default_qdrant_url() -> String {
     "http://127.0.0.1:6333".to_string()
 }
 fn default_collection_name() -> String {
-    "obsidian_brain".to_string()
+    "skerry".to_string()
 }
 fn default_vector_size() -> usize {
     1536
@@ -288,6 +290,22 @@ fn default_log_level() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_brand_environment_uses_only_skerry() {
+        let mut variables = config::Map::new();
+        variables.insert("OBRAIN__SERVER__HOST".into(), "127.0.0.1".into());
+        variables.insert("OBRAIN__SERVER__PORT".into(), "9001".into());
+        variables.insert("SKERRY__SERVER__PORT".into(), "9002".into());
+        let parsed: AppConfig = Config::builder()
+            .add_source(configuration_environment().source(Some(variables)))
+            .build()
+            .unwrap()
+            .try_deserialize()
+            .unwrap();
+        assert_eq!(parsed.server.host, default_host());
+        assert_eq!(parsed.server.port, 9002);
+    }
 
     #[test]
     fn test_default_config_is_valid() {

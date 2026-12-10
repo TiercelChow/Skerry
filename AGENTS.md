@@ -1,12 +1,14 @@
-# AGENTS.md — ObsidianBrain 开发指南
+# AGENTS.md — Skerry 开发指南
 
 > 本文件是 Codex 在本项目中工作时的核心指导。所有开发活动必须遵循本文档的规范。
+>
+> 当前实现以 SQLite 与本地受管附件为事实来源，不再连接 Obsidian 或 Local REST API。运行入口统一为 `skerry`，只接受 `SKERRY_DATA_DIR` 与 `SKERRY__…` 环境配置；默认数据为 `~/.skerry/skerry.db`，模型凭据为同级 `model-credentials.json` 本地明文文件。下文未清理的旧 Memory/Obsidian 流程仅为历史材料，不得据此重新引入退役依赖。
 
 ---
 
 ## 项目概述
 
-ObsidianBrain 是一个运行在本地的 **Rust 知识引擎**，对外提供标准化的 LLM Tool API（兼容 MCP 协议与 OpenAI function calling）。围绕用户的 Obsidian 知识库和本地代码仓库，提供记忆管理、代码仓概览、每书独立知识库、时间线回顾等能力。
+Skerry 是一个运行在本地的 **Rust 知识引擎**，对外提供标准化的 LLM Tool API（兼容 MCP 协议与 OpenAI function calling）。围绕用户选定的本地书籍与代码仓库，提供阅读、每书独立知识库、研究、时光机小记和个人任务管理。
 
 **核心原则**：对话由 LLM 前端完成，本引擎是 LLM 的"手"和"眼"——负责感知和执行。
 
@@ -56,20 +58,20 @@ docs/
 |------|------|
 | 语言 | Rust (edition 2021) |
 | Web 框架 | Axum + Tokio |
-| Obsidian 集成 | Obsidian Local REST API (HTTP) |
+| 数据存储 | SQLite + 本地文件系统 |
 | HTTP 客户端 | reqwest |
 | 配置 | config crate (TOML) |
 | 日志 | tracing + tracing-subscriber |
 | 序列化 | serde + serde_json |
 
-**注意**：项目已从混合搜索架构（Tantivy + Qdrant + Embedding）简化为直接使用 Obsidian Local REST API。不再需要本地索引、向量存储或 Embedding 服务。
+**注意**：项目已移除 Obsidian Local REST API、旧混合搜索与 Embedding 运行依赖。当前代码位于 `backend/` 和 `frontend/`，以前后端源码及顶层设计的当前存储边界为准。
 
 ---
 
 ## 目录结构规范
 
 ```
-ObsidianBrain/
+Skerry/
 ├── Cargo.toml
 ├── docker-compose.yml
 ├── AGENTS.md                        # 本文件
@@ -80,7 +82,7 @@ ObsidianBrain/
 └── src/
     ├── main.rs                      # 入口
     ├── config.rs                    # 配置管理
-    ├── error.rs                     # 统一错误类型 (BrainError)
+    ├── error.rs                     # 统一错误类型 (SkerryError)
     ├── api/                         # API 层
     │   ├── mod.rs
     │   ├── router.rs
@@ -178,9 +180,9 @@ ObsidianBrain/
 - **使用 `cargo clippy` 检查**，零 warning 标准
 - **异步运行时**：统一使用 Tokio，禁止混用其他 runtime
 - **错误处理**：
-  - 使用 `Result<T, BrainError>` 作为函数返回类型
+  - 使用 `Result<T, SkerryError>` 作为函数返回类型
   - 禁止在生产代码中使用 `.unwrap()` / `.expect()`（测试除外）
-  - 外部错误通过 `From` trait 转换为 `BrainError`
+  - 外部错误通过 `From` trait 转换为 `SkerryError`
 - **类型安全**：
   - 优先使用 newtype pattern 封装业务含义（如 `NotePath(PathBuf)`）
   - 使用 enum 表达有限状态（如 `FileChangeType`, `TaskStatus`）
@@ -194,8 +196,8 @@ ObsidianBrain/
 // ✅ 正确：trait 抽象
 #[async_trait]
 pub trait EmbeddingProvider: Send + Sync {
-    async fn embed_text(&self, text: &str) -> Result<Vec<f32>, BrainError>;
-    async fn embed_batch(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, BrainError>;
+    async fn embed_text(&self, text: &str) -> Result<Vec<f32>, SkerryError>;
+    async fn embed_batch(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, SkerryError>;
     fn dimensions(&self) -> usize;
 }
 
@@ -290,7 +292,7 @@ docker compose down           # 停止
 ### Phase 0: 基础设施搭建（优先）
 - [ ] `Cargo.toml` + workspace 初始化
 - [ ] `src/config.rs` — 配置加载与校验
-- [ ] `src/error.rs` — BrainError 统一错误类型
+- [ ] `src/error.rs` — SkerryError 统一错误类型
 - [ ] `src/infra/sqlite_store.rs` — SQLite 初始化与迁移
 - [ ] `src/infra/file_watcher.rs` — Vault 文件监控
 - [ ] `src/infra/tantivy_index.rs` — 全文索引基础
@@ -336,7 +338,7 @@ docker compose down           # 停止
 |------|------|------|
 | 笔记操作 | Obsidian Local REST API | 无需本地索引，直接利用 Obsidian 的搜索和存储能力 |
 | 工具协议 | HTTP REST API | 通用、易于集成 |
-| 错误处理 | 自定义 BrainError 枚举 | 统一类型、可降级、可映射错误码 |
+| 错误处理 | 自定义 SkerryError 枚举 | 统一类型、可降级、可映射错误码 |
 | 架构简化 | 移除 Tantivy/Qdrant/Embedding | 减少复杂度，无需额外服务，部署更简单 |
 
 ---
@@ -344,9 +346,9 @@ docker compose down           # 停止
 ## 安全与隐私
 
 - **仅监听 127.0.0.1**，不暴露到外网
-- **所有数据由 Obsidian 管理**，ObsidianBrain 仅通过 HTTP API 访问
-- **API Key 通过环境变量传入**，不硬编码在代码或配置文件中
-- **Vault 写入操作通过 Obsidian API**，由 Obsidian 处理路径校验
+- **SQLite 管理业务记录**，书籍原文只读，附件由本地受管目录保存
+- **API Key 使用本地明文凭据文件或环境变量**，不写入代码、Git 或日志，不使用钥匙串
+- **文件访问由本地路径及权限校验约束**，不连接或回写外部笔记应用
 
 ---
 

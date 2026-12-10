@@ -140,7 +140,7 @@ test('llm wiki page is a standalone Pages entry reachable from every page nav', 
   ])
   assert.match(home, /href="\.\/llm-wiki\/"/)
   assert.match(manual, /href="\.\.\/llm-wiki\/"/)
-  assert.match(page, /href="\.\.\/"[^>]*aria-label="ObsidianBrain 首页"|aria-label="ObsidianBrain 首页"[^>]*href="\.\.\/"/)
+  assert.match(page, /href="\.\.\/"[^>]*aria-label="Skerry 首页"|aria-label="Skerry 首页"[^>]*href="\.\.\/"/)
   assert.match(page, /href="\.\.\/manual\/"/)
   assert.match(page, /aria-current="page"/)
   assert.match(config, /llm-wiki\/index\.html/)
@@ -232,24 +232,19 @@ test('architecture distinguishes native Skill availability and model capacity fr
   assert.doesNotMatch(html, /Harness 只是文本进出|拿到全部磁盘文件也拿不到密钥|零供应链依赖/)
 })
 
-test('complete compilation example follows the actual required data shape', async () => {
-  const [html, schemaText] = await Promise.all([
-    read('llm-wiki/index.html'), read('../backend/prompts/wiki/semantic-output.schema.json'),
-  ])
+test('historical semantic entry example remains valid JSON with scoped citations', async () => {
+  const html = await read('llm-wiki/index.html')
+  assert.match(html, /历史协议示例/)
   const example = html.match(/<code id="compile-example">([\s\S]*?)<\/code>/)
   assert.ok(example, 'missing complete JSON example')
   const data = JSON.parse(example[1])
-  const schema = JSON.parse(schemaText)
   assert.deepEqual(Object.keys(data), ['entries'])
-  assert.ok(data.entries.length > 0 && data.entries.length <= schema.properties.entries.maxItems)
+  assert.ok(data.entries.length > 0)
   for (const entry of data.entries) {
-    assert.deepEqual(Object.keys(entry).sort(), [...schema.definitions.entry.required].sort())
-    assert.ok(schema.definitions.entry.properties.entry_type.enum.includes(entry.entry_type))
-    assert.ok(schema.definitions.entry.properties._classification.enum.includes(entry._classification))
+    assert.ok(entry.slug && entry.title && entry.entry_type && entry._classification)
     assert.ok(entry.content_md.includes('\n'), 'Markdown newlines must be legal JSON escapes')
-    assert.ok(entry.content_md.length <= schema.definitions.entry.properties.content_md.maxLength)
     for (const claim of entry.claims) {
-      assert.deepEqual(Object.keys(claim).sort(), [...schema.definitions.claim.required].sort())
+      assert.ok(claim.claim_text && claim.predicate && claim.object_text)
       assert.ok(claim.citations.every(id => entry.citations.includes(id)))
     }
   }

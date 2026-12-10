@@ -236,7 +236,7 @@ Wiki 索引按小节收录标题路径、别名和自然正文，原文索引按
 
 仓库的八篇虚构「北辰 Cache」材料用 `deepseek-v4.1-flash` 跑了新版和 Fize Skill。Fize 的第一次运行遇到本地搜索组件无法启动，修正临时目录并明确提供八篇文件路径后重新测量。以下耗时来自各组的单次成功运行。 [固定样本](../superpowers/fixtures/wiki-acceptance/cases.json) · [Fize 对照版本](https://github.com/Fize/karpathy-llm-wiki/tree/6ea5f047051bb6e5c290b73a3e5893b062215855)
 
-| 入口 | ObsidianBrain | Agent + Fize |
+| 入口 | Skerry | Agent + Fize |
 | --- | --- | --- |
 | 摄入 | 整库同步快照 → 模型编排主题和归属 → 并行写主题 → 校验引文 → 审核发布。产物包含主题草稿、版本、实际原文覆盖、导航与维护日志；主题也可导出为 Markdown。 | 在工作区加载 Skill → 读取 `raw/cache/` 和已有索引 → 编辑 `wiki/cache/` → 更新 `wiki/index.md`、`wiki/log.md` → 脚本检查出处。八篇主题和导览都是可直接编辑和同步的 Markdown。 |
 | 查证 | 同一问答入口查询当前主题小节和原文段落，保存所用主题版本、实际原文区间和会话。 | Agent 从索引找主题，按问题读取主题及原文，在会话回复中使用 Wiki 或原文路径。可直接追问并指定去读某个文件。 |

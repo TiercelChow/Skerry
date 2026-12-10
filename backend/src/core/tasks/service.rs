@@ -9,7 +9,7 @@ use tokio::sync::Mutex as AsyncMutex;
 use uuid::Uuid;
 
 use crate::core::tasks::tree::{calculate_progress, descendant_ids, normalize_sibling_positions};
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::infra::task_index_store::{TaskDocumentMeta, TaskIndexStore};
 use crate::models::task::*;
 
@@ -58,7 +58,7 @@ impl TaskService {
     pub async fn create_task(
         &self,
         request: TaskCreateRequest,
-    ) -> Result<TaskWriteResponse, BrainError> {
+    ) -> Result<TaskWriteResponse, SkerryError> {
         validate_create_request(&request)?;
         match request.kind {
             TaskKind::Short => self.create_short_task(request).await,
@@ -66,22 +66,24 @@ impl TaskService {
         }
     }
 
-    pub async fn list_tasks(&self, query: TaskQuery) -> Result<TaskListResponse, BrainError> {
+    pub async fn list_tasks(&self, query: TaskQuery) -> Result<TaskListResponse, SkerryError> {
         if query.limit > 200 {
-            return Err(BrainError::TaskValidation("limit 不能超过 200".to_string()));
+            return Err(SkerryError::TaskValidation(
+                "limit 不能超过 200".to_string(),
+            ));
         }
         self.index
             .list_tasks(&query, self.clock.today_local())
             .await
     }
 
-    pub async fn get_task(&self, task_id: Uuid) -> Result<TaskDetail, BrainError> {
+    pub async fn get_task(&self, task_id: Uuid) -> Result<TaskDetail, SkerryError> {
         let meta = self.meta_for_task(task_id).await?;
         let document = self
             .index
             .load_document(&meta.path)
             .await?
-            .ok_or_else(|| BrainError::TaskNotFound(task_id.to_string()))?;
+            .ok_or_else(|| SkerryError::TaskNotFound(task_id.to_string()))?;
         let version = DocumentVersion {
             revision: meta.revision,
             content_hash: meta.content_hash,
@@ -92,14 +94,14 @@ impl TaskService {
     pub async fn update_task(
         &self,
         request: TaskUpdateRequest,
-    ) -> Result<TaskWriteResponse, BrainError> {
+    ) -> Result<TaskWriteResponse, SkerryError> {
         self.mutate_document(
             request.task_id,
             request.expected_version,
             move |document, now, next_revision| {
                 let node = document
                     .node_mut(request.task_id)
-                    .ok_or_else(|| BrainError::TaskNotFound(request.task_id.to_string()))?;
+                    .ok_or_else(|| SkerryError::TaskNotFound(request.task_id.to_string()))?;
                 if let Some(title) = request.patch.title {
                     node.title = title.trim().to_string();
                 }
@@ -117,7 +119,7 @@ impl TaskService {
                 }
                 node.updated_at = now;
                 node.revision = next_revision;
-                node.validate().map_err(BrainError::TaskValidation)
+                node.validate().map_err(SkerryError::TaskValidation)
             },
         )
         .await
@@ -126,7 +128,7 @@ impl TaskService {
     pub async fn set_task_status(
         &self,
         request: TaskStatusRequest,
-    ) -> Result<TaskWriteResponse, BrainError> {
+    ) -> Result<TaskWriteResponse, SkerryError> {
         self.mutate_document(
             request.task_id,
             request.expected_version,
@@ -134,7 +136,7 @@ impl TaskService {
                 let current = document
                     .node(request.task_id)
                     .cloned()
-                    .ok_or_else(|| BrainError::TaskNotFound(request.task_id.to_string()))?;
+                    .ok_or_else(|| SkerryError::TaskNotFound(request.task_id.to_string()))?;
                 validate_status_for_kind(current.kind, request.status)?;
 
                 let is_reopen = current.status.is_terminal() && !request.status.is_terminal();
@@ -142,7 +144,7 @@ impl TaskService {
                     && is_reopen
                     && request.status != TaskStatus::Open
                 {
-                    return Err(BrainError::TaskValidation(
+                    return Err(SkerryError::TaskValidation(
                         "短期待办重新打开后必须为 open".to_string(),
                     ));
                 }
@@ -161,7 +163,7 @@ impl TaskService {
                         })
                         .collect();
                     if !active.is_empty() && !request.cascade {
-                        return Err(BrainError::TaskValidation(format!(
+                        return Err(SkerryError::TaskValidation(format!(
                             "仍有 {} 个活动子任务，请先处理或启用 cascade",
                             active.len()
                         )));
@@ -223,7 +225,7 @@ impl TaskService {
                     .filter(|value| !value.is_empty());
                 let node = document
                     .node_mut(request.task_id)
-                    .ok_or_else(|| BrainError::TaskNotFound(request.task_id.to_string()))?;
+                    .ok_or_else(|| SkerryError::TaskNotFound(request.task_id.to_string()))?;
                 node.status = request.status;
                 node.updated_at = now;
                 node.revision = next_revision;
@@ -257,7 +259,7 @@ impl TaskService {
     pub async fn add_subtask(
         &self,
         request: SubtaskCreateRequest,
-    ) -> Result<TaskWriteResponse, BrainError> {
+    ) -> Result<TaskWriteResponse, SkerryError> {
         self.mutate_document(
             request.parent_id,
             request.expected_version,
@@ -265,9 +267,9 @@ impl TaskService {
                 let parent = document
                     .node(request.parent_id)
                     .cloned()
-                    .ok_or_else(|| BrainError::TaskNotFound(request.parent_id.to_string()))?;
+                    .ok_or_else(|| SkerryError::TaskNotFound(request.parent_id.to_string()))?;
                 if parent.kind != TaskKind::Long {
-                    return Err(BrainError::TaskValidation(
+                    return Err(SkerryError::TaskValidation(
                         "只有长期任务可以添加子任务".to_string(),
                     ));
                 }
@@ -296,7 +298,7 @@ impl TaskService {
                     revision: next_revision,
                     archived_at: None,
                 };
-                node.validate().map_err(BrainError::TaskValidation)?;
+                node.validate().map_err(SkerryError::TaskValidation)?;
                 document.tasks.push(node);
                 Ok(())
             },
@@ -307,7 +309,7 @@ impl TaskService {
     pub async fn move_subtask(
         &self,
         request: MoveSubtaskRequest,
-    ) -> Result<TaskWriteResponse, BrainError> {
+    ) -> Result<TaskWriteResponse, SkerryError> {
         self.mutate_document(
             request.task_id,
             request.expected_version,
@@ -315,20 +317,22 @@ impl TaskService {
                 let moving = document
                     .node(request.task_id)
                     .cloned()
-                    .ok_or_else(|| BrainError::TaskNotFound(request.task_id.to_string()))?;
+                    .ok_or_else(|| SkerryError::TaskNotFound(request.task_id.to_string()))?;
                 if moving.role != TaskRole::Subtask {
-                    return Err(BrainError::TaskValidation("长期根任务不能移动".to_string()));
+                    return Err(SkerryError::TaskValidation(
+                        "长期根任务不能移动".to_string(),
+                    ));
                 }
                 let new_parent = document
                     .node(request.new_parent_id)
                     .cloned()
-                    .ok_or_else(|| BrainError::TaskNotFound(request.new_parent_id.to_string()))?;
+                    .ok_or_else(|| SkerryError::TaskNotFound(request.new_parent_id.to_string()))?;
                 if new_parent.root_id != moving.root_id
                     || new_parent.kind != TaskKind::Long
                     || descendant_ids(document, moving.id).contains(&new_parent.id)
                     || new_parent.id == moving.id
                 {
-                    return Err(BrainError::TaskValidation(
+                    return Err(SkerryError::TaskValidation(
                         "不能跨根任务移动，也不能移动到自身或后代下".to_string(),
                     ));
                 }
@@ -345,7 +349,7 @@ impl TaskService {
                 }
                 let node = document
                     .node_mut(moving.id)
-                    .ok_or_else(|| BrainError::TaskNotFound(moving.id.to_string()))?;
+                    .ok_or_else(|| SkerryError::TaskNotFound(moving.id.to_string()))?;
                 node.parent_id = Some(new_parent.id);
                 node.position = target;
                 node.updated_at = now;
@@ -370,7 +374,7 @@ impl TaskService {
     pub async fn add_progress(
         &self,
         request: ProgressCreateRequest,
-    ) -> Result<TaskWriteResponse, BrainError> {
+    ) -> Result<TaskWriteResponse, SkerryError> {
         self.mutate_document(
             request.task_id,
             request.expected_version,
@@ -378,20 +382,20 @@ impl TaskService {
                 let node = document
                     .node(request.task_id)
                     .cloned()
-                    .ok_or_else(|| BrainError::TaskNotFound(request.task_id.to_string()))?;
+                    .ok_or_else(|| SkerryError::TaskNotFound(request.task_id.to_string()))?;
                 if node.kind != TaskKind::Long {
-                    return Err(BrainError::TaskValidation(
+                    return Err(SkerryError::TaskValidation(
                         "短期待办不支持进展记录".to_string(),
                     ));
                 }
                 let note = request.note.trim().to_string();
                 if note.is_empty() || note.chars().count() > 10_000 {
-                    return Err(BrainError::TaskValidation(
+                    return Err(SkerryError::TaskValidation(
                         "进展说明必须为 1–10000 个字符".to_string(),
                     ));
                 }
                 if request.percent_after.is_some_and(|percent| percent > 100) {
-                    return Err(BrainError::TaskValidation(
+                    return Err(SkerryError::TaskValidation(
                         "进度百分比必须在 0–100 之间".to_string(),
                     ));
                 }
@@ -417,16 +421,18 @@ impl TaskService {
     pub async fn archive_task(
         &self,
         request: ArchiveTaskRequest,
-    ) -> Result<TaskWriteResponse, BrainError> {
+    ) -> Result<TaskWriteResponse, SkerryError> {
         self.mutate_document(
             request.task_id,
             request.expected_version,
             move |document, now, next_revision| {
                 let node = document
                     .node_mut(request.task_id)
-                    .ok_or_else(|| BrainError::TaskNotFound(request.task_id.to_string()))?;
+                    .ok_or_else(|| SkerryError::TaskNotFound(request.task_id.to_string()))?;
                 if node.role != TaskRole::Root {
-                    return Err(BrainError::TaskValidation("子任务不能单独归档".to_string()));
+                    return Err(SkerryError::TaskValidation(
+                        "子任务不能单独归档".to_string(),
+                    ));
                 }
                 node.archived_at = request.archived.then_some(now);
                 node.updated_at = now;
@@ -455,14 +461,14 @@ impl TaskService {
     pub async fn calendar_tasks(
         &self,
         query: CalendarTaskQuery,
-    ) -> Result<Vec<TaskSummary>, BrainError> {
+    ) -> Result<Vec<TaskSummary>, SkerryError> {
         if query.end_date < query.start_date {
-            return Err(BrainError::TaskValidation(
+            return Err(SkerryError::TaskValidation(
                 "日历结束日期不能早于开始日期".to_string(),
             ));
         }
         if (query.end_date - query.start_date).num_days() > 365 {
-            return Err(BrainError::TaskValidation(
+            return Err(SkerryError::TaskValidation(
                 "日历查询范围不能超过 366 天".to_string(),
             ));
         }
@@ -474,7 +480,7 @@ impl TaskService {
     async fn create_short_task(
         &self,
         request: TaskCreateRequest,
-    ) -> Result<TaskWriteResponse, BrainError> {
+    ) -> Result<TaskWriteResponse, SkerryError> {
         let storage_month = self.clock.storage_month();
         let id = Uuid::new_v4();
         let path = format!("db:short:{id}");
@@ -512,7 +518,7 @@ impl TaskService {
     async fn create_long_task(
         &self,
         request: TaskCreateRequest,
-    ) -> Result<TaskWriteResponse, BrainError> {
+    ) -> Result<TaskWriteResponse, SkerryError> {
         let id = Uuid::new_v4();
         let path = format!("db:long:{id}");
         let now = self.clock.now_utc();
@@ -551,9 +557,9 @@ impl TaskService {
         task_id: Uuid,
         expected_version: DocumentVersion,
         mutate: F,
-    ) -> Result<TaskWriteResponse, BrainError>
+    ) -> Result<TaskWriteResponse, SkerryError>
     where
-        F: FnOnce(&mut TaskDocument, DateTime<Utc>, i64) -> Result<(), BrainError>,
+        F: FnOnce(&mut TaskDocument, DateTime<Utc>, i64) -> Result<(), SkerryError>,
     {
         // 第一次查询只用于确定路径锁的 key；OCC 校验必须基于拿到锁之后的最新
         // 快照，否则锁外读到的 meta 可能已被并发写入越过，补丁会落在客户端从未
@@ -566,7 +572,7 @@ impl TaskService {
             .index
             .load_document(&meta.path)
             .await?
-            .ok_or_else(|| BrainError::TaskNotFound(task_id.to_string()))?;
+            .ok_or_else(|| SkerryError::TaskNotFound(task_id.to_string()))?;
         let actual_version = DocumentVersion {
             revision: meta.revision,
             content_hash: meta.content_hash.clone(),
@@ -583,8 +589,8 @@ impl TaskService {
         path: &str,
         document: TaskDocument,
         focused_task_id: Uuid,
-    ) -> Result<TaskWriteResponse, BrainError> {
-        document.validate().map_err(BrainError::TaskValidation)?;
+    ) -> Result<TaskWriteResponse, SkerryError> {
+        document.validate().map_err(SkerryError::TaskValidation)?;
         let version = DocumentVersion {
             revision: document.revision,
             content_hash: version_token(path, document.revision),
@@ -598,18 +604,18 @@ impl TaskService {
         })
     }
 
-    async fn meta_for_task(&self, task_id: Uuid) -> Result<TaskDocumentMeta, BrainError> {
+    async fn meta_for_task(&self, task_id: Uuid) -> Result<TaskDocumentMeta, SkerryError> {
         self.index
             .find_document_by_task(task_id)
             .await?
-            .ok_or_else(|| BrainError::TaskNotFound(task_id.to_string()))
+            .ok_or_else(|| SkerryError::TaskNotFound(task_id.to_string()))
     }
 
-    fn path_lock(&self, path: &str) -> Result<Arc<AsyncMutex<()>>, BrainError> {
+    fn path_lock(&self, path: &str) -> Result<Arc<AsyncMutex<()>>, SkerryError> {
         let mut locks = self
             .path_locks
             .lock()
-            .map_err(|error| BrainError::Internal(format!("任务路径锁已损坏: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("任务路径锁已损坏: {error}")))?;
         locks.retain(|_, lock| lock.strong_count() > 0);
         if let Some(lock) = locks.get(path).and_then(Weak::upgrade) {
             return Ok(lock);
@@ -620,26 +626,26 @@ impl TaskService {
     }
 }
 
-fn validate_create_request(request: &TaskCreateRequest) -> Result<(), BrainError> {
+fn validate_create_request(request: &TaskCreateRequest) -> Result<(), SkerryError> {
     if request.title.trim().is_empty() || request.title.trim().chars().count() > 200 {
-        return Err(BrainError::TaskValidation(
+        return Err(SkerryError::TaskValidation(
             "标题必须为 1–200 个字符".to_string(),
         ));
     }
     if request.description.chars().count() > 10_000 {
-        return Err(BrainError::TaskValidation(
+        return Err(SkerryError::TaskValidation(
             "描述不能超过 10000 个字符".to_string(),
         ));
     }
     if request.end_date < request.start_date {
-        return Err(BrainError::TaskValidation(
+        return Err(SkerryError::TaskValidation(
             "结束日期不能早于开始日期".to_string(),
         ));
     }
     Ok(())
 }
 
-fn validate_status_for_kind(kind: TaskKind, status: TaskStatus) -> Result<(), BrainError> {
+fn validate_status_for_kind(kind: TaskKind, status: TaskStatus) -> Result<(), SkerryError> {
     let valid = match kind {
         TaskKind::Short => matches!(
             status,
@@ -648,7 +654,7 @@ fn validate_status_for_kind(kind: TaskKind, status: TaskStatus) -> Result<(), Br
         TaskKind::Long => !matches!(status, TaskStatus::Open),
     };
     valid.then_some(()).ok_or_else(|| {
-        BrainError::TaskValidation(format!(
+        SkerryError::TaskValidation(format!(
             "{} 任务不能使用 {} 状态",
             kind.as_str(),
             status.as_str()
@@ -661,11 +667,11 @@ fn detail_from_document(
     path: &str,
     version: DocumentVersion,
     focused_task_id: Uuid,
-) -> Result<TaskDetail, BrainError> {
+) -> Result<TaskDetail, SkerryError> {
     let focused = document
         .node(focused_task_id)
         .cloned()
-        .ok_or_else(|| BrainError::TaskNotFound(focused_task_id.to_string()))?;
+        .ok_or_else(|| SkerryError::TaskNotFound(focused_task_id.to_string()))?;
     let root = if focused.kind == TaskKind::Short {
         focused.clone()
     } else {
@@ -673,7 +679,7 @@ fn detail_from_document(
             .node(focused.root_id)
             .filter(|node| node.role == TaskRole::Root)
             .cloned()
-            .ok_or_else(|| BrainError::TaskDocumentCorrupt {
+            .ok_or_else(|| SkerryError::TaskDocumentCorrupt {
                 path: path.to_string(),
                 detail: format!("任务 {} 缺少根任务", focused.id),
             })?
@@ -716,11 +722,11 @@ fn detail_from_document(
     })
 }
 
-fn verify_version(expected: &DocumentVersion, actual: &DocumentVersion) -> Result<(), BrainError> {
+fn verify_version(expected: &DocumentVersion, actual: &DocumentVersion) -> Result<(), SkerryError> {
     if expected == actual {
         return Ok(());
     }
-    Err(BrainError::TaskVersionConflict(format!(
+    Err(SkerryError::TaskVersionConflict(format!(
         "expected revision {} / {}, actual revision {} / {}",
         expected.revision, expected.content_hash, actual.revision, actual.content_hash
     )))
@@ -839,7 +845,7 @@ mod tests {
             })
             .await
             .expect_err("must conflict");
-        assert!(matches!(error, BrainError::TaskVersionConflict(_)));
+        assert!(matches!(error, SkerryError::TaskVersionConflict(_)));
     }
 
     #[tokio::test]
@@ -877,7 +883,7 @@ mod tests {
                 expected_version: created.task.document_version.clone(),
             })
             .await;
-        assert!(matches!(stale, Err(BrainError::TaskVersionConflict(_))));
+        assert!(matches!(stale, Err(SkerryError::TaskVersionConflict(_))));
     }
 
     #[tokio::test]
@@ -928,7 +934,7 @@ mod tests {
             })
             .await
             .expect_err("active child must block completion");
-        assert!(matches!(blocked, BrainError::TaskValidation(_)));
+        assert!(matches!(blocked, SkerryError::TaskValidation(_)));
 
         let completed = service
             .set_task_status(TaskStatusRequest {
@@ -1007,7 +1013,7 @@ mod tests {
             path: &str,
             content_hash: &str,
             document: &TaskDocument,
-        ) -> Result<(), BrainError> {
+        ) -> Result<(), SkerryError> {
             self.inner
                 .replace_document(path, content_hash, document)
                 .await
@@ -1016,14 +1022,14 @@ mod tests {
         async fn find_document_by_task(
             &self,
             task_id: Uuid,
-        ) -> Result<Option<TaskDocumentMeta>, BrainError> {
+        ) -> Result<Option<TaskDocumentMeta>, SkerryError> {
             if let Some(stale) = self.stale_meta.lock().expect("stale meta lock").take() {
                 return Ok(Some(stale));
             }
             self.inner.find_document_by_task(task_id).await
         }
 
-        async fn load_document(&self, path: &str) -> Result<Option<TaskDocument>, BrainError> {
+        async fn load_document(&self, path: &str) -> Result<Option<TaskDocument>, SkerryError> {
             self.inner.load_document(path).await
         }
 
@@ -1031,7 +1037,7 @@ mod tests {
             &self,
             query: &TaskQuery,
             today: NaiveDate,
-        ) -> Result<TaskListResponse, BrainError> {
+        ) -> Result<TaskListResponse, SkerryError> {
             self.inner.list_tasks(query, today).await
         }
 
@@ -1039,7 +1045,7 @@ mod tests {
             &self,
             query: &CalendarTaskQuery,
             today: NaiveDate,
-        ) -> Result<Vec<TaskSummary>, BrainError> {
+        ) -> Result<Vec<TaskSummary>, SkerryError> {
             self.inner.calendar_tasks(query, today).await
         }
     }
@@ -1096,6 +1102,6 @@ mod tests {
             })
             .await
             .expect_err("stale pre-lock snapshot must conflict");
-        assert!(matches!(error, BrainError::TaskVersionConflict(_)));
+        assert!(matches!(error, SkerryError::TaskVersionConflict(_)));
     }
 }

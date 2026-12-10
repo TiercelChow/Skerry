@@ -62,7 +62,7 @@ impl Default for ToolRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::BrainError;
+    use crate::error::SkerryError;
     use async_trait::async_trait;
     use serde_json::{json, Value};
 
@@ -96,7 +96,7 @@ mod tests {
             &self,
             _args: Value,
             _ctx: &Arc<crate::AppContext>,
-        ) -> Result<Value, BrainError> {
+        ) -> Result<Value, SkerryError> {
             Ok(json!({"mock": true}))
         }
     }

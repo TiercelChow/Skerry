@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::{citation_ordinal, slide_text_fields, validation_error, PresentationSpec};
-use crate::error::BrainError;
+use crate::error::SkerryError;
 
 static QUANTITY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -242,7 +242,7 @@ fn canonical_quote(text: &str) -> String {
 pub(crate) fn validate_presentation_grounding(
     spec: &PresentationSpec,
     originals: &BTreeMap<usize, &str>,
-) -> Result<GroundingChecks, BrainError> {
+) -> Result<GroundingChecks, SkerryError> {
     let mut checks = GroundingChecks {
         numbers: 0,
         quotes: 0,

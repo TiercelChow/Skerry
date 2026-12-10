@@ -165,7 +165,7 @@ sidecars/deepseek-harness/
 ├── profile/
 │   └── cordis.yml
 └── plugins/
-    └── obsidianbrain-knowledge-tools/
+    └── skerry-knowledge-tools/
 ```
 
 `core` 不依赖 DeepSeek Harness 的进程实现类型；具体执行器只存在于 `infra/harness`。
@@ -439,9 +439,9 @@ FTS 更新与正式实体事务绑定。启动时执行 FTS 完整性自检，�
 pub trait SourceExtractor: Send + Sync {
     fn supports(&self, kind: &SourceKind) -> bool;
     async fn inspect(&self, source: &SourceDescriptor)
-        -> Result<SourceFingerprint, BrainError>;
+        -> Result<SourceFingerprint, SkerryError>;
     async fn extract(&self, source: &SourceDescriptor)
-        -> Result<ExtractedDocument, BrainError>;
+        -> Result<ExtractedDocument, SkerryError>;
 }
 ```
 
@@ -636,15 +636,15 @@ Rust 后端执行：
 ```rust
 #[async_trait]
 pub trait AgentHarness: Send + Sync {
-    async fn health_check(&self) -> Result<HarnessHealth, BrainError>;
+    async fn health_check(&self) -> Result<HarnessHealth, SkerryError>;
     async fn start_run(
         &self,
         request: AgentRunRequest,
         events: tokio::sync::mpsc::Sender<AgentEvent>,
-    ) -> Result<AgentRunHandle, BrainError>;
+    ) -> Result<AgentRunHandle, SkerryError>;
     async fn send_input(&self, run_id: &str, input: AgentInput)
-        -> Result<(), BrainError>;
-    async fn cancel(&self, run_id: &str) -> Result<(), BrainError>;
+        -> Result<(), SkerryError>;
+    async fn cancel(&self, run_id: &str) -> Result<(), SkerryError>;
 }
 ```
 
@@ -678,25 +678,25 @@ pub trait AgentHarness: Send + Sync {
 - Rust 启动 Sidecar 并通过 ACP JSON-RPC/stdio 通信。
 - 每个运行创建独立 Session 和绝对临时 `cwd`。
 - ACP 管理提示、一次性审批和取消。
-- 工具产生的进度写入 ObsidianBrain `agent_run_events`，目标前端通过 SSE 消费；当前前端使用任务状态轮询恢复。
+- 工具产生的进度写入 Skerry `agent_run_events`，目标前端通过 SSE 消费；当前前端使用任务状态轮询恢复。
 - Harness 会话日志只作诊断，不作为问答或任务的权威存储。
 
 #### 专用 Profile
 
-`obsidianbrain-wiki` 只挂载：
+`skerry-wiki` 只挂载：
 
 - Agent Loop、模型适配器
 - Session 与必要的 checkpoint
 - Skill registry/tool
 - Workflow/goal/compaction/token meter
 - Sandbox 与 approval
-- ObsidianBrain knowledge tools
+- Skerry knowledge tools
 
 默认不挂载任意 Bash、无限制网络、全盘文件搜索、自修改和与知识任务无关的开发工具。
 
 模型供应商通过 Harness 的通用 `llm-pi-ai` 适配器注入，当前允许 `openai-completions`、`openai-responses` 与 `anthropic-messages` 三种明确协议。Provider Patch 只包含供应商元数据和凭据环境变量名；API Key 值永不物化到临时文件。ACP 模型选项使用 Harness 公布的 JSON 路由值 `[provider, model]`，不能只传模型名。
 
-页面填写的模型 API Key 按供应商 ID 明文保存在应用数据目录的 `model-credentials.json`，默认路径为 `~/.obsidian-brain/model-credentials.json`。类 Unix 系统上，应用写入的文件权限为 `0600`。SQLite 记录供应商配置，普通数据库快照和知识库导出只含元数据。创建、替换、清除、删除和切换凭据来源均更新同一份文件。问答、编译和研究共享本地读取与进程缓存。直接编辑文件后重启服务即可刷新已有缓存。环境变量模式可继续使用。
+页面填写的模型 API Key 按供应商 ID 明文保存在应用数据目录的 `model-credentials.json`，默认路径为 `~/.skerry/model-credentials.json`。类 Unix 系统上，应用写入的文件权限为 `0600`。SQLite 记录供应商配置，普通数据库快照和知识库导出只含元数据。创建、替换、清除、删除和切换凭据来源均更新同一份文件。问答、编译和研究共享本地读取与进程缓存。直接编辑文件后重启服务即可刷新已有缓存。环境变量模式可继续使用。
 
 `067_local_model_credentials.sql` 保留以前的供应商和 Runtime 绑定，把原钥匙串模式转为本地文件。应用启动及模型调用直接使用新位置。旧配置若尚无对应的本地密钥，可在「Wiki 配置 → 模型供应商」填写并保存。
 
@@ -707,7 +707,7 @@ Sidecar 插件通过 `127.0.0.1` 调用后端专用端点，使用 Run Capabilit
 ### 8.4 临时工作区物化
 
 ```text
-<temp>/obsidianbrain-agent-runs/{run-id}/
+<temp>/skerry-agent-runs/{run-id}/
 ├── purpose.md
 ├── schema.md
 ├── instructions.md
@@ -810,7 +810,7 @@ Skill 详情查询必须一次返回当前绑定状态、当前内容及候选�
 
 ### 11.1 会话事实来源
 
-对话和消息保存在 ObsidianBrain SQLite。Harness Session ID 仅为一次运行的诊断关联，不作为恢复对话的唯一依据。
+对话和消息保存在 Skerry SQLite。Harness Session ID 仅为一次运行的诊断关联，不作为恢复对话的唯一依据。
 
 当前实现使用 `knowledge_conversations`、`knowledge_conversation_scopes`、`knowledge_messages` 和 `knowledge_message_citations`。每次成功问答在同一事务中写入用户消息、助手消息及有序来源；页面加载时按知识库列出会话并恢复最近一项。继续会话时，目录规划 Run 最多读取最近十六条消息辅助理解指代，上一条助手回答最多保留六千字符，其余用户/助手消息分别最多保留一千/一千五百字符。完整历史不再进入回答 Run，历史消息不能替代本轮数据库证据。失败回答不写入正式会话；`list_unfinished_qa_runs` 从同书不可变 Agent Run 账本读取最近失败项及已完成但没有助手消息的回答，并排除已由成功且确实写入会话的后继 Run 覆盖的祖先。页面刷新后可在独立列表打开记录，重新校验书籍、运行类型、状态和原会话：失败 Run 以普通文本展示未完成草稿，已完成但未保存的 Run 展示完整 Markdown 正文并明确标注不在会话历史；两者的旧引用都不作为可点击的本轮证据。完整回答的“补存到会话历史”操作在单一 SQLite 事务中校验原 Run 的书籍、任务、完成状态、原问题、正文和原会话，重复调用返回同一会话；若原会话在该 Run 之后已有新消息则拒绝追加，避免篡改时序。补存后从持久化会话读取来源快照并恢复可点击引用。没有有效草稿但明确记录 `max_tokens` 的运行可显式恢复，重新生成完整答案而不是虚构草稿；其他失败仍只能重新提问。
 
@@ -1055,7 +1055,7 @@ POST   /v1/wiki-skills/import
 
 ### 13.2 SSE
 
-问答通过 SSE 消费 Harness 的实时模型增量。已验证的 Harness `0.1.5-rc.1` 原生 ACP 把已提交的 assistant message 转成全文通知，单靠 ACP 默认通知不等于实时流式。应用为每个 Run 临时装配 `backend/plugins/harness-stream-bridge.mjs`：订阅公开的 `agent/assistant-stream` 与 `session/event`，通过标准 ACP `session/update` 的版本化 `_meta["obsidianbrain/stream"]` 传递尝试身份、增量和最终提交；插件不提供工具，也不输出隐藏 reasoning 正文。不修改全局 Harness 安装或重新实现 Agent Loop。升级 Harness 时须显式重跑原生集成验证。
+问答通过 SSE 消费 Harness 的实时模型增量。已验证的 Harness `0.1.5-rc.1` 原生 ACP 把已提交的 assistant message 转成全文通知，单靠 ACP 默认通知不等于实时流式。应用为每个 Run 临时装配 `backend/plugins/harness-stream-bridge.mjs`：订阅公开的 `agent/assistant-stream` 与 `session/event`，通过标准 ACP `session/update` 的版本化 `_meta["skerry/stream"]` 传递尝试身份、增量和最终提交；插件不提供工具，也不输出隐藏 reasoning 正文。不修改全局 Harness 安装或重新实现 Agent Loop。升级 Harness 时须显式重跑原生集成验证。
 
 运行级 MCP 与流式插件均用组合配置的 `insert` 指令添加。普通 `{id,name,config}` patch 仅覆盖已存在的插件，未知 ID 会被 Harness 跳过，不能当作新增。MCP 使用独立 Run ID 配置、单次 capability 与受控白名单；原生配置 dump 回归确认其确已插入。
 

@@ -1,5 +1,5 @@
 //! Attachments use stable identities, independent of task document row replacement.
-use crate::{error::BrainError, infra::sqlite_store::SqliteStore};
+use crate::{error::SkerryError, infra::sqlite_store::SqliteStore};
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -20,10 +20,10 @@ pub struct TaskAttachment {
 pub struct TaskAttachmentStore {
     db: Arc<SqliteStore>,
 }
-fn invalid(message: &str) -> BrainError {
-    BrainError::TaskValidation(message.into())
+fn invalid(message: &str) -> SkerryError {
+    SkerryError::TaskValidation(message.into())
 }
-fn owner(c: &rusqlite::Connection, task: &str, progress: Option<&str>) -> Result<(), BrainError> {
+fn owner(c: &rusqlite::Connection, task: &str, progress: Option<&str>) -> Result<(), SkerryError> {
     let valid: bool = c.query_row("SELECT EXISTS(SELECT 1 FROM task_nodes WHERE id=?1) AND (?2 IS NULL OR EXISTS(SELECT 1 FROM task_progress WHERE id=?2 AND task_id=?1))", params![task,progress], |r|r.get(0))?;
     if valid {
         Ok(())
@@ -53,7 +53,7 @@ impl TaskAttachmentStore {
             .join("tasks")
             .join("attachments")
     }
-    pub fn file_path(&self, id: &str) -> Result<PathBuf, BrainError> {
+    pub fn file_path(&self, id: &str) -> Result<PathBuf, SkerryError> {
         let id = uuid::Uuid::parse_str(id).map_err(|_| invalid("附件 ID 无效"))?;
         Ok(self.directory().join(id.to_string()))
     }
@@ -61,7 +61,7 @@ impl TaskAttachmentStore {
         &self,
         task: &str,
         progress: Option<&str>,
-    ) -> Result<Vec<TaskAttachment>, BrainError> {
+    ) -> Result<Vec<TaskAttachment>, SkerryError> {
         self.cleanup()?;
         self.db.with_connection(|c| {
             owner(c,task,progress)?;
@@ -75,7 +75,7 @@ impl TaskAttachmentStore {
         task: &str,
         progress: Option<&str>,
         filename: &str,
-    ) -> Result<TaskAttachment, BrainError> {
+    ) -> Result<TaskAttachment, SkerryError> {
         self.reserve_inner(task, progress, filename, None)
             .map(|(item, _)| item)
     }
@@ -85,7 +85,7 @@ impl TaskAttachmentStore {
         progress: Option<&str>,
         filename: &str,
         key: &str,
-    ) -> Result<(TaskAttachment, bool), BrainError> {
+    ) -> Result<(TaskAttachment, bool), SkerryError> {
         if key.is_empty() || key.len() > 200 || key.chars().any(char::is_control) {
             return Err(invalid("上传标识无效"));
         }
@@ -97,7 +97,7 @@ impl TaskAttachmentStore {
         progress: Option<&str>,
         filename: &str,
         key: Option<&str>,
-    ) -> Result<(TaskAttachment, bool), BrainError> {
+    ) -> Result<(TaskAttachment, bool), SkerryError> {
         if filename.trim().is_empty()
             || filename.len() > 512
             || filename.contains(['/', '\\'])
@@ -139,7 +139,7 @@ impl TaskAttachmentStore {
             Ok((item,true))
         })
     }
-    pub fn finish(&self, id: &str, size: u64) -> Result<(), BrainError> {
+    pub fn finish(&self, id: &str, size: u64) -> Result<(), SkerryError> {
         if size == 0 || size > MAX_ATTACHMENT_BYTES {
             return Err(invalid("附件不能为空，最大 50 MiB"));
         }
@@ -152,7 +152,7 @@ impl TaskAttachmentStore {
             Ok(())
         })
     }
-    pub fn get(&self, id: &str) -> Result<TaskAttachment, BrainError> {
+    pub fn get(&self, id: &str) -> Result<TaskAttachment, SkerryError> {
         self.file_path(id)?;
         self.db.with_connection(|c| {
             let item=c.query_row("SELECT id,task_id,progress_id,filename,size_bytes,created_at FROM task_attachments WHERE id=?1 AND state='active'",[id],row).optional()?.ok_or_else(||invalid("附件不存在或未上传完成"))?;
@@ -160,7 +160,7 @@ impl TaskAttachmentStore {
             Ok(item)
         })
     }
-    pub fn delete(&self, id: &str) -> Result<(), BrainError> {
+    pub fn delete(&self, id: &str) -> Result<(), SkerryError> {
         self.file_path(id)?;
         self.db.with_connection(|c| {
             c.execute(
@@ -171,11 +171,11 @@ impl TaskAttachmentStore {
         })?;
         self.cleanup()
     }
-    pub fn recover_interrupted(&self) -> Result<(), BrainError> {
+    pub fn recover_interrupted(&self) -> Result<(), SkerryError> {
         self.db.with_connection(|c| { c.execute("UPDATE task_attachments SET state='deleted' WHERE state='uploading' OR NOT EXISTS(SELECT 1 FROM task_nodes n WHERE n.id=task_attachments.task_id) OR (progress_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM task_progress p WHERE p.id=task_attachments.progress_id AND p.task_id=task_attachments.task_id))",[])?; Ok(()) })?;
         self.cleanup()
     }
-    fn cleanup(&self) -> Result<(), BrainError> {
+    fn cleanup(&self) -> Result<(), SkerryError> {
         let ids = self.db.with_connection(|c| {
             let mut q = c.prepare("SELECT id FROM task_attachments WHERE state='deleted'")?;
             let ids = q
@@ -188,7 +188,7 @@ impl TaskAttachmentStore {
         }
         Ok(())
     }
-    fn cleanup_one(&self, id: &str) -> Result<(), BrainError> {
+    fn cleanup_one(&self, id: &str) -> Result<(), SkerryError> {
         self.db.with_connection(|c| {
             // Hold the writer lock through unlink + row deletion. A second
             // cleaner may have an old ID list; it must not unlink a new retry.

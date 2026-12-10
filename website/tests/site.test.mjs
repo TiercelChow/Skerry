@@ -23,7 +23,7 @@ test('product site contains the complete introduction and onboarding journey', a
 test('product site describes installation, configuration and module usage', async () => {
   const html = `${await read('index.html')}\n${await read('manual/index.html')}`
 
-  for (const phrase of ['make build', 'obsidian-brain start', '不再需要 Obsidian 或 Local REST API 插件', 'DeepSeek Harness', 'CUSTOM_LLM_API_KEY', '局域网访问']) {
+  for (const phrase of ['make build', 'skerry start', '不再需要 Obsidian 或 Local REST API 插件', 'DeepSeek Harness', 'CUSTOM_LLM_API_KEY', '局域网访问']) {
     assert.match(html, new RegExp(phrase), `missing usage phrase: ${phrase}`)
   }
 })
@@ -56,7 +56,7 @@ test('Vite and Pages workflow publish the website subproject', async () => {
     read('../.github/workflows/deploy-pages.yml'),
   ])
 
-  assert.match(config, /base:\s*['"]\/ObsidianBrain\/['"]/)
+  assert.match(config, /base:\s*['"]\/Skerry\/['"]/)
   assert.match(workflow, /working-directory:\s*website/)
   assert.match(workflow, /path:\s*website\/dist/)
   assert.match(workflow, /pages:\s*write/)

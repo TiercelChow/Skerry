@@ -10,7 +10,7 @@ impl BookWikiStore {
         run: &str,
         report_run: &str,
         progress: &str,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let now = Utc::now().to_rfc3339();
         self.db.transaction(|conn| {
             let (base, kind) = owned_stage(conn, claim, false)?;
@@ -44,7 +44,7 @@ impl BookWikiStore {
         report_run: &str,
         phase: &str,
         prompt_hash: &str,
-    ) -> Result<Option<AgentRun>, BrainError> {
+    ) -> Result<Option<AgentRun>, SkerryError> {
         self.find_presentation_phase(claim, report_run, phase, prompt_hash, true)
     }
 
@@ -54,7 +54,7 @@ impl BookWikiStore {
         report_run: &str,
         phase: &str,
         prompt_hash: &str,
-    ) -> Result<Option<AgentRun>, BrainError> {
+    ) -> Result<Option<AgentRun>, SkerryError> {
         self.find_presentation_phase(claim, report_run, phase, prompt_hash, false)
     }
 
@@ -65,7 +65,7 @@ impl BookWikiStore {
         phase: &str,
         prompt_hash: &str,
         completed: bool,
-    ) -> Result<Option<AgentRun>, BrainError> {
+    ) -> Result<Option<AgentRun>, SkerryError> {
         let id = self.db.with_connection(|conn| {
             let (base, kind) = owned_stage(conn, claim, false)?;
             let report = read_content(conn, &claim.task_id, "report")?;
@@ -88,7 +88,7 @@ impl BookWikiStore {
                     OR (?4<>'render_spec' AND i.prompt_hash=?5))
                 ORDER BY r.created_at DESC,r.rowid DESC LIMIT 1",
                 params![base,claim.task_id,report_run,phase,prompt_hash,completed],|row|row.get::<_,String>(0))
-                .optional().map_err(BrainError::from)
+                .optional().map_err(SkerryError::from)
         })?;
         id.map(|id| self.get_agent_run(&id)).transpose()
     }
@@ -101,7 +101,7 @@ impl BookWikiStore {
         seed: &str,
         repair: &str,
         answer: &str,
-    ) -> Result<String, BrainError> {
+    ) -> Result<String, SkerryError> {
         self.materialize_research_presentation_plan(claim, seed, Some(repair), answer)
     }
 
@@ -110,7 +110,7 @@ impl BookWikiStore {
         claim: &ResearchStageClaim,
         seed: &str,
         answer: &str,
-    ) -> Result<String, BrainError> {
+    ) -> Result<String, SkerryError> {
         self.materialize_research_presentation_plan(claim, seed, None, answer)
     }
 
@@ -120,7 +120,7 @@ impl BookWikiStore {
         seed: &str,
         repair: Option<&str>,
         answer: &str,
-    ) -> Result<String, BrainError> {
+    ) -> Result<String, SkerryError> {
         let now = Utc::now().to_rfc3339();
         self.db.transaction(|conn| {
             let (base,kind)=owned_stage(conn,claim,false)?;

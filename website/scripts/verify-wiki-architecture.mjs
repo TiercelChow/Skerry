@@ -23,7 +23,7 @@ const server = await preview({
 const address = server.httpServer.address()
 assert.ok(address && typeof address !== 'string')
 const origin = `http://127.0.0.1:${address.port}`
-const pageUrl = `${origin}/ObsidianBrain/llm-wiki/`
+const pageUrl = `${origin}/Skerry/llm-wiki/`
 let browser
 try {
   browser = await chromium.launch({

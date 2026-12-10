@@ -14,7 +14,7 @@ fn test_retryable_harness_failure_only_allows_clear_transient_conditions() {
         "(startup_timeout) DeepSeek Harness 连接阶段超时",
     ] {
         assert!(
-            is_retryable_harness_failure(&BrainError::LlmApiError {
+            is_retryable_harness_failure(&SkerryError::LlmApiError {
                 provider: "deepseek_harness".into(),
                 detail: detail.into(),
             }),
@@ -36,7 +36,7 @@ fn test_retryable_harness_failure_only_allows_clear_transient_conditions() {
         "请求预算为 4290 tokens，未返回完整内容",
     ] {
         assert!(
-            !is_retryable_harness_failure(&BrainError::LlmApiError {
+            !is_retryable_harness_failure(&SkerryError::LlmApiError {
                 provider: "deepseek_harness".into(),
                 detail: detail.into(),
             }),
@@ -44,7 +44,7 @@ fn test_retryable_harness_failure_only_allows_clear_transient_conditions() {
         );
     }
     assert!(!is_retryable_harness_failure(
-        &BrainError::KnowledgeValidation("JSON 合同不合法".into())
+        &SkerryError::KnowledgeValidation("JSON 合同不合法".into())
     ));
 }
 
@@ -337,7 +337,7 @@ fn test_research_preflight_rejects_decision_not_in_focus_fields() {
 
 #[test]
 fn test_presentation_global_repair_keeps_the_full_candidate_and_single_object_contract() {
-    let error = BrainError::KnowledgeValidation("slides/2/metric 缺失".into());
+    let error = SkerryError::KnowledgeValidation("slides/2/metric 缺失".into());
     let answer = format!(
         "{{\"schema_version\":\"1.0\"}}{}末尾问题页",
         "多余输出".repeat(5_000)

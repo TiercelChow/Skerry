@@ -6,7 +6,7 @@ use chrono::{NaiveDate, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::infra::sqlite_store::SqliteStore;
 use crate::models::book_wiki::{
     AgentRun, AgentRunEvent, AgentRunInspection, AgentRunInspectionSnapshot, AgentTokenUsage,
@@ -158,7 +158,7 @@ impl BookWikiStore {
         self.db.database_path()
     }
 
-    fn ensure_knowledge_fts_current(&self) -> Result<(), BrainError> {
+    fn ensure_knowledge_fts_current(&self) -> Result<(), SkerryError> {
         if self
             .db
             .get_state(KNOWLEDGE_FTS_CONTENT_VERSION_KEY)?
@@ -259,7 +259,7 @@ impl BookWikiStore {
     }
 
     /// Force derived search indexes to be rebuilt after a database restore.
-    pub fn rebuild_knowledge_search_indexes(&self) -> Result<(), BrainError> {
+    pub fn rebuild_knowledge_search_indexes(&self) -> Result<(), SkerryError> {
         self.db.with_connection(|conn| {
             conn.execute(
                 "DELETE FROM app_state WHERE key = ?1",
@@ -270,7 +270,7 @@ impl BookWikiStore {
         self.ensure_knowledge_fts_current()
     }
 
-    pub fn ensure_reader_books_migrated(&self) -> Result<(), BrainError> {
+    pub fn ensure_reader_books_migrated(&self) -> Result<(), SkerryError> {
         if self.db.get_state(BOOKS_MIGRATED_KEY)?.is_some() {
             return Ok(());
         }
@@ -300,7 +300,7 @@ impl BookWikiStore {
                     .map(serde_json::to_string)
                     .transpose()
                     .map_err(|error| {
-                        BrainError::Internal(format!("阅读进度序列化失败: {error}"))
+                        SkerryError::Internal(format!("阅读进度序列化失败: {error}"))
                     })?;
                 conn.execute(
                     "INSERT OR IGNORE INTO reader_books
@@ -343,7 +343,7 @@ impl BookWikiStore {
         })
     }
 
-    pub fn list_reader_books(&self) -> Result<Vec<ReaderBook>, BrainError> {
+    pub fn list_reader_books(&self) -> Result<Vec<ReaderBook>, SkerryError> {
         self.ensure_reader_books_migrated()?;
         self.db.with_connection(|conn| {
             let mut stmt = conn.prepare(
@@ -370,11 +370,11 @@ impl BookWikiStore {
             rows.map(|row| {
                 let (id, path, kind, name, description, category, added_at, progress_json) = row?;
                 let kind =
-                    BookKind::try_from(kind.as_str()).map_err(BrainError::KnowledgeValidation)?;
+                    BookKind::try_from(kind.as_str()).map_err(SkerryError::KnowledgeValidation)?;
                 let progress = progress_json
                     .map(|raw| serde_json::from_str(&raw))
                     .transpose()
-                    .map_err(|error| BrainError::Internal(format!("阅读进度解析失败: {error}")))?;
+                    .map_err(|error| SkerryError::Internal(format!("阅读进度解析失败: {error}")))?;
                 Ok(ReaderBook {
                     id,
                     path,
@@ -390,7 +390,7 @@ impl BookWikiStore {
         })
     }
 
-    pub fn save_reader_books(&self, books: &[ReaderBook]) -> Result<usize, BrainError> {
+    pub fn save_reader_books(&self, books: &[ReaderBook]) -> Result<usize, SkerryError> {
         self.ensure_reader_books_migrated()?;
         let now = Utc::now().to_rfc3339();
         self.db.transaction(|conn| {
@@ -407,7 +407,7 @@ impl BookWikiStore {
                     || book.path.trim().is_empty()
                     || book.name.trim().is_empty()
                 {
-                    return Err(BrainError::KnowledgeValidation(
+                    return Err(SkerryError::KnowledgeValidation(
                         "书籍 id、路径和名称不能为空".to_string(),
                     ));
                 }
@@ -431,7 +431,7 @@ impl BookWikiStore {
                     .map(serde_json::to_string)
                     .transpose()
                     .map_err(|error| {
-                        BrainError::Internal(format!("阅读进度序列化失败: {error}"))
+                        SkerryError::Internal(format!("阅读进度序列化失败: {error}"))
                     })?;
                 conn.execute(
                     "INSERT INTO reader_books
@@ -478,7 +478,7 @@ impl BookWikiStore {
         })
     }
 
-    pub fn list_book_cards(&self) -> Result<Vec<BookKnowledgeCard>, BrainError> {
+    pub fn list_book_cards(&self) -> Result<Vec<BookKnowledgeCard>, SkerryError> {
         let books = self.list_reader_books()?;
         books
             .into_iter()
@@ -508,7 +508,7 @@ impl BookWikiStore {
             .collect()
     }
 
-    pub fn initialize_base(&self, book_id: &str) -> Result<KnowledgeBaseSummary, BrainError> {
+    pub fn initialize_base(&self, book_id: &str) -> Result<KnowledgeBaseSummary, SkerryError> {
         self.ensure_reader_books_migrated()?;
         if let Some(existing) = self.get_base_by_book_id(book_id)? {
             return Ok(existing);
@@ -523,9 +523,9 @@ impl BookWikiStore {
                 .optional()?)
         })?;
         let book_kind =
-            book_kind.ok_or_else(|| BrainError::KnowledgeNotFound(book_id.to_string()))?;
+            book_kind.ok_or_else(|| SkerryError::KnowledgeNotFound(book_id.to_string()))?;
         if book_kind != "folder" {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "书籍知识库仅支持 Markdown 文件夹；PDF 仍可在阅境轩中阅读".to_string(),
             ));
         }
@@ -559,15 +559,15 @@ impl BookWikiStore {
         self.get_base(&base_id)
     }
 
-    pub fn get_base(&self, base_id: &str) -> Result<KnowledgeBaseSummary, BrainError> {
+    pub fn get_base(&self, base_id: &str) -> Result<KnowledgeBaseSummary, SkerryError> {
         self.query_base("kb.id = ?1", base_id)?
-            .ok_or_else(|| BrainError::KnowledgeNotFound(base_id.to_string()))
+            .ok_or_else(|| SkerryError::KnowledgeNotFound(base_id.to_string()))
     }
 
-    pub fn get_active_base(&self, base_id: &str) -> Result<KnowledgeBaseSummary, BrainError> {
+    pub fn get_active_base(&self, base_id: &str) -> Result<KnowledgeBaseSummary, SkerryError> {
         let base = self.get_base(base_id)?;
         if base.lifecycle != "active" {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 match base.lifecycle.as_str() {
                     "paused" => "知识库已暂停；恢复后才能同步、问答或执行任务".to_string(),
                     "archived" => "知识库已归档；恢复后才能同步、问答或执行任务".to_string(),
@@ -578,10 +578,10 @@ impl BookWikiStore {
         Ok(base)
     }
 
-    pub fn get_syncable_base(&self, base_id: &str) -> Result<KnowledgeBaseSummary, BrainError> {
+    pub fn get_syncable_base(&self, base_id: &str) -> Result<KnowledgeBaseSummary, SkerryError> {
         let base = self.get_active_base(base_id)?;
         if !base.source_available {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "原书目录已失效；历史知识仍可浏览，请先在阅境轩重新添加正确目录".to_string(),
             ));
         }
@@ -592,9 +592,9 @@ impl BookWikiStore {
         &self,
         base_id: &str,
         lifecycle: &str,
-    ) -> Result<KnowledgeBaseSummary, BrainError> {
+    ) -> Result<KnowledgeBaseSummary, SkerryError> {
         if !matches!(lifecycle, "active" | "paused" | "archived") {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "知识库生命周期只能是 active、paused 或 archived".to_string(),
             ));
         }
@@ -604,7 +604,7 @@ impl BookWikiStore {
         }
         if lifecycle != "active" {
             if self.topic_book_build_running(base_id)? {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "全库编译仍在执行，请先停止或等待完成".to_string(),
                 ));
             }
@@ -618,7 +618,7 @@ impl BookWikiStore {
                 .map_err(Into::into)
             })?;
             if active_tasks > 0 {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "知识库仍有排队或运行中的任务，请先取消任务再暂停或归档".to_string(),
                 ));
             }
@@ -636,10 +636,10 @@ impl BookWikiStore {
         self.get_base(base_id)
     }
 
-    pub fn delete_base(&self, base_id: &str, confirmation: &str) -> Result<(), BrainError> {
+    pub fn delete_base(&self, base_id: &str, confirmation: &str) -> Result<(), SkerryError> {
         let base = self.get_base(base_id)?;
         if confirmation != base.book_name && confirmation != base.id {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "删除确认内容必须与书名或知识库 ID 完全一致".to_string(),
             ));
         }
@@ -653,7 +653,7 @@ impl BookWikiStore {
             .map_err(Into::into)
         })?;
         if active_tasks > 0 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "知识库仍有排队或运行中的任务，不能删除".to_string(),
             ));
         }
@@ -665,7 +665,7 @@ impl BookWikiStore {
                 [base_id], |row| row.get(0),
             )?;
             if topic_build_running {
-                return Err(BrainError::KnowledgeConflict("全库编译运行中，请等待任务结束后删除知识库".into()));
+                return Err(SkerryError::KnowledgeConflict("全库编译运行中，请等待任务结束后删除知识库".into()));
             }
             conn.execute(
                 "DELETE FROM knowledge_entries_fts WHERE knowledge_base_id = ?1",
@@ -680,7 +680,7 @@ impl BookWikiStore {
                 params![base_id],
             )?;
             if deleted == 0 {
-                return Err(BrainError::KnowledgeNotFound(base_id.to_string()));
+                return Err(SkerryError::KnowledgeNotFound(base_id.to_string()));
             }
             Ok(())
         })
@@ -689,7 +689,7 @@ impl BookWikiStore {
     pub fn get_base_by_book_id(
         &self,
         book_id: &str,
-    ) -> Result<Option<KnowledgeBaseSummary>, BrainError> {
+    ) -> Result<Option<KnowledgeBaseSummary>, SkerryError> {
         self.query_base("kb.book_id = ?1", book_id)
     }
 
@@ -697,7 +697,7 @@ impl BookWikiStore {
         &self,
         predicate: &str,
         value: &str,
-    ) -> Result<Option<KnowledgeBaseSummary>, BrainError> {
+    ) -> Result<Option<KnowledgeBaseSummary>, SkerryError> {
         self.db.with_connection(|conn| {
             let sql = format!(
                 "SELECT kb.id, kb.book_id, b.name, b.path, b.kind, b.description, b.category,
@@ -736,7 +736,7 @@ impl BookWikiStore {
         sync_state: &str,
         health_state: &str,
         last_error: Option<&str>,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let now = Utc::now().to_rfc3339();
         self.db.with_connection(|conn| {
             let updated = conn.execute(
@@ -747,7 +747,7 @@ impl BookWikiStore {
                 params![base_id, sync_state, health_state, last_error, now],
             )?;
             if updated == 0 {
-                return Err(BrainError::KnowledgeNotFound(base_id.to_string()));
+                return Err(SkerryError::KnowledgeNotFound(base_id.to_string()));
             }
             Ok(())
         })
@@ -757,7 +757,7 @@ impl BookWikiStore {
         &self,
         base_id: &str,
         sources: &[MarkdownSourceDraft],
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         self.sync_markdown_sources_with_locators(base_id, sources, &HashMap::new())
     }
 
@@ -766,7 +766,7 @@ impl BookWikiStore {
         base_id: &str,
         sources: &[MarkdownSourceDraft],
         locators: &HashMap<String, Value>,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let now = Utc::now().to_rfc3339();
         self.db.transaction(|conn| {
             conn.execute(
@@ -991,7 +991,7 @@ impl BookWikiStore {
     pub fn list_current_source_documents(
         &self,
         base_id: &str,
-    ) -> Result<Vec<SourceDocumentSummary>, BrainError> {
+    ) -> Result<Vec<SourceDocumentSummary>, SkerryError> {
         self.get_base(base_id)?;
         self.db.with_connection(|conn| {
             let mut stmt = conn.prepare(
@@ -1025,7 +1025,7 @@ impl BookWikiStore {
         &self,
         base_id: &str,
         span_id: &str,
-    ) -> Result<SourceSpanSnapshot, BrainError> {
+    ) -> Result<SourceSpanSnapshot, SkerryError> {
         self.get_base(base_id)?;
         self.db
             .with_connection(|conn| {
@@ -1057,13 +1057,13 @@ impl BookWikiStore {
                 .optional()
                 .map_err(Into::into)
             })?
-            .ok_or_else(|| BrainError::KnowledgeNotFound(span_id.to_string()))
+            .ok_or_else(|| SkerryError::KnowledgeNotFound(span_id.to_string()))
     }
 
     pub fn list_current_source_spans(
         &self,
         base_id: &str,
-    ) -> Result<Vec<SourceSpanSnapshot>, BrainError> {
+    ) -> Result<Vec<SourceSpanSnapshot>, SkerryError> {
         self.get_base(base_id)?;
         self.db.with_connection(|conn| {
             let mut stmt = conn.prepare(
@@ -1100,7 +1100,7 @@ impl BookWikiStore {
         base_id: &str,
         query: &str,
         limit: usize,
-    ) -> Result<Vec<SourceSpanSnapshot>, BrainError> {
+    ) -> Result<Vec<SourceSpanSnapshot>, SkerryError> {
         self.search_source_spans_inner(base_id, query, limit, true)
     }
 
@@ -1110,7 +1110,7 @@ impl BookWikiStore {
         query: &str,
         limit: usize,
         include_content: bool,
-    ) -> Result<Vec<SourceSpanSnapshot>, BrainError> {
+    ) -> Result<Vec<SourceSpanSnapshot>, SkerryError> {
         self.get_base(base_id)?;
         self.ensure_knowledge_fts_current()?;
         let limit = limit.clamp(1, 200) as i64;
@@ -1208,7 +1208,7 @@ impl BookWikiStore {
         })
     }
 
-    pub fn list_qa_catalog(&self, base_id: &str) -> Result<Vec<QaCatalogEntry>, BrainError> {
+    pub fn list_qa_catalog(&self, base_id: &str) -> Result<Vec<QaCatalogEntry>, SkerryError> {
         self.get_base(base_id)?;
         self.db.with_connection(|conn| {
             let mut stmt = conn.prepare(
@@ -1250,7 +1250,7 @@ impl BookWikiStore {
         base_id: &str,
         offset: usize,
         limit: usize,
-    ) -> Result<(Vec<QaCatalogEntry>, i64), BrainError> {
+    ) -> Result<(Vec<QaCatalogEntry>, i64), SkerryError> {
         self.get_base(base_id)?;
         let limit = limit.clamp(1, 200) as i64;
         let offset = i64::try_from(offset).unwrap_or(i64::MAX);
@@ -1291,7 +1291,7 @@ impl BookWikiStore {
                         entry_type,
                     })
                 })
-                .collect::<Result<Vec<_>, BrainError>>()?;
+                .collect::<Result<Vec<_>, SkerryError>>()?;
             Ok((entries, total))
         })
     }
@@ -1302,7 +1302,7 @@ impl BookWikiStore {
         query: Option<&str>,
         entry_type: Option<&str>,
         limit: usize,
-    ) -> Result<Vec<KnowledgeEntrySummary>, BrainError> {
+    ) -> Result<Vec<KnowledgeEntrySummary>, SkerryError> {
         self.ensure_knowledge_fts_current()?;
         let limit = limit.clamp(1, 10_000) as i64;
         let fts_query = knowledge_fts_query(query);
@@ -1410,7 +1410,7 @@ impl BookWikiStore {
         entry_type: Option<&str>,
         offset: usize,
         limit: usize,
-    ) -> Result<KnowledgeEntryPage, BrainError> {
+    ) -> Result<KnowledgeEntryPage, SkerryError> {
         self.list_entries_page_with_stale(base_id, query, entry_type, offset, limit, false)
     }
 
@@ -1422,7 +1422,7 @@ impl BookWikiStore {
         offset: usize,
         limit: usize,
         include_stale: bool,
-    ) -> Result<KnowledgeEntryPage, BrainError> {
+    ) -> Result<KnowledgeEntryPage, SkerryError> {
         self.get_base(base_id)?;
         self.ensure_knowledge_fts_current()?;
         let limit = limit.clamp(1, 100) as i64;
@@ -1504,7 +1504,7 @@ impl BookWikiStore {
         })
     }
 
-    pub fn get_entry(&self, entry_id: &str) -> Result<KnowledgeEntryDetail, BrainError> {
+    pub fn get_entry(&self, entry_id: &str) -> Result<KnowledgeEntryDetail, SkerryError> {
         self.db.with_connection(|conn| {
             let (entry, content_md, aliases_json, edit_policy, revision) = conn
                 .query_row(
@@ -1538,7 +1538,7 @@ impl BookWikiStore {
                     },
                 )
                 .optional()?
-                .ok_or_else(|| BrainError::KnowledgeNotFound(entry_id.to_string()))?;
+                .ok_or_else(|| SkerryError::KnowledgeNotFound(entry_id.to_string()))?;
 
             let mut stmt = conn.prepare(
                 "SELECT kc.id, sd.relative_path, ss.heading, ss.line_start, ss.line_end,
@@ -1647,7 +1647,7 @@ impl BookWikiStore {
         &self,
         base_id: &str,
         limit: usize,
-    ) -> Result<Vec<KnowledgeConversationSummary>, BrainError> {
+    ) -> Result<Vec<KnowledgeConversationSummary>, SkerryError> {
         self.get_base(base_id)?;
         self.db.with_connection(|conn| {
             let mut stmt = conn.prepare(
@@ -1686,7 +1686,7 @@ impl BookWikiStore {
         &self,
         base_id: &str,
         limit: usize,
-    ) -> Result<Vec<UnfinishedQaRun>, BrainError> {
+    ) -> Result<Vec<UnfinishedQaRun>, SkerryError> {
         self.get_base(base_id)?;
         let rows = self.db.with_connection(|conn| {
             let mut stmt = conn.prepare(
@@ -1745,7 +1745,7 @@ impl BookWikiStore {
         let mut unfinished = Vec::with_capacity(rows.len());
         for (run_id, status, input_json, output_json, error, created_at) in rows {
             let input: Value = serde_json::from_str(&input_json)
-                .map_err(|cause| BrainError::Internal(format!("问答运行输入解析失败: {cause}")))?;
+                .map_err(|cause| SkerryError::Internal(format!("问答运行输入解析失败: {cause}")))?;
             let question = input
                 .get("question")
                 .and_then(Value::as_str)
@@ -1757,7 +1757,7 @@ impl BookWikiStore {
             let output: Option<Value> = output_json
                 .map(|json| serde_json::from_str(&json))
                 .transpose()
-                .map_err(|cause| BrainError::Internal(format!("问答运行输出解析失败: {cause}")))?;
+                .map_err(|cause| SkerryError::Internal(format!("问答运行输出解析失败: {cause}")))?;
             unfinished.push(UnfinishedQaRun {
                 run_id,
                 question: question.to_string(),
@@ -1796,7 +1796,7 @@ impl BookWikiStore {
     pub fn get_conversation(
         &self,
         conversation_id: &str,
-    ) -> Result<KnowledgeConversationDetail, BrainError> {
+    ) -> Result<KnowledgeConversationDetail, SkerryError> {
         self.db.with_connection(|conn| {
             let conversation = conn
                 .query_row(
@@ -1824,7 +1824,7 @@ impl BookWikiStore {
                     },
                 )
                 .optional()?
-                .ok_or_else(|| BrainError::KnowledgeNotFound(conversation_id.to_string()))?;
+                .ok_or_else(|| SkerryError::KnowledgeNotFound(conversation_id.to_string()))?;
             let mut stmt = conn.prepare(
                 "SELECT id, role, content, run_id, created_at
                  FROM knowledge_messages
@@ -1865,7 +1865,7 @@ impl BookWikiStore {
         base_id: &str,
         conversation_id: &str,
         limit: usize,
-    ) -> Result<Vec<KnowledgeMessage>, BrainError> {
+    ) -> Result<Vec<KnowledgeMessage>, SkerryError> {
         let limit = limit.clamp(1, 32) as i64;
         self.db.with_connection(|conn| {
             let in_scope = conn
@@ -1877,7 +1877,7 @@ impl BookWikiStore {
                 )
                 .optional()?;
             if in_scope.is_none() {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "会话不存在或不属于当前知识库".to_string(),
                 ));
             }
@@ -1920,13 +1920,13 @@ impl BookWikiStore {
         answer: &str,
         run_id: &str,
         evidence: &[KnowledgeEntrySummary],
-    ) -> Result<String, BrainError> {
+    ) -> Result<String, SkerryError> {
         self.get_base(base_id)?;
         if evidence
             .iter()
             .any(|entry| entry.knowledge_base_id != base_id)
         {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "消息引用不能跨越当前书籍知识边界".to_string(),
             ));
         }
@@ -1949,7 +1949,7 @@ impl BookWikiStore {
         &self,
         base_id: &str,
         run_id: &str,
-    ) -> Result<String, BrainError> {
+    ) -> Result<String, SkerryError> {
         self.get_active_base(base_id)?;
         self.db.transaction(|conn| {
             let active: bool = conn.query_row(
@@ -1958,7 +1958,7 @@ impl BookWikiStore {
                 |row| row.get(0),
             )?;
             if !active {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "知识库状态已变化，请刷新后再补存回答".into(),
                 ));
             }
@@ -1979,20 +1979,20 @@ impl BookWikiStore {
                     },
                 )
                 .optional()?
-                .ok_or_else(|| BrainError::KnowledgeNotFound(run_id.to_string()))?;
+                .ok_or_else(|| SkerryError::KnowledgeNotFound(run_id.to_string()))?;
             if row.0.as_deref() != Some(base_id) || row.1 != "knowledge_qa" || row.2 != "completed" {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "只能补存当前书籍已完成的问答运行".into(),
                 ));
             }
             let input: Value = serde_json::from_str(&row.3)
-                .map_err(|error| BrainError::Internal(format!("问答输入解析失败: {error}")))?;
+                .map_err(|error| SkerryError::Internal(format!("问答输入解析失败: {error}")))?;
             let output: Value = serde_json::from_str(row.4.as_deref().unwrap_or("null"))
-                .map_err(|error| BrainError::Internal(format!("问答输出解析失败: {error}")))?;
+                .map_err(|error| SkerryError::Internal(format!("问答输出解析失败: {error}")))?;
             let question = input.get("question").and_then(Value::as_str).unwrap_or_default().trim();
             let answer = output.get("answer").and_then(Value::as_str).unwrap_or_default();
             if question.is_empty() || question.chars().count() > 2_000 || answer.trim().is_empty() {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "运行记录没有可补存的完整问答".into(),
                 ));
             }
@@ -2000,7 +2000,7 @@ impl BookWikiStore {
                 None | Some(Value::Null) => None,
                 Some(Value::String(id)) if !id.is_empty() => Some(id.as_str()),
                 _ => {
-                    return Err(BrainError::KnowledgeValidation(
+                    return Err(SkerryError::KnowledgeValidation(
                         "运行记录的原会话无效".into(),
                     ))
                 }
@@ -2023,7 +2023,7 @@ impl BookWikiStore {
                 if saved_base != base_id || conversation_id.is_some_and(|expected| expected != id)
                     || saved_answer != answer || saved_question.as_deref() != Some(question)
                 {
-                    return Err(BrainError::KnowledgeValidation(
+                    return Err(SkerryError::KnowledgeValidation(
                         "该运行已写入其他内容，不能重复补存".into(),
                     ));
                 }
@@ -2040,7 +2040,7 @@ impl BookWikiStore {
                     |row| row.get(0),
                 )?;
                 if newer_messages {
-                    return Err(BrainError::KnowledgeValidation(
+                    return Err(SkerryError::KnowledgeValidation(
                         "原会话已有更新的消息；为避免改变对话顺序，不能把旧回答补到末尾".into(),
                     ));
                 }
@@ -2049,7 +2049,7 @@ impl BookWikiStore {
         })
     }
 
-    pub fn list_tasks(&self, base_id: Option<&str>) -> Result<Vec<KnowledgeTask>, BrainError> {
+    pub fn list_tasks(&self, base_id: Option<&str>) -> Result<Vec<KnowledgeTask>, SkerryError> {
         self.db.with_connection(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT kt.id, kt.knowledge_base_id, b.name, kt.title, kt.description,
@@ -2075,7 +2075,7 @@ impl BookWikiStore {
         title: &str,
         description: &str,
         task_type: &str,
-    ) -> Result<KnowledgeTask, BrainError> {
+    ) -> Result<KnowledgeTask, SkerryError> {
         self.create_task_with_deliverable(base_id, title, description, task_type, "report")
     }
 
@@ -2086,7 +2086,7 @@ impl BookWikiStore {
         description: &str,
         task_type: &str,
         deliverable_type: &str,
-    ) -> Result<KnowledgeTask, BrainError> {
+    ) -> Result<KnowledgeTask, SkerryError> {
         self.create_task_with_options(
             base_id,
             title,
@@ -2110,7 +2110,7 @@ impl BookWikiStore {
         external_research_enabled: bool,
         external_domains: &[String],
         external_request_limit: i64,
-    ) -> Result<KnowledgeTask, BrainError> {
+    ) -> Result<KnowledgeTask, SkerryError> {
         self.create_task_with_brief(
             base_id,
             title,
@@ -2136,45 +2136,45 @@ impl BookWikiStore {
         external_domains: &[String],
         external_request_limit: i64,
         brief: &ResearchBrief,
-    ) -> Result<KnowledgeTask, BrainError> {
-        brief.validate().map_err(BrainError::KnowledgeValidation)?;
+    ) -> Result<KnowledgeTask, SkerryError> {
+        brief.validate().map_err(SkerryError::KnowledgeValidation)?;
         let title = title.trim();
         let description = description.trim();
         if title.is_empty() {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "研究任务标题不能为空".to_string(),
             ));
         }
         if title.chars().count() > 200 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "研究任务标题不能超过 200 个字符".to_string(),
             ));
         }
         if description.chars().count() > 4_000 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "研究任务说明不能超过 4000 个字符".to_string(),
             ));
         }
         if !matches!(task_type, "research" | "refresh" | "review") {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "未知的研究任务类型".to_string(),
             ));
         }
         if !matches!(deliverable_type, "report" | "presentation") {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "未知的研究任务交付物类型".to_string(),
             ));
         }
         let external_domains = normalize_external_domains(external_domains)?;
         if external_research_enabled && task_type != "research" {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "只有专题研究任务可以授权外部资料检索".to_string(),
             ));
         }
         if external_research_enabled
             && (external_domains.is_empty() || !(1..=50).contains(&external_request_limit))
         {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "外部研究必须授权 1 至 20 个域名，并设置 1 至 50 次请求额度".to_string(),
             ));
         }
@@ -2189,9 +2189,9 @@ impl BookWikiStore {
             Vec::new()
         };
         let external_domains_json = serde_json::to_string(&external_domains)
-            .map_err(|error| BrainError::Internal(format!("外部研究域名序列化失败: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("外部研究域名序列化失败: {error}")))?;
         let brief_json = serde_json::to_string(brief)
-            .map_err(|error| BrainError::Internal(format!("研究简报序列化失败: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("研究简报序列化失败: {error}")))?;
         self.get_active_base(base_id)?;
         let id = uuid::Uuid::new_v4().to_string();
         let now = Utc::now().to_rfc3339();
@@ -2224,10 +2224,10 @@ impl BookWikiStore {
         self.list_tasks(Some(base_id))?
             .into_iter()
             .find(|task| task.id == id)
-            .ok_or(BrainError::KnowledgeNotFound(id))
+            .ok_or(SkerryError::KnowledgeNotFound(id))
     }
 
-    pub fn get_task(&self, task_id: &str) -> Result<KnowledgeTask, BrainError> {
+    pub fn get_task(&self, task_id: &str) -> Result<KnowledgeTask, SkerryError> {
         self.db.with_connection(|conn| {
             conn.query_row(
                 "SELECT kt.id, kt.knowledge_base_id, b.name, kt.title, kt.description,
@@ -2244,7 +2244,7 @@ impl BookWikiStore {
                 map_knowledge_task,
             )
             .optional()?
-            .ok_or_else(|| BrainError::KnowledgeNotFound(task_id.to_string()))
+            .ok_or_else(|| SkerryError::KnowledgeNotFound(task_id.to_string()))
         })
     }
 
@@ -2253,22 +2253,22 @@ impl BookWikiStore {
         task_id: &str,
         expected_updated_at: &str,
         brief: &ResearchBrief,
-    ) -> Result<KnowledgeTask, BrainError> {
-        brief.validate().map_err(BrainError::KnowledgeValidation)?;
+    ) -> Result<KnowledgeTask, SkerryError> {
+        brief.validate().map_err(SkerryError::KnowledgeValidation)?;
         if !brief.confirmed {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "请先确认研究简报，再保存草稿".into(),
             ));
         }
         let current = self.get_task(task_id)?;
         if current.status != "draft" {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "只有未启动的研究草稿可以修改简报".into(),
             ));
         }
         self.get_active_base(&current.knowledge_base_id)?;
         let brief_json = serde_json::to_string(brief)
-            .map_err(|error| BrainError::Internal(format!("研究简报序列化失败: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("研究简报序列化失败: {error}")))?;
         let now = Utc::now().to_rfc3339();
         let now = if now == current.updated_at {
             (Utc::now() + chrono::Duration::microseconds(1)).to_rfc3339()
@@ -2283,14 +2283,14 @@ impl BookWikiStore {
             )?)
         })?;
         if changed == 0 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "研究草稿已变更或已启动，请刷新后再编辑".into(),
             ));
         }
         self.get_task(task_id)
     }
 
-    pub fn start_task_execution(&self, task_id: &str) -> Result<KnowledgeTask, BrainError> {
+    pub fn start_task_execution(&self, task_id: &str) -> Result<KnowledgeTask, SkerryError> {
         let current = self.get_task(task_id)?;
         self.get_active_base(&current.knowledge_base_id)?;
         let now = Utc::now();
@@ -2326,14 +2326,14 @@ impl BookWikiStore {
         })?;
         if updated == 0 {
             self.get_task(task_id)?;
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "任务正在执行或当前状态不允许重新运行".to_string(),
             ));
         }
         self.get_task(task_id)
     }
 
-    pub fn queue_task_execution(&self, task_id: &str) -> Result<KnowledgeTask, BrainError> {
+    pub fn queue_task_execution(&self, task_id: &str) -> Result<KnowledgeTask, SkerryError> {
         let current = self.get_task(task_id)?;
         self.get_active_base(&current.knowledge_base_id)?;
         let now = Utc::now().to_rfc3339();
@@ -2354,14 +2354,14 @@ impl BookWikiStore {
         })?;
         if updated == 0 {
             self.get_task(task_id)?;
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "任务正在排队或执行中".to_string(),
             ));
         }
         self.get_task(task_id)
     }
 
-    pub fn recover_interrupted_tasks(&self) -> Result<usize, BrainError> {
+    pub fn recover_interrupted_tasks(&self) -> Result<usize, SkerryError> {
         let now = Utc::now().to_rfc3339();
         self.db.transaction(|conn| {
             conn.execute(
@@ -2386,7 +2386,7 @@ impl BookWikiStore {
         })
     }
 
-    pub fn claim_next_queued_task(&self) -> Result<Option<KnowledgeTask>, BrainError> {
+    pub fn claim_next_queued_task(&self) -> Result<Option<KnowledgeTask>, SkerryError> {
         let task_id = self.db.transaction(|conn| {
             let task_id = conn
                 .query_row(
@@ -2423,7 +2423,7 @@ impl BookWikiStore {
         task_id.map(|task_id| self.get_task(&task_id)).transpose()
     }
 
-    pub fn renew_task_lease(&self, task_id: &str) -> Result<bool, BrainError> {
+    pub fn renew_task_lease(&self, task_id: &str) -> Result<bool, SkerryError> {
         let now = Utc::now();
         let updated = self.db.with_connection(|conn| {
             Ok(conn.execute(
@@ -2440,7 +2440,7 @@ impl BookWikiStore {
         Ok(updated == 1)
     }
 
-    pub fn recover_expired_task_leases(&self) -> Result<usize, BrainError> {
+    pub fn recover_expired_task_leases(&self) -> Result<usize, SkerryError> {
         let now = Utc::now().to_rfc3339();
         self.db
             .transaction(|conn| execution_recovery::recover_tasks(conn, true, &now))
@@ -2450,7 +2450,7 @@ impl BookWikiStore {
         &self,
         task_id: &str,
         error: &str,
-    ) -> Result<KnowledgeTask, BrainError> {
+    ) -> Result<KnowledgeTask, SkerryError> {
         let now = Utc::now();
         let state = self.db.with_connection(|conn| {
             conn.query_row(
@@ -2463,7 +2463,7 @@ impl BookWikiStore {
             .map_err(Into::into)
         })?;
         let Some((attempt_count, max_attempts)) = state else {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "任务不存在或已经结束".to_string(),
             ));
         };
@@ -2491,7 +2491,7 @@ impl BookWikiStore {
         &self,
         task_id: &str,
         result_summary: &str,
-    ) -> Result<KnowledgeTask, BrainError> {
+    ) -> Result<KnowledgeTask, SkerryError> {
         let now = Utc::now().to_rfc3339();
         let updated = self.db.with_connection(|conn| {
             Ok(conn.execute(
@@ -2503,7 +2503,7 @@ impl BookWikiStore {
             )?)
         })?;
         if updated == 0 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "任务不存在或已经结束".to_string(),
             ));
         }
@@ -2514,7 +2514,7 @@ impl BookWikiStore {
         &self,
         task_id: &str,
         error: &str,
-    ) -> Result<KnowledgeTask, BrainError> {
+    ) -> Result<KnowledgeTask, SkerryError> {
         let now = Utc::now().to_rfc3339();
         let updated = self.db.with_connection(|conn| {
             Ok(conn.execute(
@@ -2526,14 +2526,14 @@ impl BookWikiStore {
             )?)
         })?;
         if updated == 0 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "任务不存在或已经结束".to_string(),
             ));
         }
         self.get_task(task_id)
     }
 
-    pub fn request_task_cancel(&self, task_id: &str) -> Result<KnowledgeTask, BrainError> {
+    pub fn request_task_cancel(&self, task_id: &str) -> Result<KnowledgeTask, SkerryError> {
         let now = Utc::now().to_rfc3339();
         let updated = self.db.with_connection(|conn| {
             Ok(conn.execute(
@@ -2546,14 +2546,14 @@ impl BookWikiStore {
             )?)
         })?;
         if updated == 0 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "任务不存在或已经结束".to_string(),
             ));
         }
         self.get_task(task_id)
     }
 
-    pub fn cancel_task_execution(&self, task_id: &str) -> Result<KnowledgeTask, BrainError> {
+    pub fn cancel_task_execution(&self, task_id: &str) -> Result<KnowledgeTask, SkerryError> {
         let now = Utc::now().to_rfc3339();
         self.db.with_connection(|conn| {
             conn.execute(
@@ -2575,9 +2575,9 @@ impl BookWikiStore {
         &self,
         task_id: &str,
         state: &str,
-    ) -> Result<KnowledgeTask, BrainError> {
+    ) -> Result<KnowledgeTask, SkerryError> {
         if !matches!(state, "not_requested" | "pending" | "ready" | "failed") {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "未知的成果文件状态".to_string(),
             ));
         }
@@ -2596,9 +2596,9 @@ impl BookWikiStore {
         &self,
         task_id: &str,
         state: &str,
-    ) -> Result<KnowledgeTask, BrainError> {
+    ) -> Result<KnowledgeTask, SkerryError> {
         if !matches!(state, "none" | "proposed" | "applied" | "rejected") {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "未知的任务知识变更状态".to_string(),
             ));
         }
@@ -2629,26 +2629,26 @@ impl BookWikiStore {
         validation_message: &str,
         validation_details: &Value,
         evidence: &[KnowledgeEntrySummary],
-    ) -> Result<KnowledgeArtifact, BrainError> {
+    ) -> Result<KnowledgeArtifact, SkerryError> {
         if relative_path.starts_with('/')
             || relative_path
                 .split('/')
                 .any(|part| part == ".." || part.is_empty())
         {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "成果文件路径必须是安全的相对路径".to_string(),
             ));
         }
         let task = self.get_task(task_id)?;
         if task.knowledge_base_id != base_id {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "成果文件与任务不属于同一知识库".to_string(),
             ));
         }
         let id = uuid::Uuid::new_v4().to_string();
         let now = Utc::now().to_rfc3339();
         let validation_details_json = serde_json::to_string(validation_details)
-            .map_err(|error| BrainError::Internal(format!("成果校验详情序列化失败: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("成果校验详情序列化失败: {error}")))?;
         self.db.transaction(|conn| {
             research::validate_artifact_write(conn,task_id,run_id)?;
             conn.execute(
@@ -2696,7 +2696,10 @@ impl BookWikiStore {
         self.get_artifact(&id)
     }
 
-    pub fn list_task_artifacts(&self, task_id: &str) -> Result<Vec<KnowledgeArtifact>, BrainError> {
+    pub fn list_task_artifacts(
+        &self,
+        task_id: &str,
+    ) -> Result<Vec<KnowledgeArtifact>, SkerryError> {
         self.get_task(task_id)?;
         self.db.with_connection(|conn| {
             let mut stmt = conn.prepare(
@@ -2710,7 +2713,7 @@ impl BookWikiStore {
         })
     }
 
-    pub fn get_artifact(&self, artifact_id: &str) -> Result<KnowledgeArtifact, BrainError> {
+    pub fn get_artifact(&self, artifact_id: &str) -> Result<KnowledgeArtifact, SkerryError> {
         self.db.with_connection(|conn| {
             conn.query_row(
                 "SELECT id, knowledge_base_id, knowledge_task_id, agent_run_id, skill_id,
@@ -2721,11 +2724,11 @@ impl BookWikiStore {
                 map_artifact,
             )
             .optional()?
-            .ok_or_else(|| BrainError::KnowledgeNotFound(artifact_id.to_string()))
+            .ok_or_else(|| SkerryError::KnowledgeNotFound(artifact_id.to_string()))
         })
     }
 
-    pub fn list_wiki_skills(&self, base_id: Option<&str>) -> Result<Vec<WikiSkill>, BrainError> {
+    pub fn list_wiki_skills(&self, base_id: Option<&str>) -> Result<Vec<WikiSkill>, SkerryError> {
         if let Some(base_id) = base_id {
             self.get_base(base_id)?;
         }
@@ -2778,7 +2781,7 @@ impl BookWikiStore {
                     updated_at: row.12,
                 })
             })
-            .collect::<Result<Vec<_>, BrainError>>()
+            .collect::<Result<Vec<_>, SkerryError>>()
         })
     }
 
@@ -2786,12 +2789,12 @@ impl BookWikiStore {
         &self,
         skill_id: &str,
         base_id: Option<&str>,
-    ) -> Result<WikiSkillDetail, BrainError> {
+    ) -> Result<WikiSkillDetail, SkerryError> {
         let skill = self
             .list_wiki_skills(base_id)?
             .into_iter()
             .find(|skill| skill.id == skill_id)
-            .ok_or_else(|| BrainError::KnowledgeNotFound(skill_id.to_string()))?;
+            .ok_or_else(|| SkerryError::KnowledgeNotFound(skill_id.to_string()))?;
         let (current_version_id, versions) = self.db.with_connection(|conn| {
             let current_version_id = conn
                 .query_row(
@@ -2800,7 +2803,7 @@ impl BookWikiStore {
                     |row| row.get::<_, Option<String>>(0),
                 )?
                 .ok_or_else(|| {
-                    BrainError::Internal("Skill 当前版本不存在，数据库状态已损坏".to_string())
+                    SkerryError::Internal("Skill 当前版本不存在，数据库状态已损坏".to_string())
                 })?;
             let version_rows = {
                 let mut stmt = conn.prepare(
@@ -2897,7 +2900,7 @@ impl BookWikiStore {
         skill_id: &str,
         version_id: &str,
         suite_slug: &str,
-    ) -> Result<WikiSkillEvaluationRun, BrainError> {
+    ) -> Result<WikiSkillEvaluationRun, SkerryError> {
         let now = Utc::now().to_rfc3339();
         self.db.transaction(|conn| {
             let (content, current_version_id, skill_slug) = conn
@@ -2918,9 +2921,9 @@ impl BookWikiStore {
                     },
                 )
                 .optional()?
-                .ok_or_else(|| BrainError::KnowledgeNotFound(version_id.to_string()))?;
+                .ok_or_else(|| SkerryError::KnowledgeNotFound(version_id.to_string()))?;
             let current_version_id = current_version_id.ok_or_else(|| {
-                BrainError::Internal("Skill 当前版本不存在，数据库状态已损坏".to_string())
+                SkerryError::Internal("Skill 当前版本不存在，数据库状态已损坏".to_string())
             })?;
             let expected_suite = match skill_slug.as_str() {
                 "book-ingest" => Some("semantic-ingest"),
@@ -2930,7 +2933,7 @@ impl BookWikiStore {
                 _ => None,
             };
             if expected_suite.is_some_and(|expected| expected != suite_slug) {
-                return Err(BrainError::KnowledgeValidation(format!(
+                return Err(SkerryError::KnowledgeValidation(format!(
                     "Skill {skill_slug} 必须使用固定评测集 {}",
                     expected_suite.unwrap_or_default()
                 )));
@@ -2949,7 +2952,7 @@ impl BookWikiStore {
                 )
                 .optional()?
                 .ok_or_else(|| {
-                    BrainError::KnowledgeValidation(format!(
+                    SkerryError::KnowledgeValidation(format!(
                         "未知的 Skill 固定评测集: {suite_slug}"
                     ))
                 })?;
@@ -2968,7 +2971,7 @@ impl BookWikiStore {
             };
             let passed = score + f64::EPSILON >= pass_score;
             let findings_json = serde_json::to_string(&findings).map_err(|error| {
-                BrainError::Internal(format!("Skill 评测结果序列化失败: {error}"))
+                SkerryError::Internal(format!("Skill 评测结果序列化失败: {error}"))
             })?;
             let run_id = stable_id(
                 "skill-evaluation",
@@ -3017,7 +3020,7 @@ impl BookWikiStore {
         base_id: &str,
         runtime_profile_id: &str,
         model: &str,
-    ) -> Result<WikiSkillBenchmarkRun, BrainError> {
+    ) -> Result<WikiSkillBenchmarkRun, SkerryError> {
         self.get_active_base(base_id)?;
         let now = Utc::now().to_rfc3339();
         let run_id = uuid::Uuid::new_v4().to_string();
@@ -3037,9 +3040,9 @@ impl BookWikiStore {
                     },
                 )
                 .optional()?
-                .ok_or_else(|| BrainError::KnowledgeNotFound(version_id.to_string()))?;
+                .ok_or_else(|| SkerryError::KnowledgeNotFound(version_id.to_string()))?;
             if release_state != "candidate" {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "只有候选 Skill 版本可以运行真实模型基准".to_string(),
                 ));
             }
@@ -3053,23 +3056,25 @@ impl BookWikiStore {
                 .optional()?
                 .unwrap_or(false);
             if !structurally_passed {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "候选版本必须先通过固定评测才能运行真实模型基准".to_string(),
                 ));
             }
             let baseline_version_id = current_version_id.ok_or_else(|| {
-                BrainError::Internal("Skill 当前版本不存在，数据库状态已损坏".to_string())
+                SkerryError::Internal("Skill 当前版本不存在，数据库状态已损坏".to_string())
             })?;
             if baseline_version_id == version_id {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "候选版本不能与当前基线版本相同".to_string(),
                 ));
             }
             let expected_suite = expected_skill_suite(&skill_slug).ok_or_else(|| {
-                BrainError::KnowledgeValidation("自定义 Skill 暂不支持内置真实模型基准".to_string())
+                SkerryError::KnowledgeValidation(
+                    "自定义 Skill 暂不支持内置真实模型基准".to_string(),
+                )
             })?;
             if expected_suite != suite_slug {
-                return Err(BrainError::KnowledgeValidation(format!(
+                return Err(SkerryError::KnowledgeValidation(format!(
                     "Skill {skill_slug} 必须使用固定基准集 {expected_suite}"
                 )));
             }
@@ -3084,10 +3089,10 @@ impl BookWikiStore {
                 )
                 .optional()?
                 .ok_or_else(|| {
-                    BrainError::KnowledgeValidation(format!("未知的 Skill 基准集: {suite_slug}"))
+                    SkerryError::KnowledgeValidation(format!("未知的 Skill 基准集: {suite_slug}"))
                 })?;
             if total_cases == 0 {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "真实模型基准集为空，无法运行".to_string(),
                 ));
             }
@@ -3098,7 +3103,7 @@ impl BookWikiStore {
                 |row| row.get::<_, i64>(0),
             )?;
             if in_progress > 0 {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "该候选版本已有正在运行的真实模型基准".to_string(),
                 ));
             }
@@ -3129,7 +3134,7 @@ impl BookWikiStore {
     pub fn start_wiki_skill_benchmark(
         &self,
         run_id: &str,
-    ) -> Result<WikiSkillBenchmarkRun, BrainError> {
+    ) -> Result<WikiSkillBenchmarkRun, SkerryError> {
         let now = Utc::now().to_rfc3339();
         let updated = self.db.with_connection(|conn| {
             Ok(conn.execute(
@@ -3139,7 +3144,7 @@ impl BookWikiStore {
             )?)
         })?;
         if updated == 0 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "真实模型基准不在等待执行状态".to_string(),
             ));
         }
@@ -3149,7 +3154,7 @@ impl BookWikiStore {
     pub fn mark_wiki_skill_benchmark_candidate_complete(
         &self,
         run_id: &str,
-    ) -> Result<WikiSkillBenchmarkRun, BrainError> {
+    ) -> Result<WikiSkillBenchmarkRun, SkerryError> {
         let updated = self.db.with_connection(|conn| {
             Ok(conn.execute(
                 "UPDATE skill_benchmark_runs SET completed_cases = total_cases
@@ -3158,7 +3163,7 @@ impl BookWikiStore {
             )?)
         })?;
         if updated == 0 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "真实模型基准不在执行状态".to_string(),
             ));
         }
@@ -3168,12 +3173,12 @@ impl BookWikiStore {
     pub fn load_wiki_skill_benchmark_cases(
         &self,
         suite_id: &str,
-    ) -> Result<Vec<WikiSkillBenchmarkCase>, BrainError> {
+    ) -> Result<Vec<WikiSkillBenchmarkCase>, SkerryError> {
         self.db
             .with_connection(|conn| load_skill_benchmark_cases(conn, suite_id))
     }
 
-    pub fn wiki_skill_version_instructions(&self, version_id: &str) -> Result<String, BrainError> {
+    pub fn wiki_skill_version_instructions(&self, version_id: &str) -> Result<String, SkerryError> {
         self.db.with_connection(|conn| {
             conn.query_row(
                 "SELECT content_text FROM skill_files
@@ -3182,7 +3187,7 @@ impl BookWikiStore {
                 |row| row.get::<_, String>(0),
             )
             .optional()?
-            .ok_or_else(|| BrainError::KnowledgeNotFound(version_id.to_string()))
+            .ok_or_else(|| SkerryError::KnowledgeNotFound(version_id.to_string()))
         })
     }
 
@@ -3190,7 +3195,7 @@ impl BookWikiStore {
         &self,
         run_id: &str,
         completion: WikiSkillBenchmarkCompletion<'_>,
-    ) -> Result<WikiSkillBenchmarkRun, BrainError> {
+    ) -> Result<WikiSkillBenchmarkRun, SkerryError> {
         let now = Utc::now().to_rfc3339();
         let score_delta = completion.candidate_score - completion.baseline_score;
         self.db.transaction(|conn| {
@@ -3210,9 +3215,9 @@ impl BookWikiStore {
                     },
                 )
                 .optional()?
-                .ok_or_else(|| BrainError::KnowledgeNotFound(run_id.to_string()))?;
+                .ok_or_else(|| SkerryError::KnowledgeNotFound(run_id.to_string()))?;
             if status != "running" {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "只能完成正在运行的真实模型基准".to_string(),
                 ));
             }
@@ -3232,16 +3237,16 @@ impl BookWikiStore {
                 .filter(|result| result.variant == "candidate" && result.passed)
                 .count() as i64;
             if candidate_results != total_cases || baseline_results != total_cases {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "真实模型基准结果数量与固定样例不一致".to_string(),
                 ));
             }
             for result in completion.results {
                 let citations_json = serde_json::to_string(&result.citations).map_err(|error| {
-                    BrainError::Internal(format!("Skill 基准引用序列化失败: {error}"))
+                    SkerryError::Internal(format!("Skill 基准引用序列化失败: {error}"))
                 })?;
                 let metrics_json = serde_json::to_string(&result.metrics).map_err(|error| {
-                    BrainError::Internal(format!("Skill 基准指标序列化失败: {error}"))
+                    SkerryError::Internal(format!("Skill 基准指标序列化失败: {error}"))
                 })?;
                 let agent_run_id = if result.variant == "candidate" {
                     completion.candidate_agent_run_id
@@ -3271,7 +3276,7 @@ impl BookWikiStore {
                 && score_delta + f64::EPSILON >= -0.03
                 && candidate_passed_cases as f64 / total_cases as f64 + f64::EPSILON >= 0.8;
             let metrics_json = serde_json::to_string(completion.metrics).map_err(|error| {
-                BrainError::Internal(format!("Skill 基准汇总序列化失败: {error}"))
+                SkerryError::Internal(format!("Skill 基准汇总序列化失败: {error}"))
             })?;
             conn.execute(
                 "UPDATE skill_benchmark_runs
@@ -3298,7 +3303,7 @@ impl BookWikiStore {
         &self,
         run_id: &str,
         error: &str,
-    ) -> Result<WikiSkillBenchmarkRun, BrainError> {
+    ) -> Result<WikiSkillBenchmarkRun, SkerryError> {
         let now = Utc::now().to_rfc3339();
         let updated = self.db.with_connection(|conn| {
             Ok(conn.execute(
@@ -3309,7 +3314,7 @@ impl BookWikiStore {
             )?)
         })?;
         if updated == 0 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "真实模型基准已经结束".to_string(),
             ));
         }
@@ -3319,10 +3324,10 @@ impl BookWikiStore {
     pub fn get_wiki_skill_benchmark(
         &self,
         run_id: &str,
-    ) -> Result<WikiSkillBenchmarkRun, BrainError> {
+    ) -> Result<WikiSkillBenchmarkRun, SkerryError> {
         self.db.with_connection(|conn| {
             load_skill_benchmark_run(conn, run_id)?
-                .ok_or_else(|| BrainError::KnowledgeNotFound(format!("Skill 基准运行 {run_id}")))
+                .ok_or_else(|| SkerryError::KnowledgeNotFound(format!("Skill 基准运行 {run_id}")))
         })
     }
 
@@ -3330,7 +3335,7 @@ impl BookWikiStore {
         &self,
         skill_id: &str,
         version_id: &str,
-    ) -> Result<WikiSkillDetail, BrainError> {
+    ) -> Result<WikiSkillDetail, SkerryError> {
         let now = Utc::now().to_rfc3339();
         self.db.transaction(|conn| {
             let (release_state, current_version_id) = conn
@@ -3342,9 +3347,9 @@ impl BookWikiStore {
                     |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
                 )
                 .optional()?
-                .ok_or_else(|| BrainError::KnowledgeNotFound(version_id.to_string()))?;
+                .ok_or_else(|| SkerryError::KnowledgeNotFound(version_id.to_string()))?;
             if release_state != "candidate" {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "只有候选版本可以执行发布".to_string(),
                 ));
             }
@@ -3358,7 +3363,7 @@ impl BookWikiStore {
                 .optional()?
                 .unwrap_or(false);
             if !passed {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "候选版本必须先通过固定评测才能发布".to_string(),
                 ));
             }
@@ -3372,17 +3377,17 @@ impl BookWikiStore {
                 )
                 .optional()?;
             let Some((benchmark_passed, baseline_version_id)) = benchmark else {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "候选版本必须先通过真实模型基准才能发布".to_string(),
                 ));
             };
             if !benchmark_passed {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "候选版本必须先通过真实模型基准才能发布".to_string(),
                 ));
             }
             if current_version_id.as_deref() != Some(baseline_version_id.as_str()) {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "当前 Skill 版本已变化，请重新运行真实模型基准".to_string(),
                 ));
             }
@@ -3407,7 +3412,7 @@ impl BookWikiStore {
         &self,
         skill_id: &str,
         version_id: &str,
-    ) -> Result<WikiSkillDetail, BrainError> {
+    ) -> Result<WikiSkillDetail, SkerryError> {
         let now = Utc::now().to_rfc3339();
         self.db.transaction(|conn| {
             let (release_state, current_version_id) = conn
@@ -3419,14 +3424,14 @@ impl BookWikiStore {
                     |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
                 )
                 .optional()?
-                .ok_or_else(|| BrainError::KnowledgeNotFound(version_id.to_string()))?;
+                .ok_or_else(|| SkerryError::KnowledgeNotFound(version_id.to_string()))?;
             if release_state != "published" {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "只能回滚到已通过发布流程的历史版本".to_string(),
                 ));
             }
             if current_version_id.as_deref() == Some(version_id) {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "目标版本已经是当前版本".to_string(),
                 ));
             }
@@ -3447,7 +3452,7 @@ impl BookWikiStore {
         &self,
         base_id: &str,
         usage_scope: &str,
-    ) -> Result<Vec<WikiSkill>, BrainError> {
+    ) -> Result<Vec<WikiSkill>, SkerryError> {
         validate_skill_scope(usage_scope)?;
         Ok(self
             .list_wiki_skills(Some(base_id))?
@@ -3471,23 +3476,23 @@ impl BookWikiStore {
         description: &str,
         instructions: &str,
         expected_revision: Option<i64>,
-    ) -> Result<WikiSkill, BrainError> {
+    ) -> Result<WikiSkill, SkerryError> {
         let slug = validate_skill_slug(slug)?;
         let name = name.trim();
         let description = description.trim();
         let instructions = instructions.trim();
         if name.is_empty() || name.chars().count() > 100 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "Skill 名称不能为空且不能超过 100 个字符".to_string(),
             ));
         }
         if description.chars().count() > 500 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "Skill 描述不能超过 500 个字符".to_string(),
             ));
         }
         if instructions.is_empty() || instructions.chars().count() > 12_000 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "Skill 指令不能为空且不能超过 12000 个字符".to_string(),
             ));
         }
@@ -3516,19 +3521,19 @@ impl BookWikiStore {
         let (revision, existing_hash) = match existing {
             Some((source_type, revision, content_hash)) => {
                 if source_type != "custom" {
-                    return Err(BrainError::KnowledgeValidation(
+                    return Err(SkerryError::KnowledgeValidation(
                         "内置 Skill 不允许直接修改".to_string(),
                     ));
                 }
                 if expected_revision != Some(revision) {
-                    return Err(BrainError::KnowledgeValidation(
+                    return Err(SkerryError::KnowledgeValidation(
                         "Skill 已被其他操作修改，请刷新后重试".to_string(),
                     ));
                 }
                 (revision + 1, Some(content_hash))
             }
             None if skill_id.is_some() => {
-                return Err(BrainError::KnowledgeNotFound(id));
+                return Err(SkerryError::KnowledgeNotFound(id));
             }
             None => (1, None),
         };
@@ -3539,7 +3544,7 @@ impl BookWikiStore {
                 .list_wiki_skills(None)?
                 .into_iter()
                 .find(|skill| skill.id == id)
-                .ok_or(BrainError::KnowledgeNotFound(id));
+                .ok_or(SkerryError::KnowledgeNotFound(id));
         }
         let version_id = stable_id("skill-version", &format!("{id}:{revision}:{content_hash}"));
         let now = Utc::now().to_rfc3339();
@@ -3552,7 +3557,7 @@ impl BookWikiStore {
                 )
                 .optional()?;
             if duplicate.is_some() {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "Skill 标识已存在".to_string(),
                 ));
             }
@@ -3618,7 +3623,7 @@ impl BookWikiStore {
         self.list_wiki_skills(None)?
             .into_iter()
             .find(|skill| skill.id == id)
-            .ok_or(BrainError::KnowledgeNotFound(id))
+            .ok_or(SkerryError::KnowledgeNotFound(id))
     }
 
     pub fn import_custom_wiki_skill(
@@ -3627,17 +3632,17 @@ impl BookWikiStore {
         name: &str,
         description: &str,
         files: &[(String, String)],
-    ) -> Result<WikiSkill, BrainError> {
+    ) -> Result<WikiSkill, SkerryError> {
         let slug = validate_skill_slug(slug)?;
         let name = name.trim();
         let description = description.trim();
         if name.is_empty() || name.chars().count() > 100 || description.chars().count() > 500 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "导入的 Skill 名称或描述超出限制".to_string(),
             ));
         }
         if files.is_empty() || !files.iter().any(|(path, _)| path == "SKILL.md") {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "导入包根目录必须包含 SKILL.md".to_string(),
             ));
         }
@@ -3649,7 +3654,7 @@ impl BookWikiStore {
                 || path.split('/').any(|part| part.is_empty() || part == "..")
                 || content.len() > 512 * 1024
             {
-                return Err(BrainError::KnowledgeValidation(format!(
+                return Err(SkerryError::KnowledgeValidation(format!(
                     "Skill 包含不安全或过大的资源: {path}"
                 )));
             }
@@ -3675,7 +3680,7 @@ impl BookWikiStore {
                 .list_wiki_skills(None)?
                 .into_iter()
                 .find(|skill| skill.id == existing_id)
-                .ok_or(BrainError::KnowledgeNotFound(existing_id));
+                .ok_or(SkerryError::KnowledgeNotFound(existing_id));
         }
         let id = uuid::Uuid::new_v4().to_string();
         let version_id = stable_id("skill-version", &format!("{id}:1:{content_hash}"));
@@ -3687,7 +3692,7 @@ impl BookWikiStore {
                 |row| row.get::<_, i64>(0),
             )?;
             if duplicate > 0 {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "Skill 标识已存在；请在 SKILL.md 中更换 name 或 slug".to_string(),
                 ));
             }
@@ -3730,7 +3735,7 @@ impl BookWikiStore {
         self.list_wiki_skills(None)?
             .into_iter()
             .find(|skill| skill.id == id)
-            .ok_or(BrainError::KnowledgeNotFound(id))
+            .ok_or(SkerryError::KnowledgeNotFound(id))
     }
 
     pub fn set_wiki_skill_binding(
@@ -3739,7 +3744,7 @@ impl BookWikiStore {
         skill_id: &str,
         enabled: bool,
         usage_scope: &str,
-    ) -> Result<WikiSkill, BrainError> {
+    ) -> Result<WikiSkill, SkerryError> {
         self.get_base(base_id)?;
         validate_skill_scope(usage_scope)?;
         let status = self.db.with_connection(|conn| {
@@ -3752,10 +3757,10 @@ impl BookWikiStore {
             .map_err(Into::into)
         })?;
         match status.as_deref() {
-            None => return Err(BrainError::KnowledgeNotFound(skill_id.to_string())),
+            None => return Err(SkerryError::KnowledgeNotFound(skill_id.to_string())),
             Some("ready") => {}
             Some(_) if enabled => {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "当前 Skill 未通过校验，不能启用".to_string(),
                 ));
             }
@@ -3779,13 +3784,13 @@ impl BookWikiStore {
         self.list_wiki_skills(Some(base_id))?
             .into_iter()
             .find(|skill| skill.id == skill_id)
-            .ok_or_else(|| BrainError::KnowledgeNotFound(skill_id.to_string()))
+            .ok_or_else(|| SkerryError::KnowledgeNotFound(skill_id.to_string()))
     }
 
     pub fn list_config_documents(
         &self,
         base_id: Option<&str>,
-    ) -> Result<Vec<ConfigDocument>, BrainError> {
+    ) -> Result<Vec<ConfigDocument>, SkerryError> {
         self.db.with_connection(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT id, knowledge_base_id, scope, name, content_md, revision, updated_at
@@ -3814,7 +3819,7 @@ impl BookWikiStore {
         document_id: &str,
         content_md: &str,
         expected_revision: i64,
-    ) -> Result<ConfigDocument, BrainError> {
+    ) -> Result<ConfigDocument, SkerryError> {
         let now = Utc::now().to_rfc3339();
         let updated = self.db.with_connection(|conn| {
             Ok(conn.execute(
@@ -3825,7 +3830,7 @@ impl BookWikiStore {
             )?)
         })?;
         if updated == 0 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "配置已被其他操作修改，请刷新后重试".to_string(),
             ));
         }
@@ -3850,7 +3855,7 @@ impl BookWikiStore {
         })
     }
 
-    pub fn list_runtime_profiles(&self) -> Result<Vec<RuntimeProfile>, BrainError> {
+    pub fn list_runtime_profiles(&self) -> Result<Vec<RuntimeProfile>, SkerryError> {
         self.db.with_connection(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT r.id, r.name, r.runtime, r.executable,
@@ -3905,7 +3910,7 @@ impl BookWikiStore {
         })
     }
 
-    pub fn list_model_provider_profiles(&self) -> Result<Vec<ModelProviderProfile>, BrainError> {
+    pub fn list_model_provider_profiles(&self) -> Result<Vec<ModelProviderProfile>, SkerryError> {
         self.db.with_connection(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT id, display_name, api_protocol, base_url, model, credential_source,
@@ -3922,7 +3927,7 @@ impl BookWikiStore {
     pub fn get_model_provider_profile(
         &self,
         provider_id: &str,
-    ) -> Result<ModelProviderProfile, BrainError> {
+    ) -> Result<ModelProviderProfile, SkerryError> {
         self.db.with_connection(|conn| {
             conn.query_row(
                 "SELECT id, display_name, api_protocol, base_url, model, credential_source,
@@ -3933,7 +3938,7 @@ impl BookWikiStore {
                 map_model_provider_profile,
             )
             .optional()?
-            .ok_or_else(|| BrainError::KnowledgeNotFound(provider_id.to_string()))
+            .ok_or_else(|| SkerryError::KnowledgeNotFound(provider_id.to_string()))
         })
     }
 
@@ -3953,7 +3958,7 @@ impl BookWikiStore {
         max_output_tokens: Option<u32>,
         reasoning_policy: &str,
         expected_revision: i64,
-    ) -> Result<ModelProviderProfile, BrainError> {
+    ) -> Result<ModelProviderProfile, SkerryError> {
         let provider = validate_model_provider_profile(
             provider_id,
             display_name,
@@ -4021,7 +4026,7 @@ impl BookWikiStore {
                 )?)
             })?;
             if updated == 0 {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "模型供应商配置已变化，请刷新后重试".to_string(),
                 ));
             }
@@ -4033,7 +4038,7 @@ impl BookWikiStore {
         &self,
         provider_id: &str,
         expected_revision: i64,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let deleted = self.db.with_connection(|conn| {
             let active_runtime: Option<String> = conn
                 .query_row(
@@ -4043,7 +4048,7 @@ impl BookWikiStore {
                 )
                 .optional()?;
             if let Some(runtime_name) = active_runtime {
-                return Err(BrainError::KnowledgeValidation(format!(
+                return Err(SkerryError::KnowledgeValidation(format!(
                     "模型供应商正在被 {runtime_name} 使用，请先切换 Runtime 配置"
                 )));
             }
@@ -4053,7 +4058,7 @@ impl BookWikiStore {
             )?)
         })?;
         if deleted == 0 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "模型供应商正在被 Runtime 使用、已被删除或版本已变化".to_string(),
             ));
         }
@@ -4068,14 +4073,14 @@ impl BookWikiStore {
         provider_id: Option<&str>,
         enabled: bool,
         expected_revision: i64,
-    ) -> Result<RuntimeProfile, BrainError> {
+    ) -> Result<RuntimeProfile, SkerryError> {
         if profile_id != "runtime-deepseek-harness" {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "书籍知识库仅支持 DeepSeek Harness 运行时".to_string(),
             ));
         }
         if executable.trim().is_empty() {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "运行时可执行文件不能为空".to_string(),
             ));
         }
@@ -4083,7 +4088,7 @@ impl BookWikiStore {
         if let Some(provider_id) = provider_id {
             let provider = self.get_model_provider_profile(provider_id)?;
             if !provider.enabled {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "不能选择已停用的模型供应商".to_string(),
                 ));
             }
@@ -4107,14 +4112,14 @@ impl BookWikiStore {
             )?)
         })?;
         if updated == 0 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "运行配置已变化，请刷新后重试".to_string(),
             ));
         }
         self.list_runtime_profiles()?
             .into_iter()
             .find(|profile| profile.id == profile_id)
-            .ok_or_else(|| BrainError::KnowledgeNotFound(profile_id.to_string()))
+            .ok_or_else(|| SkerryError::KnowledgeNotFound(profile_id.to_string()))
     }
 
     pub fn start_agent_run(
@@ -4123,12 +4128,12 @@ impl BookWikiStore {
         runtime: &str,
         task_type: &str,
         input: &serde_json::Value,
-    ) -> Result<AgentRun, BrainError> {
+    ) -> Result<AgentRun, SkerryError> {
         self.get_active_base(base_id)?;
         let id = uuid::Uuid::new_v4().to_string();
         let now = Utc::now().to_rfc3339();
         let input_json = serde_json::to_string(input)
-            .map_err(|error| BrainError::Internal(format!("Agent 输入序列化失败: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("Agent 输入序列化失败: {error}")))?;
         self.db.transaction(|conn| {
             conn.execute(
                 "INSERT INTO agent_runs
@@ -4157,15 +4162,15 @@ impl BookWikiStore {
         knowledge_base_ids: &[String],
         allowed_tools: &[String],
         ttl_seconds: i64,
-    ) -> Result<IssuedAgentCapability, BrainError> {
+    ) -> Result<IssuedAgentCapability, SkerryError> {
         let run = self.get_agent_run(run_id)?;
         if run.status != "running" {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "只能为正在运行的 Agent 签发能力令牌".to_string(),
             ));
         }
         if knowledge_base_ids.is_empty() || allowed_tools.is_empty() {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "Agent 能力令牌必须包含知识库范围和工具权限".to_string(),
             ));
         }
@@ -4174,7 +4179,7 @@ impl BookWikiStore {
         scopes.dedup();
         if let Some(run_base_id) = run.knowledge_base_id.as_deref() {
             if !scopes.iter().any(|base_id| base_id == run_base_id) {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "Agent 能力范围必须包含运行所属知识库".to_string(),
                 ));
             }
@@ -4190,7 +4195,7 @@ impl BookWikiStore {
         tools.sort();
         tools.dedup();
         if tools.is_empty() {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "Agent 能力令牌必须包含工具权限".to_string(),
             ));
         }
@@ -4215,7 +4220,7 @@ impl BookWikiStore {
                 _ => 40,
             });
         let tools_json = serde_json::to_string(&tools)
-            .map_err(|error| BrainError::Internal(format!("Agent 工具权限序列化失败: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("Agent 工具权限序列化失败: {error}")))?;
         self.db.transaction(|conn| {
             conn.execute(
                 "INSERT INTO agent_run_capabilities
@@ -4243,12 +4248,12 @@ impl BookWikiStore {
         &self,
         token: &str,
         tool: &str,
-    ) -> Result<AgentCapabilityGrant, BrainError> {
+    ) -> Result<AgentCapabilityGrant, SkerryError> {
         let grant = self.validate_agent_run_token(token)?;
         self.db
             .with_connection(|conn| research::validate_run_lease(conn, &grant.run_id))?;
         if !grant.allowed_tools.iter().any(|allowed| allowed == tool) {
-            return Err(BrainError::KnowledgeValidation(format!(
+            return Err(SkerryError::KnowledgeValidation(format!(
                 "Agent 能力令牌没有 {tool} 工具权限"
             )));
         }
@@ -4259,7 +4264,7 @@ impl BookWikiStore {
         &self,
         token: &str,
         tool: &str,
-    ) -> Result<AgentCapabilityGrant, BrainError> {
+    ) -> Result<AgentCapabilityGrant, SkerryError> {
         let grant = self.validate_agent_run_capability(token, tool)?;
         use sha2::{Digest, Sha256};
         let token_hash = hex::encode(Sha256::digest(token.as_bytes()));
@@ -4273,7 +4278,7 @@ impl BookWikiStore {
                 |row| row.get(0),
             )?;
             if !valid {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "Agent能力令牌已过期、撤销或运行已结束".into(),
                 ));
             }
@@ -4301,7 +4306,7 @@ impl BookWikiStore {
             .map_err(Into::into)
         })?;
         if updated != 1 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "Agent 本次运行的工具调用次数已达到上限".to_string(),
             ));
         }
@@ -4311,10 +4316,10 @@ impl BookWikiStore {
     pub fn validate_agent_run_token(
         &self,
         token: &str,
-    ) -> Result<AgentCapabilityGrant, BrainError> {
+    ) -> Result<AgentCapabilityGrant, SkerryError> {
         use sha2::{Digest, Sha256};
         if !token.starts_with("obw_") || token.len() < 32 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "Agent 能力令牌无效".to_string(),
             ));
         }
@@ -4342,17 +4347,17 @@ impl BookWikiStore {
             .map_err(Into::into)
         })?;
         let (capability_id, run_id, tools_json, expires_at, revoked_at, run_status) = capability
-            .ok_or_else(|| BrainError::KnowledgeValidation("Agent 能力令牌无效".to_string()))?;
+            .ok_or_else(|| SkerryError::KnowledgeValidation("Agent 能力令牌无效".to_string()))?;
         if revoked_at.is_some() || run_status != "running" {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "Agent 能力令牌无效或已撤销".to_string(),
             ));
         }
         let expiry = chrono::DateTime::parse_from_rfc3339(&expires_at)
-            .map_err(|error| BrainError::Internal(format!("能力令牌过期时间损坏: {error}")))?
+            .map_err(|error| SkerryError::Internal(format!("能力令牌过期时间损坏: {error}")))?
             .with_timezone(&Utc);
         if expiry <= Utc::now() {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "Agent 能力令牌已过期".to_string(),
             ));
         }
@@ -4377,10 +4382,10 @@ impl BookWikiStore {
         &self,
         run_id: &str,
         host: &str,
-    ) -> Result<ExternalResearchAuthorization, BrainError> {
+    ) -> Result<ExternalResearchAuthorization, SkerryError> {
         let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
         if host.is_empty() {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "外部资料地址缺少域名".to_string(),
             ));
         }
@@ -4398,20 +4403,20 @@ impl BookWikiStore {
                     },
                 )
                 .optional()?
-                .ok_or_else(|| BrainError::KnowledgeNotFound(run_id.to_string()))?;
+                .ok_or_else(|| SkerryError::KnowledgeNotFound(run_id.to_string()))?;
             if run_status != "running" {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "Agent 运行已经结束，外部研究授权已失效".to_string(),
                 ));
             }
             let input: serde_json::Value = serde_json::from_str(&input_json)
-                .map_err(|error| BrainError::Internal(format!("Agent 运行输入损坏: {error}")))?;
+                .map_err(|error| SkerryError::Internal(format!("Agent 运行输入损坏: {error}")))?;
             let task_id = input
                 .get("knowledge_task_id")
                 .and_then(serde_json::Value::as_str)
                 .filter(|value| !value.trim().is_empty())
                 .ok_or_else(|| {
-                    BrainError::KnowledgeValidation(
+                    SkerryError::KnowledgeValidation(
                         "只有用户创建的研究任务可以访问外部资料".to_string(),
                     )
                 })?;
@@ -4432,9 +4437,9 @@ impl BookWikiStore {
                     },
                 )
                 .optional()?
-                .ok_or_else(|| BrainError::KnowledgeNotFound(task_id.to_string()))?;
+                .ok_or_else(|| SkerryError::KnowledgeNotFound(task_id.to_string()))?;
             if !enabled || task_base_id != base_id {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "该研究任务未授权访问外部资料".to_string(),
                 ));
             }
@@ -4443,12 +4448,12 @@ impl BookWikiStore {
                 .iter()
                 .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
             {
-                return Err(BrainError::KnowledgeValidation(format!(
+                return Err(SkerryError::KnowledgeValidation(format!(
                     "域名 {host} 不在本任务的外部研究授权范围内"
                 )));
             }
             if requests_used >= request_limit {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "该研究任务的外部请求额度已用完".to_string(),
                 ));
             }
@@ -4460,7 +4465,7 @@ impl BookWikiStore {
                 params![task_id, Utc::now().to_rfc3339()],
             )?;
             if updated != 1 {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "该研究任务的外部请求额度已用完".to_string(),
                 ));
             }
@@ -4474,7 +4479,7 @@ impl BookWikiStore {
         })
     }
 
-    pub fn revoke_agent_run_capabilities(&self, run_id: &str) -> Result<(), BrainError> {
+    pub fn revoke_agent_run_capabilities(&self, run_id: &str) -> Result<(), SkerryError> {
         let now = Utc::now().to_rfc3339();
         self.db.with_connection(|conn| {
             conn.execute(
@@ -4493,10 +4498,10 @@ impl BookWikiStore {
         phase: Option<&str>,
         message: &str,
         payload: &serde_json::Value,
-    ) -> Result<AgentRunEvent, BrainError> {
+    ) -> Result<AgentRunEvent, SkerryError> {
         validate_agent_event_type(event_type)?;
         let payload_json = serde_json::to_string(payload)
-            .map_err(|error| BrainError::Internal(format!("Agent 事件序列化失败: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("Agent 事件序列化失败: {error}")))?;
         let now = Utc::now().to_rfc3339();
         let sequence = self.db.transaction(|conn| {
             insert_agent_run_event(
@@ -4512,10 +4517,10 @@ impl BookWikiStore {
         self.list_agent_run_events(run_id)?
             .into_iter()
             .find(|event| event.sequence == sequence)
-            .ok_or_else(|| BrainError::Internal("Agent 事件写入后无法读取".to_string()))
+            .ok_or_else(|| SkerryError::Internal("Agent 事件写入后无法读取".to_string()))
     }
 
-    pub fn list_agent_run_events(&self, run_id: &str) -> Result<Vec<AgentRunEvent>, BrainError> {
+    pub fn list_agent_run_events(&self, run_id: &str) -> Result<Vec<AgentRunEvent>, SkerryError> {
         self.get_agent_run(run_id)?;
         self.db.with_connection(|conn| {
             let mut stmt = conn.prepare(
@@ -4542,12 +4547,12 @@ impl BookWikiStore {
                     phase: row.3,
                     message: row.4,
                     payload: serde_json::from_str(&row.5).map_err(|error| {
-                        BrainError::Internal(format!("Agent 事件载荷解析失败: {error}"))
+                        SkerryError::Internal(format!("Agent 事件载荷解析失败: {error}"))
                     })?,
                     created_at: row.6,
                 })
             })
-            .collect::<Result<Vec<_>, BrainError>>()
+            .collect::<Result<Vec<_>, SkerryError>>()
         })
     }
 
@@ -4558,23 +4563,23 @@ impl BookWikiStore {
         object_id: &str,
         version_id: &str,
         snapshot: &serde_json::Value,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         if !matches!(kind, "entry" | "source_span" | "external")
             || object_id.trim().is_empty()
             || version_id.trim().is_empty()
         {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "Agent 证据标识无效".to_string(),
             ));
         }
         let run = self.get_agent_run(run_id)?;
         if run.status != "running" {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "只能为运行中的 Agent 记录证据".to_string(),
             ));
         }
         let base_id = run.knowledge_base_id.as_deref().ok_or_else(|| {
-            BrainError::KnowledgeValidation("Agent 运行缺少书籍知识库范围".to_string())
+            SkerryError::KnowledgeValidation("Agent 运行缺少书籍知识库范围".to_string())
         })?;
         match kind {
             "entry" => {
@@ -4582,7 +4587,7 @@ impl BookWikiStore {
                 if detail.entry.knowledge_base_id != base_id
                     || detail.revision.to_string() != version_id
                 {
-                    return Err(BrainError::KnowledgeValidation(
+                    return Err(SkerryError::KnowledgeValidation(
                         "Agent 条目证据不属于当前书籍或版本不匹配".to_string(),
                     ));
                 }
@@ -4590,7 +4595,7 @@ impl BookWikiStore {
             "source_span" => {
                 let span = self.get_current_source_span(base_id, object_id)?;
                 if span.source_version_id != version_id {
-                    return Err(BrainError::KnowledgeValidation(
+                    return Err(SkerryError::KnowledgeValidation(
                         "Agent 来源证据版本不匹配".to_string(),
                     ));
                 }
@@ -4598,9 +4603,9 @@ impl BookWikiStore {
             _ => {}
         }
         let snapshot_json = serde_json::to_string(snapshot)
-            .map_err(|error| BrainError::Internal(format!("Agent 证据序列化失败: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("Agent 证据序列化失败: {error}")))?;
         if snapshot_json.len() > 8_192 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "Agent 证据快照过大".to_string(),
             ));
         }
@@ -4625,7 +4630,7 @@ impl BookWikiStore {
     pub fn list_agent_run_evidence(
         &self,
         run_id: &str,
-    ) -> Result<Vec<AgentEvidenceRef>, BrainError> {
+    ) -> Result<Vec<AgentEvidenceRef>, SkerryError> {
         self.get_agent_run(run_id)?;
         self.db.with_connection(|conn| {
             let mut stmt = conn.prepare(
@@ -4647,7 +4652,7 @@ impl BookWikiStore {
                     object_id,
                     version_id,
                     snapshot: serde_json::from_str(&snapshot_json).map_err(|error| {
-                        BrainError::Internal(format!("Agent 证据快照解析失败: {error}"))
+                        SkerryError::Internal(format!("Agent 证据快照解析失败: {error}"))
                     })?,
                 })
             })
@@ -4659,7 +4664,7 @@ impl BookWikiStore {
         &self,
         base_id: &str,
         span_id: &str,
-    ) -> Result<Option<KnowledgeEntrySummary>, BrainError> {
+    ) -> Result<Option<KnowledgeEntrySummary>, SkerryError> {
         let entry_id = self.db.with_connection(|conn| {
             conn.query_row(
                 "SELECT ke.id FROM knowledge_entries ke
@@ -4686,16 +4691,16 @@ impl BookWikiStore {
         config_snapshots: &serde_json::Value,
         tool_names: &[String],
         evidence_refs: &serde_json::Value,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         self.get_agent_run(run_id)?;
         let skill_snapshots_json = serde_json::to_string(skill_snapshots)
-            .map_err(|error| BrainError::Internal(format!("Skill 运行快照序列化失败: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("Skill 运行快照序列化失败: {error}")))?;
         let config_snapshots_json = serde_json::to_string(config_snapshots)
-            .map_err(|error| BrainError::Internal(format!("配置运行快照序列化失败: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("配置运行快照序列化失败: {error}")))?;
         let tool_names_json = serde_json::to_string(tool_names)
-            .map_err(|error| BrainError::Internal(format!("工具白名单序列化失败: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("工具白名单序列化失败: {error}")))?;
         let evidence_refs_json = serde_json::to_string(evidence_refs)
-            .map_err(|error| BrainError::Internal(format!("证据引用序列化失败: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("证据引用序列化失败: {error}")))?;
         let now = Utc::now().to_rfc3339();
         self.db.with_connection(|conn| {
             conn.execute(
@@ -4719,7 +4724,10 @@ impl BookWikiStore {
         })
     }
 
-    pub fn get_agent_run_inspection(&self, run_id: &str) -> Result<AgentRunInspection, BrainError> {
+    pub fn get_agent_run_inspection(
+        &self,
+        run_id: &str,
+    ) -> Result<AgentRunInspection, SkerryError> {
         let run = self.get_agent_run(run_id)?;
         let events = self.list_agent_run_events(run_id)?;
         let evidence = self
@@ -4759,21 +4767,21 @@ impl BookWikiStore {
             .map_err(Into::into)
         })?;
         let snapshot = snapshot
-            .map(|row| -> Result<AgentRunInspectionSnapshot, BrainError> {
+            .map(|row| -> Result<AgentRunInspectionSnapshot, SkerryError> {
                 Ok(AgentRunInspectionSnapshot {
                     run_id: row.0,
                     prompt_text: row.1,
                     prompt_hash: row.2,
                     prompt_characters: row.3,
                     skill_snapshots: serde_json::from_str(&row.4).map_err(|error| {
-                        BrainError::Internal(format!("Skill 运行快照解析失败: {error}"))
+                        SkerryError::Internal(format!("Skill 运行快照解析失败: {error}"))
                     })?,
                     config_snapshots: serde_json::from_str(&row.5).map_err(|error| {
-                        BrainError::Internal(format!("配置运行快照解析失败: {error}"))
+                        SkerryError::Internal(format!("配置运行快照解析失败: {error}"))
                     })?,
                     tool_names: parse_string_list(&row.6, "Agent 工具白名单")?,
                     evidence_refs: serde_json::from_str(&row.7).map_err(|error| {
-                        BrainError::Internal(format!("证据引用解析失败: {error}"))
+                        SkerryError::Internal(format!("证据引用解析失败: {error}"))
                     })?,
                     created_at: row.8,
                 })
@@ -4797,7 +4805,7 @@ impl BookWikiStore {
         &self,
         run_id: &str,
         output: &serde_json::Value,
-    ) -> Result<AgentRun, BrainError> {
+    ) -> Result<AgentRun, SkerryError> {
         self.complete_agent_run_with_usage(run_id, output, &AgentTokenUsage::default())
     }
 
@@ -4806,12 +4814,12 @@ impl BookWikiStore {
         run_id: &str,
         output: &serde_json::Value,
         usage: &AgentTokenUsage,
-    ) -> Result<AgentRun, BrainError> {
+    ) -> Result<AgentRun, SkerryError> {
         if !matches!(
             usage.usage_source.as_str(),
             "unavailable" | "estimated" | "measured"
         ) {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "未知的 Token 用量来源".to_string(),
             ));
         }
@@ -4825,12 +4833,12 @@ impl BookWikiStore {
         .iter()
         .any(|value| *value < 0)
         {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "Token 用量不能为负数".to_string(),
             ));
         }
         let output_json = serde_json::to_string(output)
-            .map_err(|error| BrainError::Internal(format!("Agent 输出序列化失败: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("Agent 输出序列化失败: {error}")))?;
         let now = Utc::now().to_rfc3339();
         let updated = self.db.transaction(|conn| {
             let updated = conn.execute(
@@ -4870,7 +4878,7 @@ impl BookWikiStore {
             Ok(updated)
         })?;
         if updated == 0 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "Agent 运行不存在或已结束".to_string(),
             ));
         }
@@ -4882,21 +4890,21 @@ impl BookWikiStore {
         start_date: &str,
         end_date: &str,
         caller: Option<&str>,
-    ) -> Result<AgentUsageStats, BrainError> {
+    ) -> Result<AgentUsageStats, SkerryError> {
         let start = NaiveDate::parse_from_str(start_date, "%Y-%m-%d").map_err(|_| {
-            BrainError::KnowledgeValidation("start_date 必须为 YYYY-MM-DD".to_string())
+            SkerryError::KnowledgeValidation("start_date 必须为 YYYY-MM-DD".to_string())
         })?;
         let end = NaiveDate::parse_from_str(end_date, "%Y-%m-%d").map_err(|_| {
-            BrainError::KnowledgeValidation("end_date 必须为 YYYY-MM-DD".to_string())
+            SkerryError::KnowledgeValidation("end_date 必须为 YYYY-MM-DD".to_string())
         })?;
         if start > end {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "Token 统计开始日期不能晚于结束日期".to_string(),
             ));
         }
         if let Some(value) = caller {
             if !matches!(value, "knowledge_qa" | "knowledge_task") {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "caller 仅支持 knowledge_qa 或 knowledge_task".to_string(),
                 ));
             }
@@ -4941,11 +4949,11 @@ impl BookWikiStore {
         Ok(aggregate_agent_usage(start_date, end_date, caller, rows))
     }
 
-    pub fn fail_agent_run(&self, run_id: &str, error: &str) -> Result<AgentRun, BrainError> {
+    pub fn fail_agent_run(&self, run_id: &str, error: &str) -> Result<AgentRun, SkerryError> {
         let now = Utc::now().to_rfc3339();
         let payload = serde_json::to_string(&serde_json::json!({ "error": error })).map_err(
             |serialize_error| {
-                BrainError::Internal(format!("Agent 失败事件序列化失败: {serialize_error}"))
+                SkerryError::Internal(format!("Agent 失败事件序列化失败: {serialize_error}"))
             },
         )?;
         let updated = self.db.transaction(|conn| {
@@ -4975,7 +4983,7 @@ impl BookWikiStore {
             Ok(updated)
         })?;
         if updated == 0 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "Agent 运行不存在或已结束".to_string(),
             ));
         }
@@ -4988,11 +4996,11 @@ impl BookWikiStore {
         run_id: &str,
         code: &str,
         message: &str,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         if !matches!(code, "qa_output_hard_limit" | "qa_output_retry_exhausted")
             || !message.contains(code)
         {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "无效的问答恢复状态".to_string(),
             ));
         }
@@ -5022,14 +5030,14 @@ impl BookWikiStore {
             Ok(updated)
         })?;
         if updated == 0 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "问答运行不符合输出截断恢复条件".to_string(),
             ));
         }
         Ok(())
     }
 
-    pub fn cancel_agent_run(&self, run_id: &str) -> Result<AgentRun, BrainError> {
+    pub fn cancel_agent_run(&self, run_id: &str) -> Result<AgentRun, SkerryError> {
         let now = Utc::now().to_rfc3339();
         let updated = self.db.transaction(|conn| {
             preserve_incomplete_run_output(conn, run_id, "cancelled")?;
@@ -5058,14 +5066,14 @@ impl BookWikiStore {
             Ok(updated)
         })?;
         if updated == 0 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "Agent 运行不存在或已结束".to_string(),
             ));
         }
         self.get_agent_run(run_id)
     }
 
-    pub fn get_agent_run(&self, run_id: &str) -> Result<AgentRun, BrainError> {
+    pub fn get_agent_run(&self, run_id: &str) -> Result<AgentRun, SkerryError> {
         let raw = self.db.with_connection(|conn| {
             conn.query_row(
                 "SELECT id, knowledge_base_id, runtime, task_type, status, input_json,
@@ -5091,7 +5099,7 @@ impl BookWikiStore {
             .optional()
             .map_err(Into::into)
         })?;
-        let raw = raw.ok_or_else(|| BrainError::KnowledgeNotFound(run_id.to_string()))?;
+        let raw = raw.ok_or_else(|| SkerryError::KnowledgeNotFound(run_id.to_string()))?;
         Ok(AgentRun {
             id: raw.0,
             knowledge_base_id: raw.1,
@@ -5099,12 +5107,12 @@ impl BookWikiStore {
             task_type: raw.3,
             status: raw.4,
             input: serde_json::from_str(&raw.5)
-                .map_err(|error| BrainError::Internal(format!("Agent 输入解析失败: {error}")))?,
+                .map_err(|error| SkerryError::Internal(format!("Agent 输入解析失败: {error}")))?,
             output: raw
                 .6
                 .map(|value| serde_json::from_str(&value))
                 .transpose()
-                .map_err(|error| BrainError::Internal(format!("Agent 输出解析失败: {error}")))?,
+                .map_err(|error| SkerryError::Internal(format!("Agent 输出解析失败: {error}")))?,
             error: raw.7,
             started_at: raw.8,
             finished_at: raw.9,
@@ -5112,7 +5120,10 @@ impl BookWikiStore {
         })
     }
 
-    pub fn get_agent_run_observation(&self, run_id: &str) -> Result<serde_json::Value, BrainError> {
+    pub fn get_agent_run_observation(
+        &self,
+        run_id: &str,
+    ) -> Result<serde_json::Value, SkerryError> {
         self.db.with_connection(|conn| {
             conn.query_row(
                 "SELECT input_tokens, output_tokens, reasoning_tokens,
@@ -5133,14 +5144,14 @@ impl BookWikiStore {
                 },
             )
             .optional()?
-            .ok_or_else(|| BrainError::KnowledgeNotFound(format!("已完成 Agent Run {run_id}")))
+            .ok_or_else(|| SkerryError::KnowledgeNotFound(format!("已完成 Agent Run {run_id}")))
         })
     }
 
     pub fn get_latest_completed_task_run(
         &self,
         task_id: &str,
-    ) -> Result<Option<AgentRun>, BrainError> {
+    ) -> Result<Option<AgentRun>, SkerryError> {
         let run_id = self.db.with_connection(|conn| {
             conn.query_row(
                 "SELECT id
@@ -5160,7 +5171,7 @@ impl BookWikiStore {
         run_id.map(|run_id| self.get_agent_run(&run_id)).transpose()
     }
 
-    pub fn get_latest_task_run(&self, task_id: &str) -> Result<Option<AgentRun>, BrainError> {
+    pub fn get_latest_task_run(&self, task_id: &str) -> Result<Option<AgentRun>, SkerryError> {
         self.get_task(task_id)?;
         let run_id = self.db.with_connection(|conn| {
             conn.query_row(
@@ -5259,7 +5270,7 @@ fn insert_conversation_exchange(
     answer: &str,
     run_id: &str,
     evidence: &[KnowledgeEntrySummary],
-) -> Result<String, BrainError> {
+) -> Result<String, SkerryError> {
     let existing = conn
         .query_row(
             "SELECT km.conversation_id
@@ -5297,7 +5308,7 @@ fn insert_conversation_exchange(
             )
             .optional()?;
         if in_scope.is_none() {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "会话不存在或不属于当前知识库".to_string(),
             ));
         }
@@ -5359,7 +5370,7 @@ fn insert_conversation_exchange(
             params![assistant_message_id, ordinal as i64, entry.id, base_id],
         )?;
         if inserted == 0 {
-            return Err(BrainError::KnowledgeValidation(format!(
+            return Err(SkerryError::KnowledgeValidation(format!(
                 "消息引用的知识条目不存在: {}",
                 entry.id
             )));
@@ -5375,7 +5386,7 @@ fn insert_conversation_exchange(
 fn load_message_evidence(
     conn: &rusqlite::Connection,
     message_id: &str,
-) -> Result<Vec<KnowledgeEntrySummary>, BrainError> {
+) -> Result<Vec<KnowledgeEntrySummary>, SkerryError> {
     let snapshots = {
         let mut stmt = conn.prepare("SELECT json_extract(arc.snapshot_json,'$.entry') FROM agent_run_citations arc JOIN knowledge_messages km ON km.run_id=arc.run_id WHERE km.id=?1 ORDER BY arc.citation_index")?;
         let rows = stmt.query_map([message_id], |row| row.get::<_, String>(0))?;
@@ -5386,7 +5397,7 @@ fn load_message_evidence(
             .into_iter()
             .map(|raw| {
                 serde_json::from_str(&raw)
-                    .map_err(|e| BrainError::Internal(format!("消息来源快照解析失败: {e}")))
+                    .map_err(|e| SkerryError::Internal(format!("消息来源快照解析失败: {e}")))
             })
             .collect();
     }
@@ -5479,9 +5490,9 @@ pub(crate) fn validate_model_provider_profile(
     context_window: Option<u32>,
     max_output_tokens: Option<u32>,
     reasoning_policy: &str,
-) -> Result<ModelProviderProfile, BrainError> {
+) -> Result<ModelProviderProfile, SkerryError> {
     if context_window == Some(0) || max_output_tokens == Some(0) {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "上下文容量和最大输出 Token 必须是正整数，未知时请留空".to_string(),
         ));
     }
@@ -5489,7 +5500,7 @@ pub(crate) fn validate_model_provider_profile(
         .zip(max_output_tokens)
         .is_some_and(|(context, output)| output >= context)
     {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "最大输出 Token 必须小于上下文容量，以保留输入空间".to_string(),
         ));
     }
@@ -5498,7 +5509,7 @@ pub(crate) fn validate_model_provider_profile(
         reasoning_policy,
         "auto" | "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
     ) {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "推理策略必须是 auto/off/minimal/low/medium/high/xhigh/max".to_string(),
         ));
     }
@@ -5509,18 +5520,18 @@ pub(crate) fn validate_model_provider_profile(
             character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.')
         })
     {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "供应商 ID 只能包含字母、数字、点、短横线和下划线".to_string(),
         ));
     }
     let display_name = display_name.trim();
     if display_name.is_empty() || display_name.chars().count() > 100 {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "供应商名称不能为空且不能超过 100 个字符".to_string(),
         ));
     }
     if model.trim().is_empty() || model.chars().count() > 200 {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "自定义供应商必须填写有效的模型 ID".to_string(),
         ));
     }
@@ -5529,19 +5540,20 @@ pub(crate) fn validate_model_provider_profile(
         api_protocol,
         "openai-completions" | "openai-responses" | "anthropic-messages"
     ) {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "不支持的模型 API 协议".to_string(),
         ));
     }
     let base_url = base_url.trim().trim_end_matches('/');
-    let parsed_url = reqwest::Url::parse(base_url)
-        .map_err(|_| BrainError::KnowledgeValidation("模型 API Base URL 格式不正确".to_string()))?;
+    let parsed_url = reqwest::Url::parse(base_url).map_err(|_| {
+        SkerryError::KnowledgeValidation("模型 API Base URL 格式不正确".to_string())
+    })?;
     if !matches!(parsed_url.scheme(), "http" | "https")
         || parsed_url.host_str().is_none()
         || !parsed_url.username().is_empty()
         || parsed_url.password().is_some()
     {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "模型 API Base URL 必须是无内嵌凭据的 HTTP(S) 地址".to_string(),
         ));
     }
@@ -5550,7 +5562,7 @@ pub(crate) fn validate_model_provider_profile(
         credential_source,
         super::credential_store::LOCAL_FILE | "environment"
     ) {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "凭据来源必须是本地凭据文件或环境变量".to_string(),
         ));
     }
@@ -5563,7 +5575,7 @@ pub(crate) fn validate_model_provider_profile(
             && env_characters
                 .all(|character| character.is_ascii_alphanumeric() || character == '_');
         if !valid_env || api_key_env.len() > 128 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "API Key 环境变量名只能包含字母、数字和下划线，且不能以数字开头".to_string(),
             ));
         }
@@ -5683,9 +5695,9 @@ fn map_knowledge_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<KnowledgeTask
     })
 }
 
-fn normalize_external_domains(domains: &[String]) -> Result<Vec<String>, BrainError> {
+fn normalize_external_domains(domains: &[String]) -> Result<Vec<String>, SkerryError> {
     if domains.len() > 20 {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "外部研究最多授权 20 个域名".to_string(),
         ));
     }
@@ -5712,7 +5724,7 @@ fn normalize_external_domains(domains: &[String]) -> Result<Vec<String>, BrainEr
             })
     });
     if !valid {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "外部研究域名格式无效；请只填写 example.com 这样的域名".to_string(),
         ));
     }
@@ -5736,9 +5748,9 @@ fn default_book_config_documents() -> [(&'static str, &'static str); 3] {
     ]
 }
 
-fn parse_string_list(raw: &str, label: &str) -> Result<Vec<String>, BrainError> {
+fn parse_string_list(raw: &str, label: &str) -> Result<Vec<String>, SkerryError> {
     serde_json::from_str(raw)
-        .map_err(|error| BrainError::Internal(format!("{label}解析失败: {error}")))
+        .map_err(|error| SkerryError::Internal(format!("{label}解析失败: {error}")))
 }
 
 #[derive(Clone)]
@@ -5753,7 +5765,7 @@ struct SkillEvaluationCase {
 fn load_skill_evaluation_cases(
     conn: &rusqlite::Connection,
     suite_id: &str,
-) -> Result<Vec<SkillEvaluationCase>, BrainError> {
+) -> Result<Vec<SkillEvaluationCase>, SkerryError> {
     let mut statement = conn.prepare(
         "SELECT id, name, required_concepts_json, forbidden_concepts_json, weight
          FROM skill_evaluation_cases WHERE suite_id = ?1 ORDER BY ordinal",
@@ -5829,7 +5841,7 @@ fn score_skill_instructions(
 fn latest_skill_evaluation(
     conn: &rusqlite::Connection,
     version_id: &str,
-) -> Result<Option<WikiSkillEvaluationRun>, BrainError> {
+) -> Result<Option<WikiSkillEvaluationRun>, SkerryError> {
     let row = conn
         .query_row(
             "SELECT ser.id, ser.skill_version_id, ser.suite_id, ses.name, ser.score,
@@ -5863,7 +5875,7 @@ fn latest_skill_evaluation(
             baseline_score: row.5,
             passed: row.6,
             findings: serde_json::from_str(&row.7).map_err(|error| {
-                BrainError::Internal(format!("Skill 评测结果解析失败: {error}"))
+                SkerryError::Internal(format!("Skill 评测结果解析失败: {error}"))
             })?,
             created_at: row.8,
         })
@@ -5884,7 +5896,7 @@ fn expected_skill_suite(skill_slug: &str) -> Option<&'static str> {
 fn load_skill_benchmark_cases(
     conn: &rusqlite::Connection,
     suite_id: &str,
-) -> Result<Vec<WikiSkillBenchmarkCase>, BrainError> {
+) -> Result<Vec<WikiSkillBenchmarkCase>, SkerryError> {
     let mut statement = conn.prepare(
         "SELECT id, suite_id, ordinal, name, scenario_type, fixture_json,
                 expectations_json, weight
@@ -5911,10 +5923,10 @@ fn load_skill_benchmark_cases(
             name: row.3,
             scenario_type: row.4,
             fixture: serde_json::from_str(&row.5).map_err(|error| {
-                BrainError::Internal(format!("Skill 基准输入解析失败: {error}"))
+                SkerryError::Internal(format!("Skill 基准输入解析失败: {error}"))
             })?,
             expectations: serde_json::from_str(&row.6).map_err(|error| {
-                BrainError::Internal(format!("Skill 基准期望解析失败: {error}"))
+                SkerryError::Internal(format!("Skill 基准期望解析失败: {error}"))
             })?,
             weight: row.7,
         })
@@ -5925,7 +5937,7 @@ fn load_skill_benchmark_cases(
 fn load_skill_benchmark_run(
     conn: &rusqlite::Connection,
     run_id: &str,
-) -> Result<Option<WikiSkillBenchmarkRun>, BrainError> {
+) -> Result<Option<WikiSkillBenchmarkRun>, SkerryError> {
     let row = conn
         .query_row(
             "SELECT sbr.id, sbr.skill_id, sbr.skill_version_id, sbr.baseline_version_id,
@@ -5968,7 +5980,7 @@ fn load_skill_benchmark_run(
         return Ok(None);
     };
     let metrics = serde_json::from_str(&row.16)
-        .map_err(|error| BrainError::Internal(format!("Skill 基准汇总解析失败: {error}")))?;
+        .map_err(|error| SkerryError::Internal(format!("Skill 基准汇总解析失败: {error}")))?;
     let mut statement = conn.prepare(
         "SELECT sbcr.case_id, sbc.name, sbcr.variant, sbcr.agent_run_id,
                 sbcr.response_text, sbcr.citations_json, sbcr.metrics_json,
@@ -6002,17 +6014,17 @@ fn load_skill_benchmark_run(
                 agent_run_id: result.3,
                 response_text: result.4,
                 citations: serde_json::from_str(&result.5).map_err(|error| {
-                    BrainError::Internal(format!("Skill 基准引用解析失败: {error}"))
+                    SkerryError::Internal(format!("Skill 基准引用解析失败: {error}"))
                 })?,
                 metrics: serde_json::from_str(&result.6).map_err(|error| {
-                    BrainError::Internal(format!("Skill 基准指标解析失败: {error}"))
+                    SkerryError::Internal(format!("Skill 基准指标解析失败: {error}"))
                 })?,
                 score: result.7,
                 passed: result.8,
                 error: result.9,
             })
         })
-        .collect::<Result<Vec<_>, BrainError>>()?;
+        .collect::<Result<Vec<_>, SkerryError>>()?;
     Ok(Some(WikiSkillBenchmarkRun {
         id: row.0,
         skill_id: row.1,
@@ -6042,7 +6054,7 @@ fn load_skill_benchmark_run(
 fn latest_skill_benchmark(
     conn: &rusqlite::Connection,
     version_id: &str,
-) -> Result<Option<WikiSkillBenchmarkRun>, BrainError> {
+) -> Result<Option<WikiSkillBenchmarkRun>, SkerryError> {
     let run_id = conn
         .query_row(
             "SELECT id FROM skill_benchmark_runs
@@ -6057,17 +6069,17 @@ fn latest_skill_benchmark(
         .map(Option::flatten)
 }
 
-fn validate_skill_scope(value: &str) -> Result<(), BrainError> {
+fn validate_skill_scope(value: &str) -> Result<(), SkerryError> {
     if matches!(value, "qa" | "research" | "both" | "ingest" | "all") {
         Ok(())
     } else {
-        Err(BrainError::KnowledgeValidation(
+        Err(SkerryError::KnowledgeValidation(
             "Skill 使用范围仅支持 qa、research、both、ingest 或 all".to_string(),
         ))
     }
 }
 
-fn validate_skill_slug(value: &str) -> Result<String, BrainError> {
+fn validate_skill_slug(value: &str) -> Result<String, SkerryError> {
     let value = value.trim();
     let valid = !value.is_empty()
         && value.len() <= 64
@@ -6079,7 +6091,7 @@ fn validate_skill_slug(value: &str) -> Result<String, BrainError> {
     if valid {
         Ok(value.to_string())
     } else {
-        Err(BrainError::KnowledgeValidation(
+        Err(SkerryError::KnowledgeValidation(
             "Skill 标识只能包含小写字母、数字和短横线，且不能以短横线开头或结尾".to_string(),
         ))
     }
@@ -6090,11 +6102,11 @@ fn build_skill_document(
     name: &str,
     description: &str,
     instructions: &str,
-) -> Result<String, BrainError> {
+) -> Result<String, SkerryError> {
     let quoted_name = serde_json::to_string(name)
-        .map_err(|error| BrainError::Internal(format!("Skill 名称序列化失败: {error}")))?;
+        .map_err(|error| SkerryError::Internal(format!("Skill 名称序列化失败: {error}")))?;
     let quoted_description = serde_json::to_string(description)
-        .map_err(|error| BrainError::Internal(format!("Skill 描述序列化失败: {error}")))?;
+        .map_err(|error| SkerryError::Internal(format!("Skill 描述序列化失败: {error}")))?;
     Ok(format!(
         "---\nname: {slug}\ndisplay_name: {quoted_name}\ndescription: {quoted_description}\n---\n\n# {name}\n\n{instructions}\n"
     ))
@@ -6120,7 +6132,7 @@ fn preserve_incomplete_run_output(
     conn: &rusqlite::Connection,
     run_id: &str,
     fallback_reason: &str,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     let mut stmt = conn.prepare(
         "SELECT event_type, payload_json FROM agent_run_events
          WHERE run_id=?1 AND event_type IN ('run.text_delta','run.text_replace','run.runtime_completed')
@@ -6135,7 +6147,7 @@ fn preserve_incomplete_run_output(
     for row in rows {
         let (event_type, raw) = row?;
         let payload: serde_json::Value = serde_json::from_str(&raw)
-            .map_err(|error| BrainError::Internal(format!("运行事件解析失败: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("运行事件解析失败: {error}")))?;
         if event_type == "run.text_delta" {
             if let Some(delta) = payload.get("delta").and_then(serde_json::Value::as_str) {
                 partial_answer.push_str(delta);
@@ -6164,7 +6176,7 @@ fn preserve_incomplete_run_output(
     Ok(())
 }
 
-fn validate_agent_event_type(value: &str) -> Result<(), BrainError> {
+fn validate_agent_event_type(value: &str) -> Result<(), SkerryError> {
     if matches!(
         value,
         "run.started"
@@ -6193,7 +6205,7 @@ fn validate_agent_event_type(value: &str) -> Result<(), BrainError> {
     ) {
         Ok(())
     } else {
-        Err(BrainError::KnowledgeValidation(
+        Err(SkerryError::KnowledgeValidation(
             "未知的 Agent 运行事件类型".to_string(),
         ))
     }
@@ -6207,7 +6219,7 @@ fn insert_agent_run_event(
     message: &str,
     payload_json: &str,
     created_at: &str,
-) -> Result<i64, BrainError> {
+) -> Result<i64, SkerryError> {
     let sequence = conn.query_row(
         "SELECT COALESCE(MAX(sequence), 0) + 1 FROM agent_run_events WHERE run_id = ?1",
         params![run_id],
@@ -6234,7 +6246,7 @@ fn refresh_review_state(
     conn: &rusqlite::Connection,
     base_id: &str,
     now: &str,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     let pending: i64 = conn.query_row(
         "SELECT COUNT(*) FROM knowledge_change_sets
          WHERE knowledge_base_id = ?1 AND status = 'proposed'",
@@ -6265,7 +6277,7 @@ fn record_markdown_sync(
     base_id: &str,
     has_sources: bool,
     now: &str,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     let health = if has_sources { "healthy" } else { "warning" };
     conn.execute(
         "UPDATE knowledge_bases
@@ -7589,7 +7601,7 @@ mod tests {
 
         assert!(matches!(
             store.rollback_wiki_skill_version("skill-book-ingest", baseline_version_id),
-            Err(BrainError::KnowledgeNotFound(_))
+            Err(SkerryError::KnowledgeNotFound(_))
         ));
     }
 

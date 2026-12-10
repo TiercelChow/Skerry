@@ -2342,54 +2342,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "obsidian-brain"
-version = "0.1.0"
-dependencies = [
- "agent-client-protocol",
- "async-trait",
- "axum",
- "chrono",
- "clap",
- "config",
- "futures",
- "git2",
- "gray_matter",
- "hex",
- "html-escape",
- "image",
- "jsonschema",
- "libc",
- "mime_guess",
- "notify",
- "pulldown-cmark",
- "regex",
- "reqwest",
- "roxmltree",
- "rusqlite",
- "rust-embed",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "shell-words",
- "tantivy",
- "tempfile",
- "thiserror 1.0.69",
- "tokio",
- "tokio-util",
- "toml 0.8.23",
- "tower 0.4.13",
- "tower-http 0.5.2",
- "tracing",
- "tracing-subscriber",
- "urlencoding",
- "uuid",
- "windows-sys 0.61.2",
- "wiremock",
- "zeroize",
- "zip",
-]
-
-[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3384,6 +3336,54 @@ name = "simd-adler32"
 version = "0.3.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "703d5c7ef118737c72f1af64ad2f6f8c5e1921f818cdcb97b8fe6fc69bf66214"
+
+[[package]]
+name = "skerry"
+version = "0.1.0"
+dependencies = [
+ "agent-client-protocol",
+ "async-trait",
+ "axum",
+ "chrono",
+ "clap",
+ "config",
+ "futures",
+ "git2",
+ "gray_matter",
+ "hex",
+ "html-escape",
+ "image",
+ "jsonschema",
+ "libc",
+ "mime_guess",
+ "notify",
+ "pulldown-cmark",
+ "regex",
+ "reqwest",
+ "roxmltree",
+ "rusqlite",
+ "rust-embed",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "shell-words",
+ "tantivy",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "tokio-util",
+ "toml 0.8.23",
+ "tower 0.4.13",
+ "tower-http 0.5.2",
+ "tracing",
+ "tracing-subscriber",
+ "urlencoding",
+ "uuid",
+ "windows-sys 0.61.2",
+ "wiremock",
+ "zeroize",
+ "zip",
+]
 
 [[package]]
 name = "sketches-ddsketch"

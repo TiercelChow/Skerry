@@ -93,8 +93,8 @@ struct CoherenceIssue {
     remedy: String,
 }
 
-fn invalid(message: impl Into<String>) -> BrainError {
-    BrainError::KnowledgeValidation(format!("演示编排：{}", message.into()))
+fn invalid(message: impl Into<String>) -> SkerryError {
+    SkerryError::KnowledgeValidation(format!("演示编排：{}", message.into()))
 }
 fn text_fits(value: &str, limit: usize) -> bool {
     !value.trim().is_empty() && value.chars().count() <= limit
@@ -120,7 +120,7 @@ impl Storyboard {
         paging: PresentationPagingPlan,
         report_headings: &[String],
         source_count: usize,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         if !text_fits(&self.audience_outcome, 600)
             || !text_fits(&self.core_message, MAX_CORE_MESSAGE_CHARACTERS)
             || !(paging.min_total..=paging.max_total).contains(&(self.pages.len() + 1))
@@ -262,7 +262,7 @@ impl Storyboard {
             json!(self))
     }
 
-    pub(super) fn validate_spec(&self, spec: &PresentationSpec) -> Result<(), BrainError> {
+    pub(super) fn validate_spec(&self, spec: &PresentationSpec) -> Result<(), SkerryError> {
         if spec.slides.len() != self.pages.len() || spec.core_message != self.core_message {
             return Err(invalid("生成稿须沿用已批准的故事板页数和中心判断"));
         }
@@ -288,7 +288,7 @@ impl Storyboard {
 }
 
 impl CoherenceReview {
-    fn validate(&self, storyboard: &Storyboard) -> Result<(), BrainError> {
+    fn validate(&self, storyboard: &Storyboard) -> Result<(), SkerryError> {
         let criteria = self
             .checks
             .iter()
@@ -372,10 +372,10 @@ impl PresentationDirector<'_> {
         input: &mut Value,
         resources: &mut research_policy::ResearchResources,
         validate: F,
-    ) -> Result<(String, T), BrainError>
+    ) -> Result<(String, T), SkerryError>
     where
         T: serde::de::DeserializeOwned,
-        F: Fn(&T) -> Result<(), BrainError>,
+        F: Fn(&T) -> Result<(), SkerryError>,
     {
         let mut prompt = prompt;
         input["output_expansion_attempt"] = json!(0);
@@ -528,7 +528,7 @@ impl PresentationDirector<'_> {
         claim: &mut ResearchStageClaim,
         input: &mut Value,
         resources: &mut research_policy::ResearchResources,
-    ) -> Result<(String, Storyboard), BrainError> {
+    ) -> Result<(String, Storyboard), SkerryError> {
         let base = format!(
             "{STORY_RULES}\n<context>\n{}\n</context>\n<research_report>\n{}\n</research_report>",
             self.context(),
@@ -573,7 +573,7 @@ impl PresentationDirector<'_> {
         claim: &mut ResearchStageClaim,
         input: &mut Value,
         resources: &mut research_policy::ResearchResources,
-    ) -> Result<(String, CoherenceReview), BrainError> {
+    ) -> Result<(String, CoherenceReview), SkerryError> {
         let phase = if spec.is_some() {
             "presentation_coherence"
         } else {
@@ -598,7 +598,7 @@ impl PresentationDirector<'_> {
 pub(super) fn with_source_notes(
     mut spec: PresentationSpec,
     sources: &[crate::infra::book_wiki_store::AgentRunCitation],
-) -> Result<PresentationSpec, BrainError> {
+) -> Result<PresentationSpec, SkerryError> {
     for slide in &mut spec.slides {
         let mut notes = Vec::new();
         for citation in &slide.citations {

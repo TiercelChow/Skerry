@@ -111,9 +111,9 @@ fn assert_research_upgrade_preserves_data(legacy_constraint: bool) {
         .iter()
         .find(|migration| migration.version == 52)
         .unwrap();
-    let rollback: Result<(), BrainError> = db.transaction(|conn| {
+    let rollback: Result<(), SkerryError> = db.transaction(|conn| {
         conn.execute_batch(migration.sql)?;
-        Err(BrainError::Internal("模拟提交前故障".into()))
+        Err(SkerryError::Internal("模拟提交前故障".into()))
     });
     assert!(rollback.is_err());
     db.with_connection(|conn| {

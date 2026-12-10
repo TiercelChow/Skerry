@@ -1,7 +1,7 @@
 //! Per-deliverable resource allocation. Harness owns retrieval and reasoning.
 
 use super::qa_policy::{estimated_tokens, QaPlan, QaResources};
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::infra::book_wiki_store::AdaptiveBudgetPolicy;
 use crate::models::agent_budget::{
     context_capacity, output_limit, output_timeout_allowance_seconds, MAX_AGENT_OUTPUT_TOKENS,
@@ -183,7 +183,7 @@ impl ResearchResources {
         &mut self,
         profile: &RuntimeProfile,
         section_count: usize,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         self.fit_review_output(profile, section_count, 8192, 65536)
     }
 
@@ -194,7 +194,7 @@ impl ResearchResources {
         profile: &RuntimeProfile,
         chapter_count: usize,
         manuscript_tokens: u64,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         // A compact verdict can require reading a long technical argument.
         // This bounded planning allowance is not measured model reasoning use.
         let reading_margin = manuscript_tokens.saturating_mul(3).clamp(2048, 16_384) as u32;
@@ -207,9 +207,9 @@ impl ResearchResources {
         section_count: usize,
         reasoning_floor: u32,
         reasoning_ceiling: u32,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let sections = u32::try_from(section_count.max(1)).map_err(|_| {
-            BrainError::KnowledgeValidation("编辑项目数量超出输出预算的安全范围".into())
+            SkerryError::KnowledgeValidation("编辑项目数量超出输出预算的安全范围".into())
         })?;
         let context = profile
             .provider_config
@@ -233,7 +233,7 @@ impl ResearchResources {
         };
         let body_room = cap.saturating_sub(structure.saturating_add(reasoning_margin));
         if body_room < minimum_body {
-            return Err(BrainError::KnowledgeValidation(format!(
+            return Err(SkerryError::KnowledgeValidation(format!(
                 "(research_editorial_output_limit) {} 个章节/取证主题的全篇编辑至少需要约 {} token 正文、{} token JSON/逐项检查结构与 {} token 推理规划余量，但当前单次有效输出上限仅 {}；已完成章节保留。请提高供应商最大输出、调整推理策略或把研究范围拆成独立任务，不能发送注定截断的同预算请求",
                 sections, minimum_body, structure, reasoning_margin, cap,
             )));
@@ -257,7 +257,7 @@ impl ResearchResources {
         Ok(())
     }
 
-    pub fn check_prompt(&self, prompt: &str) -> Result<(), BrainError> {
+    pub fn check_prompt(&self, prompt: &str) -> Result<(), SkerryError> {
         // Reserve the native Skill/tool catalog and output. Do not silently cut
         // a long objective, configuration, formula or report to make it fit.
         if estimated_tokens(prompt)
@@ -265,7 +265,7 @@ impl ResearchResources {
             .saturating_add(u64::from(self.output_tokens))
             >= self.capacity_tokens
         {
-            return Err(BrainError::KnowledgeValidation("(research_input_hard_limit) 本研究阶段完整输入与输出预留超出模型容量；请配置实际模型上下文或拆小研究目标，已有成果保留，未截尾伪装完成".into()));
+            return Err(SkerryError::KnowledgeValidation("(research_input_hard_limit) 本研究阶段完整输入与输出预留超出模型容量；请配置实际模型上下文或拆小研究目标，已有成果保留，未截尾伪装完成".into()));
         }
         Ok(())
     }
@@ -288,7 +288,7 @@ impl ResearchResources {
         &mut self,
         prompt_tokens: u64,
         previous: u32,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let available = self
             .capacity_tokens
             .saturating_sub(prompt_tokens)
@@ -308,7 +308,7 @@ impl ResearchResources {
                 .min(u64::from(u32::MAX)) as u32,
         );
         if self.output_tokens <= previous {
-            return Err(BrainError::KnowledgeValidation("(research_output_hard_limit) 当前完整输入与运行预留后已无输出扩容空间；未裁剪材料，部分结果仍保留，请调整实际容量或拆分主题".into()));
+            return Err(SkerryError::KnowledgeValidation("(research_output_hard_limit) 当前完整输入与运行预留后已无输出扩容空间；未裁剪材料，部分结果仍保留，请调整实际容量或拆分主题".into()));
         }
         self.policy.max_output_tokens = Some(self.output_tokens);
         let retrieval_room = available.saturating_sub(u64::from(self.output_tokens));
@@ -330,7 +330,7 @@ impl ResearchResources {
         mut self,
         profile: &RuntimeProfile,
         previous: u32,
-    ) -> Result<Self, BrainError> {
+    ) -> Result<Self, SkerryError> {
         let provider_cap = profile
             .provider_config
             .as_ref()
@@ -341,7 +341,7 @@ impl ResearchResources {
             .max(previous.saturating_mul(2))
             .min(output_limit(context, provider_cap));
         if output <= previous {
-            return Err(BrainError::KnowledgeValidation("(research_output_hard_limit) 当前阶段输出已达配置或容量硬上限；已有阶段保留，请拆分主题或配置真实模型能力，不重复同一截断请求".into()));
+            return Err(SkerryError::KnowledgeValidation("(research_output_hard_limit) 当前阶段输出已达配置或容量硬上限；已有阶段保留，请拆分主题或配置真实模型能力，不重复同一截断请求".into()));
         }
         self.output_tokens = output;
         self.expanded_from_output_tokens = Some(previous);

@@ -3,14 +3,14 @@
 use super::{
     model_json, run_uses_active_model_route, BookWikiService, KnowledgeTask, RuntimeProfile,
 };
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::models::book_wiki::ResearchStageContent;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
-fn invalid(message: impl Into<String>) -> BrainError {
-    BrainError::KnowledgeValidation(message.into())
+fn invalid(message: impl Into<String>) -> SkerryError {
+    SkerryError::KnowledgeValidation(message.into())
 }
 
 fn same_saved_contract(current: &str, saved: &str) -> bool {
@@ -48,7 +48,7 @@ pub(super) fn build_page_repair_prompt(
     previous: &str,
     error: &str,
     indices: &[usize],
-) -> Result<String, BrainError> {
+) -> Result<String, SkerryError> {
     let (value, _) = model_json::single_json_object(previous)?;
     let slides = value["slides"]
         .as_array()
@@ -82,7 +82,7 @@ pub(super) fn merge_page_repairs(
     previous: &str,
     allowed: &[usize],
     response: &str,
-) -> Result<String, BrainError> {
+) -> Result<String, SkerryError> {
     let (mut value, _) = model_json::single_json_object(previous)?;
     let (patch, _) = model_json::single_json_object(response)?;
     let patch: PageRepairResponse = serde_json::from_value(patch)
@@ -109,7 +109,7 @@ pub(super) fn merge_page_repairs(
         return Err(invalid("页面修复没有产生有效变化"));
     }
     serde_json::to_string(&value)
-        .map_err(|error| BrainError::Internal(format!("页面修复序列化失败：{error}")))
+        .map_err(|error| SkerryError::Internal(format!("页面修复序列化失败：{error}")))
 }
 
 impl BookWikiService {
@@ -120,7 +120,7 @@ impl BookWikiService {
         profile: &RuntimeProfile,
         prompt: &str,
         stage: &ResearchStageContent,
-    ) -> Result<Option<(String, String)>, BrainError> {
+    ) -> Result<Option<(String, String)>, SkerryError> {
         if !matches!(stage.stage.status.as_str(), "failed" | "cancelled") {
             return Ok(None);
         }

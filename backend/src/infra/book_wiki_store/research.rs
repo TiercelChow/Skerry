@@ -1,7 +1,7 @@
 //! Durable business deliverables and lease-fenced stage checkpoints, not CoT.
 
 use super::{insert_agent_run_event, stable_id, BookWikiStore};
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::models::book_wiki::{
     PresentationPagination, ResearchBaselineSummary, ResearchBrief, ResearchEvidenceReference,
     ResearchFinding, ResearchPlan, ResearchSectionOutput, ResearchStageContent,
@@ -37,18 +37,18 @@ pub(crate) struct ResearchStageClaim {
     pub attempt: i64,
 }
 
-fn invalid(message: &str) -> BrainError {
-    BrainError::KnowledgeValidation(message.into())
+fn invalid(message: &str) -> SkerryError {
+    SkerryError::KnowledgeValidation(message.into())
 }
-fn conflict(message: &str) -> BrainError {
-    BrainError::KnowledgeConflict(message.into())
+fn conflict(message: &str) -> SkerryError {
+    SkerryError::KnowledgeConflict(message.into())
 }
-fn encode(value: &impl Serialize) -> Result<String, BrainError> {
+fn encode(value: &impl Serialize) -> Result<String, SkerryError> {
     serde_json::to_string(value)
-        .map_err(|e| BrainError::Internal(format!("研究状态序列化失败: {e}")))
+        .map_err(|e| SkerryError::Internal(format!("研究状态序列化失败: {e}")))
 }
-fn decode<T: DeserializeOwned>(text: &str) -> Result<T, BrainError> {
-    serde_json::from_str(text).map_err(|e| BrainError::Internal(format!("研究状态损坏: {e}")))
+fn decode<T: DeserializeOwned>(text: &str) -> Result<T, SkerryError> {
+    serde_json::from_str(text).map_err(|e| SkerryError::Internal(format!("研究状态损坏: {e}")))
 }
 fn text(value: &str, max: usize) -> bool {
     !value.trim().is_empty() && value.chars().count() <= max
@@ -104,7 +104,7 @@ fn manifest_pages_cover(pages: &[Value], question_id: &str) -> bool {
     pages_cover_scope(pages, Some(question_id)) || pages_cover_scope(pages, None)
 }
 
-fn read_manifest_page_events(conn: &Connection, run: &str) -> Result<Vec<Value>, BrainError> {
+fn read_manifest_page_events(conn: &Connection, run: &str) -> Result<Vec<Value>, SkerryError> {
     let mut stmt = conn.prepare(
         "SELECT payload_json FROM agent_run_events
          WHERE run_id=?1 AND event_type='run.research_manifest_page' ORDER BY sequence",
@@ -247,7 +247,7 @@ fn append_report_context(body: &mut String, plan: &ResearchPlan, after_executive
     }
 }
 
-pub(crate) fn validate_plan(plan: &ResearchPlan) -> Result<(), BrainError> {
+pub(crate) fn validate_plan(plan: &ResearchPlan) -> Result<(), SkerryError> {
     if !text(&plan.goal, 4000)
         || plan.report_title.as_ref().is_some_and(|title| {
             !text(title, 160) || title.contains(['\n', '\r']) || title.trim_start().starts_with('#')
@@ -296,7 +296,7 @@ fn live_task(
     conn: &Connection,
     task: &str,
     allow_cancel: bool,
-) -> Result<(String, i64), BrainError> {
+) -> Result<(String, i64), SkerryError> {
     conn.query_row("SELECT t.knowledge_base_id,t.research_execution_epoch FROM knowledge_tasks t JOIN knowledge_bases b ON b.id=t.knowledge_base_id
         WHERE t.id=?1 AND t.status='running' AND (?2 OR t.cancel_requested=0) AND b.lifecycle='active'
         AND julianday(t.lease_expires_at)>julianday('now')",params![task,allow_cancel],|row|Ok((row.get(0)?,row.get(1)?))).optional()?.ok_or_else(||conflict("研究任务已取消、结束、暂停或租约已失效，拒绝迟到阶段写入"))
@@ -306,7 +306,7 @@ fn owned_stage(
     conn: &Connection,
     claim: &ResearchStageClaim,
     allow_cancel: bool,
-) -> Result<(String, String), BrainError> {
+) -> Result<(String, String), SkerryError> {
     let (base, attempt) = live_task(conn, &claim.task_id, allow_cancel)?;
     if attempt != claim.attempt {
         return Err(conflict("该研究阶段属于旧任务尝试，不能覆盖新执行器"));
@@ -321,7 +321,7 @@ pub(super) fn validate_artifact_write(
     conn: &Connection,
     task: &str,
     run: &str,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     let staged: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM knowledge_research_workspaces WHERE task_id=?1)",
         [task],
@@ -364,7 +364,7 @@ fn check_run(
     claim: &ResearchStageClaim,
     run: &str,
     completed: bool,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     let valid:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM agent_runs r JOIN knowledge_tasks t ON t.id=?2 JOIN knowledge_research_stages s ON s.task_id=t.id AND s.stage_key=?3 WHERE r.id=?1 AND r.knowledge_base_id=t.knowledge_base_id
         AND r.task_type LIKE 'knowledge_task_%' AND r.status=?5
         AND (?5<>'completed' OR s.run_id=r.id)
@@ -376,7 +376,7 @@ fn check_run(
     Ok(())
 }
 
-pub(super) fn validate_run_lease(conn: &Connection, run: &str) -> Result<(), BrainError> {
+pub(super) fn validate_run_lease(conn: &Connection, run: &str) -> Result<(), SkerryError> {
     let raw: String = conn.query_row(
         "SELECT input_json FROM agent_runs WHERE id=?1",
         [run],
@@ -420,7 +420,7 @@ fn stage_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<ResearchStageSumma
 }
 const SUMMARY_COLUMNS:&str="stage_key,title,kind,ordinal,status,revision,run_id,summary,length(content_md),json_array_length(findings_json),error,updated_at";
 
-fn body_indices(content: &str) -> Result<HashSet<usize>, BrainError> {
+fn body_indices(content: &str) -> Result<HashSet<usize>, SkerryError> {
     validate_citation_spelling(content)?;
     let mut result = HashSet::new();
     for suffix in content.split("[S").skip(1) {
@@ -440,7 +440,7 @@ fn body_indices(content: &str) -> Result<HashSet<usize>, BrainError> {
 
 /// Reject clear bare-source notation for bounded repair rather than guessing a
 /// replacement. Literal product identifiers in code/math are never rewritten.
-fn validate_citation_spelling(content: &str) -> Result<(), BrainError> {
+fn validate_citation_spelling(content: &str) -> Result<(), SkerryError> {
     use pulldown_cmark::{Event, Parser, Tag, TagEnd};
     let mut in_code = false;
     for event in Parser::new(content) {
@@ -485,7 +485,7 @@ fn validate_note_sources(
     base: &str,
     task: &str,
     question: &str,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     let note = read_content(conn, task, &format!("section:{question}"))?;
     if note.stage.status != "completed" {
         return Err(conflict("取证阶段已变化，请重试成稿"));
@@ -498,7 +498,7 @@ fn validate_note_sources(
     Ok(())
 }
 
-fn neutral_section_text(content: &str) -> Result<String, BrainError> {
+fn neutral_section_text(content: &str) -> Result<String, SkerryError> {
     let mut result = String::with_capacity(content.len());
     let mut remainder = content;
     while let Some((before, after)) = remainder.split_once("[S") {
@@ -523,7 +523,7 @@ fn current_reference(
     conn: &Connection,
     base: &str,
     reference: &ResearchEvidenceReference,
-) -> Result<bool, BrainError> {
+) -> Result<bool, SkerryError> {
     let index =
         i64::try_from(reference.citation_index).map_err(|_| invalid("研究引用编号超出范围"))?;
     let raw:Option<(String,String,String,String)>=conn.query_row("SELECT kind,object_id,version_id,snapshot_json FROM agent_run_citations WHERE run_id=?1 AND citation_index=?2",params![reference.run_id,index],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?))).optional()?;
@@ -578,7 +578,7 @@ fn section_evidence(
     base: &str,
     run: &str,
     output: &ResearchSectionOutput,
-) -> Result<Vec<ResearchEvidenceReference>, BrainError> {
+) -> Result<Vec<ResearchEvidenceReference>, SkerryError> {
     section_evidence_with_limits(conn, base, run, output, 120_000, 64)
 }
 
@@ -589,7 +589,7 @@ fn section_evidence_with_limits(
     output: &ResearchSectionOutput,
     content_limit: usize,
     finding_limit: usize,
-) -> Result<Vec<ResearchEvidenceReference>, BrainError> {
+) -> Result<Vec<ResearchEvidenceReference>, SkerryError> {
     if !text(&output.summary, 2000) {
         return Err(invalid(&format!(
             "研究概述应为 1–2000 字，当前 {} 字；完整输出保留供检查",
@@ -668,7 +668,7 @@ fn read_content(
     conn: &Connection,
     task: &str,
     key: &str,
-) -> Result<ResearchStageContent, BrainError> {
+) -> Result<ResearchStageContent, SkerryError> {
     let stage=conn.query_row(&format!("SELECT {SUMMARY_COLUMNS} FROM knowledge_research_stages WHERE task_id=?1 AND stage_key=?2"),params![task,key],stage_summary).optional()?.ok_or_else(||invalid("研究阶段不存在"))?;
     let (body,findings,evidence,content_run_id):(String,String,String,Option<String>)=conn.query_row("SELECT content_md,findings_json,evidence_json,content_run_id FROM knowledge_research_stages WHERE task_id=?1 AND stage_key=?2",params![task,key],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?)))?;
     Ok(ResearchStageContent {
@@ -686,7 +686,7 @@ pub(super) fn interrupt_research_stages(
     error: &str,
     cancelled: bool,
     now: &str,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     let mut query = conn.prepare(
         "SELECT stage_key FROM knowledge_research_stages WHERE task_id=?1 AND status='running'",
     )?;
@@ -709,7 +709,7 @@ pub(super) fn interrupt_research_stages(
     Ok(())
 }
 
-fn preserve(conn: &Connection, task: &str, key: &str, now: &str) -> Result<(), BrainError> {
+fn preserve(conn: &Connection, task: &str, key: &str, now: &str) -> Result<(), SkerryError> {
     let content = read_content(conn, task, key)?;
     if !content.content_md.is_empty()
         || content.stage.status == "completed"
@@ -724,7 +724,7 @@ pub(super) fn saved_report_for_presentation(
     conn: &Connection,
     task: &str,
     base: &str,
-) -> Result<(String, String), BrainError> {
+) -> Result<(String, String), SkerryError> {
     let report = read_content(conn, task, "report")?;
     let run_id = report
         .content_run_id
@@ -747,7 +747,7 @@ pub(super) fn saved_report_for_presentation(
     Ok((run_id, report.content_md))
 }
 
-fn capture_baseline(conn: &Connection, base: &str, entry: &str) -> Result<Value, BrainError> {
+fn capture_baseline(conn: &Connection, base: &str, entry: &str) -> Result<Value, SkerryError> {
     let raw:String=conn.query_row("SELECT json_object('entry_id',id,'revision',revision,'title',title,'summary',summary,'status',status,'content_md',content_md) FROM knowledge_entries WHERE id=?1 AND knowledge_base_id=?2 AND entry_type<>'source_section' AND status<>'archived'",params![entry,base],|row|row.get(0)).optional()?.ok_or_else(||invalid("研究基线必须是本书真实的编译条目，不能引用跨书、未知、已归档或章节兜底对象"))?;
     let mut snapshot: Value = decode(&raw)?;
     let mut claims=conn.prepare("SELECT json_object('id',id,'predicate',predicate,'object_text',object_text,'claim_text',claim_text,'verification_status',verification_status,'revision',revision) FROM knowledge_claims WHERE entry_id=?1 AND knowledge_base_id=?2 ORDER BY created_at,id")?;
@@ -774,7 +774,7 @@ fn capture_baseline(conn: &Connection, base: &str, entry: &str) -> Result<Value,
 fn baseline_summaries(
     conn: &Connection,
     task: &str,
-) -> Result<Vec<ResearchBaselineSummary>, BrainError> {
+) -> Result<Vec<ResearchBaselineSummary>, SkerryError> {
     let mut stmt=conn.prepare("SELECT question_id,entry_id,json_extract(snapshot_json,'$.revision'),json_extract(snapshot_json,'$.title'),json_extract(snapshot_json,'$.status'),length(json_extract(snapshot_json,'$.content_md')),json_array_length(snapshot_json,'$.claims'),captured_at FROM knowledge_research_baselines WHERE task_id=?1 ORDER BY question_id,entry_id")?;
     let rows = stmt.query_map([task], |row| {
         Ok(ResearchBaselineSummary {
@@ -795,7 +795,7 @@ fn check_baseline_findings(
     conn: &Connection,
     claim: &ResearchStageClaim,
     output: &ResearchSectionOutput,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     let question = claim
         .stage_key
         .strip_prefix("section:")
@@ -848,7 +848,7 @@ fn check_baseline_findings(
 
 /// Replace citation labels in one pass. Sequential string replacement corrupts
 /// collisions such as S1 -> S2 followed by S2 -> S3.
-fn relabel(value: &str, mapping: &HashMap<usize, usize>) -> Result<String, BrainError> {
+fn relabel(value: &str, mapping: &HashMap<usize, usize>) -> Result<String, SkerryError> {
     let mut result = String::with_capacity(value.len());
     let mut remainder = value;
     while let Some((before, after)) = remainder.split_once("[S") {
@@ -873,7 +873,7 @@ fn relabel(value: &str, mapping: &HashMap<usize, usize>) -> Result<String, Brain
 }
 
 impl BookWikiStore {
-    pub(crate) fn research_integration_manifest(&self, task: &str) -> Result<Value, BrainError> {
+    pub(crate) fn research_integration_manifest(&self, task: &str) -> Result<Value, SkerryError> {
         self.db.with_connection(|conn| {
             let raw: String = conn.query_row("SELECT plan_json FROM knowledge_research_workspaces WHERE task_id=?1", [task], |row| row.get(0))?;
             let plan: ResearchPlan = decode(&raw)?;
@@ -882,7 +882,7 @@ impl BookWikiStore {
                 let (status,revision,summary,findings,evidence):(String,i64,String,String,String)=conn.query_row("SELECT status,revision,summary,findings_json,evidence_json FROM knowledge_research_stages WHERE task_id=?1 AND stage_key=?2",params![task,format!("section:{}",question.id)],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?)))?;
                 if status!="completed" { return Err(invalid("主题尚未完成，不能进行跨章节综合")) }
                 let findings: Vec<ResearchFinding> = decode(&findings)?;
-                sections.push(json!({"question_id":question.id,"title":question.title,"revision":revision,"summary":neutral_section_text(&summary)?,"findings":findings.iter().map(|finding| Ok(json!({"finding":neutral_section_text(&finding.finding)?,"status":finding.status,"limitations":finding.limitations.iter().map(|text|neutral_section_text(text)).collect::<Result<Vec<_>,_>>()?,"saved_reference_indices":finding.citation_indices}))).collect::<Result<Vec<Value>,BrainError>>()?,"saved_reference_objects":decode::<Value>(&evidence)?}));
+                sections.push(json!({"question_id":question.id,"title":question.title,"revision":revision,"summary":neutral_section_text(&summary)?,"findings":findings.iter().map(|finding| Ok(json!({"finding":neutral_section_text(&finding.finding)?,"status":finding.status,"limitations":finding.limitations.iter().map(|text|neutral_section_text(text)).collect::<Result<Vec<_>,_>>()?,"saved_reference_indices":finding.citation_indices}))).collect::<Result<Vec<Value>,SkerryError>>()?,"saved_reference_objects":decode::<Value>(&evidence)?}));
             }
             Ok(json!({"sections":sections,"notice":"章节成果是待综合输入；旧章节编号不是本轮已读依据。按需分页查看完整章节，并读取当前实体或原文后再使用本轮S编号。"}))
         })
@@ -894,7 +894,7 @@ impl BookWikiStore {
         question_id: Option<&str>,
         offset: usize,
         max_chars: usize,
-    ) -> Result<Value, BrainError> {
+    ) -> Result<Value, SkerryError> {
         let manifest = self.research_integration_manifest(task)?;
         let scoped = if let Some(question_id) = question_id {
             let section = manifest["sections"]
@@ -930,7 +930,7 @@ impl BookWikiStore {
         question: &str,
         offset: usize,
         max_chars: usize,
-    ) -> Result<Value, BrainError> {
+    ) -> Result<Value, SkerryError> {
         self.db.with_connection(|conn| {
             let raw: String = conn.query_row("SELECT plan_json FROM knowledge_research_workspaces WHERE task_id=?1", [task], |row| row.get(0))?;
             let plan: ResearchPlan = decode(&raw)?;
@@ -952,7 +952,7 @@ impl BookWikiStore {
         claim: &ResearchStageClaim,
         run: &str,
         output: &ResearchSynthesisOutput,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         self.save_research_synthesis_inner(claim, run, output, None)
     }
 
@@ -962,7 +962,7 @@ impl BookWikiStore {
         run: &str,
         output: &ResearchSynthesisOutput,
         editorial_ranges: Option<&[Value]>,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let now = Utc::now().to_rfc3339();
         self.db.transaction(|conn| {
             let (base,kind)=owned_stage(conn,claim,false)?;
@@ -1019,7 +1019,7 @@ impl BookWikiStore {
             Ok(())
         })
     }
-    pub(crate) fn ensure_research_workspace(&self, task: &str) -> Result<(), BrainError> {
+    pub(crate) fn ensure_research_workspace(&self, task: &str) -> Result<(), SkerryError> {
         let request = self.get_task(task)?;
         let original = json!({"title":request.title,"description":request.description,"task_type":request.task_type,"deliverable_type":request.deliverable_type,"external_research_enabled":request.external_research_enabled,"external_domains":request.external_domains,"external_request_limit":request.external_request_limit});
         let raw = encode(&original)?;
@@ -1038,7 +1038,7 @@ impl BookWikiStore {
     pub fn get_research_workspace(
         &self,
         task: &str,
-    ) -> Result<Option<ResearchWorkspace>, BrainError> {
+    ) -> Result<Option<ResearchWorkspace>, SkerryError> {
         self.get_task(task)?;
         self.db.with_connection(|conn| {
             let row:Option<(String,String,Option<String>,String,String)>=conn.query_row("SELECT knowledge_base_id,original_request_json,plan_json,created_at,updated_at FROM knowledge_research_workspaces WHERE task_id=?1",[task],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?))).optional()?;
@@ -1054,7 +1054,7 @@ impl BookWikiStore {
         task: &str,
         key: &str,
         revision: Option<i64>,
-    ) -> Result<ResearchStageContent, BrainError> {
+    ) -> Result<ResearchStageContent, SkerryError> {
         self.get_task(task)?;
         self.db.with_connection(|conn| {
             let current:i64=conn.query_row("SELECT revision FROM knowledge_research_stages WHERE task_id=?1 AND stage_key=?2",params![task,key],|row|row.get(0)).optional()?.ok_or_else(||invalid("研究阶段不存在"))?;
@@ -1073,7 +1073,7 @@ impl BookWikiStore {
         stage_key: &str,
         revision: Option<i64>,
         run_id: &str,
-    ) -> Result<Option<ResearchUnpublishedOutput>, BrainError> {
+    ) -> Result<Option<ResearchUnpublishedOutput>, SkerryError> {
         let task = self.get_task(task_id)?;
         let stage = self
             .get_research_stage_content(task_id, stage_key, revision)?
@@ -1141,7 +1141,7 @@ impl BookWikiStore {
         &self,
         task: &str,
         stage_key: &str,
-    ) -> Result<Option<String>, BrainError> {
+    ) -> Result<Option<String>, SkerryError> {
         self.get_task(task)?;
         self.db.with_connection(|conn| {
             conn.query_row(
@@ -1169,7 +1169,7 @@ impl BookWikiStore {
         offset: usize,
         max_chars: usize,
         claims_offset: usize,
-    ) -> Result<Value, BrainError> {
+    ) -> Result<Value, SkerryError> {
         self.get_task(task)?;
         self.db.with_connection(|conn| {
             let (raw,captured):(String,String)=conn.query_row("SELECT snapshot_json,captured_at FROM knowledge_research_baselines WHERE task_id=?1 AND question_id=?2 AND entry_id=?3",params![task,question,entry],|row|Ok((row.get(0)?,row.get(1)?))).optional()?.ok_or_else(||invalid("本研究问题没有该冻结基线"))?;
@@ -1208,7 +1208,7 @@ impl BookWikiStore {
         index: usize,
         offset: usize,
         max_chars: usize,
-    ) -> Result<Value, BrainError> {
+    ) -> Result<Value, SkerryError> {
         self.get_task(task)?;
         self.db.with_connection(|conn| {
             let raw:Option<String>=conn.query_row("SELECT json_extract(snapshot_json,?4) FROM knowledge_research_baselines WHERE task_id=?1 AND question_id=?2 AND entry_id=?3",params![task,question,entry,format!("$.source_basis[{index}]")],|row|row.get(0)).optional()?.flatten();
@@ -1227,7 +1227,7 @@ impl BookWikiStore {
         })
     }
 
-    pub(crate) fn research_report_outline(&self, run: &str) -> Result<Value, BrainError> {
+    pub(crate) fn research_report_outline(&self, run: &str) -> Result<Value, SkerryError> {
         self.db.with_connection(|conn| {
             let raw:Option<String>=conn.query_row("SELECT json_extract(output_json,'$.section_ranges') FROM agent_runs WHERE id=?1",[run],|row|row.get(0)).optional()?.flatten();
             raw.as_deref().map(decode).transpose().map(|value|value.unwrap_or(Value::Null))
@@ -1238,7 +1238,7 @@ impl BookWikiStore {
         &self,
         task: &str,
         key: &str,
-    ) -> Result<ResearchStageClaim, BrainError> {
+    ) -> Result<ResearchStageClaim, SkerryError> {
         let id = uuid::Uuid::new_v4().to_string();
         let now = Utc::now().to_rfc3339();
         self.db.transaction(|conn| {
@@ -1268,7 +1268,7 @@ impl BookWikiStore {
         &self,
         claim: &ResearchStageClaim,
         run: &str,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         self.attach_research_stage_run_with_progress(claim, run, None)
     }
 
@@ -1279,7 +1279,7 @@ impl BookWikiStore {
         claim: &ResearchStageClaim,
         run: &str,
         progress: Option<&str>,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         self.db.transaction(|conn| {
             owned_stage(conn, claim, false)?;
             check_run(conn, claim, run, false)?;
@@ -1304,7 +1304,7 @@ impl BookWikiStore {
         claim: &ResearchStageClaim,
         run: &str,
         plan: &ResearchPlan,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         validate_plan(plan)?;
         let now = Utc::now().to_rfc3339();
         self.db.transaction(|conn| {
@@ -1341,7 +1341,7 @@ impl BookWikiStore {
         claim: &ResearchStageClaim,
         error: &str,
         cancelled: bool,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let now = Utc::now().to_rfc3339();
         self.db.transaction(|conn| {
             owned_stage(conn,claim,cancelled)?;
@@ -1357,7 +1357,7 @@ impl BookWikiStore {
         claim: &ResearchStageClaim,
         run: &str,
         output: &ResearchSectionOutput,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let now = Utc::now().to_rfc3339();
         self.db.transaction(|conn| {
             let (base,kind)=owned_stage(conn,claim,false)?;
@@ -1379,7 +1379,7 @@ impl BookWikiStore {
         &self,
         claim: &ResearchStageClaim,
         run: &str,
-    ) -> Result<ResearchStageContent, BrainError> {
+    ) -> Result<ResearchStageContent, SkerryError> {
         let now = Utc::now().to_rfc3339();
         self.db.transaction(|conn| {
             let (base,kind)=owned_stage(conn,claim,false)?;
@@ -1487,7 +1487,7 @@ impl BookWikiStore {
         claim: &ResearchStageClaim,
         run: &str,
         approval: Option<&ReportReviewApproval>,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let now = Utc::now().to_rfc3339();
         self.db.transaction(|conn| {
             let report=report_review::report_for_validation(conn,claim,run,approval,&now)?;
@@ -1521,10 +1521,10 @@ impl BookWikiStore {
         task_id: &str,
         expected_updated_at: &str,
         pagination: PresentationPagination,
-    ) -> Result<crate::models::book_wiki::KnowledgeTask, BrainError> {
+    ) -> Result<crate::models::book_wiki::KnowledgeTask, SkerryError> {
         pagination
             .validate()
-            .map_err(BrainError::KnowledgeValidation)?;
+            .map_err(SkerryError::KnowledgeValidation)?;
         let now = Utc::now().to_rfc3339();
         self.db.transaction(|conn| {
             let (base, brief): (String, String) = conn
@@ -1569,7 +1569,7 @@ impl BookWikiStore {
     pub(crate) fn report_for_presentation_regeneration(
         &self,
         task_id: &str,
-    ) -> Result<Option<(String, String)>, BrainError> {
+    ) -> Result<Option<(String, String)>, SkerryError> {
         self.db.with_connection(|conn| {
             let only: bool = conn.query_row(
                 "SELECT presentation_only FROM knowledge_tasks WHERE id=?1",
@@ -1588,7 +1588,7 @@ impl BookWikiStore {
         &self,
         claim: &ResearchStageClaim,
         run: &str,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let now = Utc::now().to_rfc3339();
         self.db.transaction(|conn| {
             let (_,kind)=owned_stage(conn,claim,false)?;
@@ -1605,7 +1605,7 @@ impl BookWikiStore {
         })
     }
 
-    pub(crate) fn research_attempt(&self, task: &str) -> Result<i64, BrainError> {
+    pub(crate) fn research_attempt(&self, task: &str) -> Result<i64, SkerryError> {
         self.db
             .with_connection(|conn| Ok(live_task(conn, task, false)?.1))
     }
@@ -1615,7 +1615,7 @@ impl BookWikiStore {
         task: &str,
         attempt: i64,
         report: &str,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let now = Utc::now().to_rfc3339();
         self.db.transaction(|conn| {
             let (base,current_attempt)=live_task(conn,task,false)?;
@@ -1636,7 +1636,7 @@ impl BookWikiStore {
         &self,
         task: &str,
         attempt: i64,
-    ) -> Result<bool, BrainError> {
+    ) -> Result<bool, SkerryError> {
         let now = Utc::now();
         self.db.with_connection(|conn| Ok(conn.execute("UPDATE knowledge_tasks SET last_heartbeat_at=?3,lease_expires_at=?4 WHERE id=?1 AND status='running' AND research_execution_epoch=?2 AND julianday(lease_expires_at)>julianday('now')",params![task,attempt,now.to_rfc3339(),(now+chrono::Duration::seconds(45)).to_rfc3339()])?==1))
     }
@@ -1647,7 +1647,7 @@ impl BookWikiStore {
         attempt: i64,
         error: &str,
         retryable: bool,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let now = Utc::now();
         self.db.transaction(|conn| {
             if live_task(conn,task,true)?.1!=attempt {return Err(invalid("旧研究执行器不能改变新尝试的失败状态"))}
@@ -1672,7 +1672,7 @@ impl BookWikiStore {
     pub(crate) fn invalidate_changed_research_evidence(
         &self,
         task: &str,
-    ) -> Result<usize, BrainError> {
+    ) -> Result<usize, SkerryError> {
         let now = Utc::now().to_rfc3339();
         self.db.transaction(|conn| {
             let (base,_)=live_task(conn,task,false)?;
@@ -2937,7 +2937,7 @@ mod tests {
         let error = store
             .save_research_section(&claim, &run, &output())
             .unwrap_err();
-        assert!(matches!(error, BrainError::KnowledgeConflict(_)));
+        assert!(matches!(error, SkerryError::KnowledgeConflict(_)));
         let stage = store
             .get_research_stage_content(&task, "section:mechanism", None)
             .unwrap();
@@ -2997,7 +2997,7 @@ mod tests {
                 },
             )
             .unwrap_err();
-        assert!(matches!(error, BrainError::KnowledgeConflict(_)));
+        assert!(matches!(error, SkerryError::KnowledgeConflict(_)));
         assert_eq!(
             store
                 .get_research_stage_content(&task, "synthesis", None)

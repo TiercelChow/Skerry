@@ -2,7 +2,7 @@ import { defineConfig } from 'vite'
 import { fileURLToPath } from 'node:url'
 
 export default defineConfig({
-  base: '/ObsidianBrain/',
+  base: '/Skerry/',
   build: {
     target: 'es2020',
     rollupOptions: {

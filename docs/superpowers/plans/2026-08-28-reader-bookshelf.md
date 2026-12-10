@@ -12,10 +12,10 @@
 
 ## Global Constraints
 
-- 后端：`Result<T, BrainError>`；生产代码禁止 `.unwrap()`/`.expect()`（测试除外）；`cargo fmt` + `cargo clippy -- -D warnings` 零 warning；新 handler 注册在 reader 模块（`backend/src/tools/handlers/mod.rs`）。
+- 后端：`Result<T, SkerryError>`；生产代码禁止 `.unwrap()`/`.expect()`（测试除外）；`cargo fmt` + `cargo clippy -- -D warnings` 零 warning；新 handler 注册在 reader 模块（`backend/src/tools/handlers/mod.rs`）。
 - 前端：**零新增 npm 依赖**；类型经 `npx vue-tsc -b`；测试 `npm test`（node --test --experimental-strip-types）。
 - E2E harness：`/tmp/mobile-repro/*.mjs`（playwright-core + `~/Library/Caches/ms-playwright/chromium-1234` 的 Chrome for Testing），dev server `cd frontend && npx vite --port 5174`（代理 /v1 → 127.0.0.1:9876），验证用 DOM 测量不用截图自评。
-- 用户 live vault（`/Users/tiercelchow/Documents/Obsidian/TiercelChow's Blog/`）与 `~/.obsidian-brain/brain.db`：只读，绝不写入/修改；E2E 添加的书用 `/tmp` 路径或 vault 既有路径。
+- 用户 live vault（`/Users/tiercelchow/Documents/Obsidian/TiercelChow's Blog/`）与 `~/.skerry/skerry.db`：只读，绝不写入/修改；E2E 添加的书用 `/tmp` 路径或 vault 既有路径。
 - 不碰 `/usr/local/bin`；安装走 `make install`（→ `~/.local/bin`）；服务重启由用户执行。
 - Git：Conventional Commits；不推远端；分支 `feat/reader-bookshelf`（已建，含 spec commit）。
 - 每个任务完成即 commit；commit 前 `cargo fmt --check && cargo clippy -- -D warnings && cargo test`（后端任务）/ `npx vue-tsc -b && npm test`（前端任务）。
@@ -30,7 +30,7 @@
 
 **Interfaces:**
 - Produces（后端 tool，前端 Task 2 对接）: `get_reader_books` → `{"books": ReaderBook[]}`；`save_reader_books` 入参 `{books: ReaderBook[]}` → `{"ok": true, "count": n}`。
-- Produces（Rust）: `struct ReaderBook` / `struct BookProgress` / `enum BookKind`（serde camelCase）；`fn get_books(db: &SqliteStore) -> Result<Vec<ReaderBook>, BrainError>`；`fn save_books(db: &SqliteStore, json: &Value) -> Result<usize, BrainError>`。
+- Produces（Rust）: `struct ReaderBook` / `struct BookProgress` / `enum BookKind`（serde camelCase）；`fn get_books(db: &SqliteStore) -> Result<Vec<ReaderBook>, SkerryError>`；`fn save_books(db: &SqliteStore, json: &Value) -> Result<usize, SkerryError>`。
 
 - [ ] **Step 1: 写失败测试**（追加到 reader_handlers.rs 的 `mod tests`；模式仿 `sqlite_store.rs:746` 的临时库构造）
 
@@ -82,7 +82,7 @@
         let db = SqliteStore::new(&tmp.path().join("t.db")).unwrap();
         let bad = json!([{ "id": "x", "path": "/tmp/a" }]); // 缺 kind/name/addedAt
         let err = save_books(&db, &bad).unwrap_err();
-        assert!(matches!(err, BrainError::Internal(_)));
+        assert!(matches!(err, SkerryError::Internal(_)));
     }
 
     #[test]
@@ -145,7 +145,7 @@ struct ReaderBook {
 }
 
 /// Read the bookshelf from SQLite. Unset or corrupted JSON → empty list.
-fn get_books(db: &SqliteStore) -> Result<Vec<ReaderBook>, BrainError> {
+fn get_books(db: &SqliteStore) -> Result<Vec<ReaderBook>, SkerryError> {
     match db.get_state(BOOKS_KEY)? {
         Some(json) => Ok(serde_json::from_str(&json).unwrap_or_default()),
         None => Ok(Vec::new()),
@@ -153,11 +153,11 @@ fn get_books(db: &SqliteStore) -> Result<Vec<ReaderBook>, BrainError> {
 }
 
 /// Validate + persist the full book list (whole-list replace). Returns count.
-fn save_books(db: &SqliteStore, json: &Value) -> Result<usize, BrainError> {
+fn save_books(db: &SqliteStore, json: &Value) -> Result<usize, SkerryError> {
     let books: Vec<ReaderBook> = serde_json::from_value(json.clone())
-        .map_err(|e| BrainError::Internal(format!("books 格式错误: {e}")))?;
+        .map_err(|e| SkerryError::Internal(format!("books 格式错误: {e}")))?;
     let serialized = serde_json::to_string(&books)
-        .map_err(|e| BrainError::Internal(format!("序列化失败: {e}")))?;
+        .map_err(|e| SkerryError::Internal(format!("序列化失败: {e}")))?;
     db.set_state(BOOKS_KEY, &serialized)?;
     Ok(books.len())
 }
@@ -179,10 +179,10 @@ impl ToolHandler for GetReaderBooksHandler {
     fn module(&self) -> &str {
         "reader"
     }
-    async fn handle(&self, _args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, _args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let books = get_books(&ctx.db)?;
         let books_json = serde_json::to_value(&books)
-            .map_err(|e| BrainError::Internal(format!("序列化失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("序列化失败: {e}")))?;
         Ok(json!({ "books": books_json }))
     }
 }
@@ -235,10 +235,10 @@ impl ToolHandler for SaveReaderBooksHandler {
     fn module(&self) -> &str {
         "reader"
     }
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let books_arg = args
             .get("books")
-            .ok_or_else(|| BrainError::Internal("缺少必需参数 'books'".to_string()))?;
+            .ok_or_else(|| SkerryError::Internal("缺少必需参数 'books'".to_string()))?;
         let count = save_books(&ctx.db, books_arg)?;
         Ok(json!({ "ok": true, "count": count }))
     }
@@ -1372,7 +1372,7 @@ git checkout main && git merge --ff-only feat/reader-bookshelf && git branch -d 
 make install   # ~/.local/bin，重启由用户执行
 ```
 
-并提醒用户重启 `obsidian-brain` 生效；杀掉 5174 dev server。
+并提醒用户重启 `skerry` 生效；杀掉 5174 dev server。
 
 ---
 

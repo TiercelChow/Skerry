@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::{estimated_tokens, model_json, topic_pages, BookWikiService};
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::infra::book_wiki_store::{
     AgentRunCitation, ReportReviewApproval, ReportReviewEdit, ReportReviewReplay,
     ResearchStageClaim,
@@ -112,8 +112,8 @@ struct ReportReviewContext<'a> {
     full_sources: &'a [AgentRunCitation],
 }
 
-fn invalid(message: impl Into<String>) -> BrainError {
-    BrainError::KnowledgeValidation(message.into())
+fn invalid(message: impl Into<String>) -> SkerryError {
+    SkerryError::KnowledgeValidation(message.into())
 }
 
 fn review_blocks(report: &str) -> Vec<ReviewBlock<'_>> {
@@ -255,7 +255,7 @@ fn packet_prompt(
     limit: u64,
     confirmation: bool,
     reconsideration: bool,
-) -> Result<ReviewPacketPrompt, BrainError> {
+) -> Result<ReviewPacketPrompt, SkerryError> {
     let cards = blocks.iter().map(block_card).collect::<Vec<_>>();
     let task = context.task;
     let requested_scope: String = task.description.chars().take(1_000).collect();
@@ -442,7 +442,7 @@ fn parse_review(
     answer: &str,
     blocks: &[ReviewBlock<'_>],
     sources: &BTreeMap<usize, String>,
-) -> Result<Vec<ReportIssue>, BrainError> {
+) -> Result<Vec<ReportIssue>, SkerryError> {
     let (value, _) = model_json::single_json_object(answer)?;
     let response: ReviewResponse = serde_json::from_value(value)
         .map_err(|error| invalid(format!("报告审稿返回了无效的格式：{error}")))?;
@@ -550,7 +550,7 @@ fn parse_review_packet(
     blocks: &[ReviewBlock<'_>],
     sources: &BTreeMap<usize, String>,
     markdown: &str,
-) -> Result<Vec<ReportIssue>, BrainError> {
+) -> Result<Vec<ReportIssue>, SkerryError> {
     let issues = parse_review(answer, blocks, sources)?;
     let mut edits = issues
         .iter()
@@ -585,7 +585,7 @@ fn refine_review_edits(
     edits: &[ReportReviewEdit],
     candidate: &str,
     corrections: &[ReportReviewEdit],
-) -> Result<Vec<ReportReviewEdit>, BrainError> {
+) -> Result<Vec<ReportReviewEdit>, SkerryError> {
     use crate::infra::book_wiki_store::apply_report_review_edits;
     if apply_report_review_edits(original, edits)? != candidate {
         return Err(invalid("复核修订的初稿版本不一致"));
@@ -641,7 +641,7 @@ impl BookWikiService {
         claim: &ResearchStageClaim,
         validation_run: &str,
         report: &ResearchStageContent,
-    ) -> Result<Option<ReportReviewApproval>, BrainError> {
+    ) -> Result<Option<ReportReviewApproval>, SkerryError> {
         let report_run = report
             .content_run_id
             .as_deref()
@@ -739,7 +739,7 @@ impl BookWikiService {
         markdown: &str,
         changed: &[Range<usize>],
         blockers: &[ReportIssue],
-    ) -> Result<ReviewRound, BrainError> {
+    ) -> Result<ReviewRound, SkerryError> {
         let confirmation = !changed.is_empty();
         let reconsideration = !blockers.is_empty();
         let round = if confirmation {
@@ -973,7 +973,7 @@ impl BookWikiService {
     }
 }
 
-fn review_blocked(issues: &[ReportIssue]) -> BrainError {
+fn review_blocked(issues: &[ReportIssue]) -> SkerryError {
     let detail = issues
         .iter()
         .take(3)
@@ -1417,7 +1417,7 @@ mod tests {
 
         #[async_trait]
         impl AgentRuntime for ReviewerRuntime {
-            async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+            async fn prompt(&self, request: AgentPromptRequest) -> Result<String, SkerryError> {
                 if let Some((_, payload)) = request.prompt.split_once("<report_review>\n") {
                     let (payload, _) = payload.split_once("\n</report_review>").unwrap();
                     let material: Value = serde_json::from_str(payload).unwrap();

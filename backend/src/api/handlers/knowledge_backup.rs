@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use tokio::io::AsyncWriteExt;
 use tokio_util::io::ReaderStream;
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::AppContext;
 
 const MAX_BACKUP_BYTES: u64 = 2 * 1024 * 1024 * 1024;
@@ -16,7 +16,7 @@ const MAX_BACKUP_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 pub async fn download_knowledge_backup(
     State(ctx): State<Arc<AppContext>>,
     Path(filename): Path<String>,
-) -> Result<Response, BrainError> {
+) -> Result<Response, SkerryError> {
     let path = ctx.db.managed_backup_path(&filename)?;
     let file = tokio::fs::File::open(&path).await?;
     let size = file.metadata().await?.len();
@@ -32,12 +32,12 @@ pub async fn download_knowledge_backup(
     response.headers_mut().insert(
         header::CONTENT_LENGTH,
         HeaderValue::from_str(&size.to_string())
-            .map_err(|error| BrainError::Internal(format!("备份文件大小无效: {error}")))?,
+            .map_err(|error| SkerryError::Internal(format!("备份文件大小无效: {error}")))?,
     );
     response.headers_mut().insert(
         header::CONTENT_DISPOSITION,
         HeaderValue::from_str(&disposition)
-            .map_err(|error| BrainError::Internal(format!("备份文件名无效: {error}")))?,
+            .map_err(|error| SkerryError::Internal(format!("备份文件名无效: {error}")))?,
     );
     Ok(response)
 }
@@ -45,30 +45,30 @@ pub async fn download_knowledge_backup(
 pub async fn upload_and_restore_knowledge_backup(
     State(ctx): State<Arc<AppContext>>,
     mut multipart: Multipart,
-) -> Result<Json<Value>, BrainError> {
+) -> Result<Json<Value>, SkerryError> {
     let temp_dir = tempfile::tempdir()?;
     let upload_path = temp_dir.path().join("restore-upload.sqlite3");
     let mut uploaded = false;
     let mut confirmation = String::new();
 
     while let Some(mut field) = multipart.next_field().await.map_err(|error| {
-        BrainError::KnowledgeValidation(format!("恢复文件上传读取失败: {error}"))
+        SkerryError::KnowledgeValidation(format!("恢复文件上传读取失败: {error}"))
     })? {
         match field.name() {
             Some("confirmation") => {
                 confirmation = field.text().await.map_err(|error| {
-                    BrainError::KnowledgeValidation(format!("恢复确认信息读取失败: {error}"))
+                    SkerryError::KnowledgeValidation(format!("恢复确认信息读取失败: {error}"))
                 })?;
             }
             Some("backup") if !uploaded => {
                 let mut output = tokio::fs::File::create(&upload_path).await?;
                 let mut total = 0_u64;
                 while let Some(chunk) = field.chunk().await.map_err(|error| {
-                    BrainError::KnowledgeValidation(format!("恢复文件分块读取失败: {error}"))
+                    SkerryError::KnowledgeValidation(format!("恢复文件分块读取失败: {error}"))
                 })? {
                     total = total.saturating_add(chunk.len() as u64);
                     if total > MAX_BACKUP_BYTES {
-                        return Err(BrainError::KnowledgeValidation(
+                        return Err(SkerryError::KnowledgeValidation(
                             "数据库恢复文件不能超过 2 GB".to_string(),
                         ));
                     }
@@ -82,7 +82,7 @@ pub async fn upload_and_restore_knowledge_backup(
     }
 
     if !uploaded {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "请选择要恢复的 SQLite 备份文件".to_string(),
         ));
     }
@@ -94,7 +94,7 @@ pub async fn upload_and_restore_knowledge_backup(
         db.restore_database_file(&upload_path, confirmation.trim(), retention)
     })
     .await
-    .map_err(|error| BrainError::Internal(format!("恢复任务失败: {error}")))??;
+    .map_err(|error| SkerryError::Internal(format!("恢复任务失败: {error}")))??;
     ctx.book_wiki_service
         .store()
         .rebuild_knowledge_search_indexes()?;

@@ -1,20 +1,20 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::models::book_wiki::WikiSkill;
 
-pub(super) fn materialize_stream_bridge(workspace: &Path) -> Result<PathBuf, BrainError> {
-    let plugin = workspace.join("obsidianbrain-stream.mjs");
+pub(super) fn materialize_stream_bridge(workspace: &Path) -> Result<PathBuf, SkerryError> {
+    let plugin = workspace.join("skerry-stream.mjs");
     std::fs::write(
         &plugin,
         include_str!("../../../plugins/harness-stream-bridge.mjs"),
     )?;
-    let patch = workspace.join("obsidianbrain-stream.patch.json");
+    let patch = workspace.join("skerry-stream.patch.json");
     let body = serde_json::to_string(&serde_json::json!([{"insert":[{
-        "id": "obsidianbrain-stream", "name": plugin, "disabled": false
+        "id": "skerry-stream", "name": plugin, "disabled": false
     }]}]))
-    .map_err(|e| BrainError::Internal(format!("流式插件序列化失败: {e}")))?;
+    .map_err(|e| SkerryError::Internal(format!("流式插件序列化失败: {e}")))?;
     std::fs::write(&patch, body)?;
     Ok(patch)
 }
@@ -24,7 +24,7 @@ pub(super) fn materialize_stream_bridge(workspace: &Path) -> Result<PathBuf, Bra
 pub(super) fn materialize_skills(
     workspace: &Path,
     skills: &[WikiSkill],
-) -> Result<Option<PathBuf>, BrainError> {
+) -> Result<Option<PathBuf>, SkerryError> {
     if skills.is_empty() {
         return Ok(None);
     }
@@ -34,14 +34,14 @@ pub(super) fn materialize_skills(
     for skill in skills {
         let slug = skill.slug.as_str();
         if !valid_slug(slug) || !names.insert(slug) {
-            return Err(BrainError::KnowledgeValidation(format!(
+            return Err(SkerryError::KnowledgeValidation(format!(
                 "Harness Skill 标识无效或重复: {slug}"
             )));
         }
         let directory = root.join(slug);
         std::fs::create_dir(&directory)?;
         let description = serde_json::to_string(&skill.description)
-            .map_err(|error| BrainError::Internal(format!("Skill 描述序列化失败: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("Skill 描述序列化失败: {error}")))?;
         let body = format!(
             "---\nname: {slug}\ndescription: {description}\n---\n\n{}\n",
             skill.instructions.trim()
@@ -51,9 +51,9 @@ pub(super) fn materialize_skills(
     Ok(Some(root))
 }
 
-pub(super) fn skill_patch(root: &Path) -> Result<String, BrainError> {
+pub(super) fn skill_patch(root: &Path) -> Result<String, SkerryError> {
     if !root.is_absolute() || !root.is_dir() {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "Harness Skill 目录必须是已存在的绝对目录".to_string(),
         ));
     }
@@ -74,7 +74,7 @@ pub(super) fn skill_patch(root: &Path) -> Result<String, BrainError> {
             "disabled": false
         }
     ]))
-    .map_err(|error| BrainError::Internal(format!("Harness Skill Patch 生成失败: {error}")))
+    .map_err(|error| SkerryError::Internal(format!("Harness Skill Patch 生成失败: {error}")))
 }
 
 fn valid_slug(value: &str) -> bool {

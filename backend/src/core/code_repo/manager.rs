@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use crate::core::code_repo::git_extractor::GitExtractor;
 use crate::core::code_repo::language_detect::LanguageDetector;
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::infra::sqlite_store::SqliteStore;
 use crate::models::repo::*;
 
@@ -49,22 +49,22 @@ impl RepoManager {
     }
 
     /// 注册仓库
-    pub fn register(&self, path: &str, name: &str) -> Result<CodeRepo, BrainError> {
+    pub fn register(&self, path: &str, name: &str) -> Result<CodeRepo, SkerryError> {
         // 验证路径
         let repo_path = PathBuf::from(path);
         if !repo_path.exists() {
-            return Err(BrainError::RepoNotFound(repo_path));
+            return Err(SkerryError::RepoNotFound(repo_path));
         }
 
         // 打开 Git 仓库
-        let repo = Repository::open(&repo_path).map_err(|e| BrainError::GitError {
+        let repo = Repository::open(&repo_path).map_err(|e| SkerryError::GitError {
             path: repo_path.clone(),
             detail: format!("打开仓库失败: {e}"),
         })?;
 
         // 检查唯一性
         if let Some((_, existing_path, _)) = self.db.get_code_repo_by_name(name)? {
-            return Err(BrainError::Internal(format!(
+            return Err(SkerryError::Internal(format!(
                 "仓库名 '{}' 已被使用 (路径: {})",
                 name, existing_path
             )));
@@ -96,7 +96,7 @@ impl RepoManager {
         };
 
         let metadata_json = serde_json::to_string(&metadata)
-            .map_err(|e| BrainError::Internal(format!("序列化元数据失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("序列化元数据失败: {e}")))?;
 
         // 写入数据库
         self.db.insert_code_repo(name, path, &metadata_json)?;
@@ -117,7 +117,7 @@ impl RepoManager {
     }
 
     /// 列出所有仓库
-    pub fn list(&self) -> Result<Vec<RepoCard>, BrainError> {
+    pub fn list(&self) -> Result<Vec<RepoCard>, SkerryError> {
         let rows = self.db.list_code_repos()?;
         let mut cards = Vec::new();
 
@@ -154,20 +154,20 @@ impl RepoManager {
     }
 
     /// 获取仓库详情
-    pub fn detail(&self, name: &str) -> Result<RepoDetail, BrainError> {
+    pub fn detail(&self, name: &str) -> Result<RepoDetail, SkerryError> {
         let (_, path, metadata_json) = self
             .db
             .get_code_repo_by_name(name)?
-            .ok_or_else(|| BrainError::Internal(format!("仓库 '{}' 不存在", name)))?;
+            .ok_or_else(|| SkerryError::Internal(format!("仓库 '{}' 不存在", name)))?;
 
         let repo_path = PathBuf::from(&path);
-        let repo = Repository::open(&repo_path).map_err(|e| BrainError::GitError {
+        let repo = Repository::open(&repo_path).map_err(|e| SkerryError::GitError {
             path: repo_path.clone(),
             detail: format!("打开仓库失败: {e}"),
         })?;
 
         let metadata: RepoMetadataCache = serde_json::from_str(&metadata_json)
-            .map_err(|e| BrainError::Internal(format!("解析元数据失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("解析元数据失败: {e}")))?;
 
         let branches = GitExtractor::branches(&repo)?;
         let remote_urls = GitExtractor::remote_urls(&repo)?;
@@ -203,19 +203,19 @@ impl RepoManager {
     }
 
     /// 删除仓库
-    pub fn delete(&self, name: &str) -> Result<bool, BrainError> {
+    pub fn delete(&self, name: &str) -> Result<bool, SkerryError> {
         self.db.delete_code_repo(name)
     }
 
     /// 刷新仓库元数据
-    pub fn refresh_metadata(&self, name: &str) -> Result<(), BrainError> {
+    pub fn refresh_metadata(&self, name: &str) -> Result<(), SkerryError> {
         let (_, path, _) = self
             .db
             .get_code_repo_by_name(name)?
-            .ok_or_else(|| BrainError::Internal(format!("仓库 '{}' 不存在", name)))?;
+            .ok_or_else(|| SkerryError::Internal(format!("仓库 '{}' 不存在", name)))?;
 
         let repo_path = PathBuf::from(&path);
-        let repo = Repository::open(&repo_path).map_err(|e| BrainError::GitError {
+        let repo = Repository::open(&repo_path).map_err(|e| SkerryError::GitError {
             path: repo_path.clone(),
             detail: format!("打开仓库失败: {e}"),
         })?;
@@ -237,25 +237,25 @@ impl RepoManager {
         };
 
         let metadata_json = serde_json::to_string(&metadata)
-            .map_err(|e| BrainError::Internal(format!("序列化元数据失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("序列化元数据失败: {e}")))?;
 
         self.db.update_repo_metadata(name, &metadata_json)?;
         Ok(())
     }
 
     /// 关联笔记到仓库
-    pub fn link_note(&self, note_path: &str, repo_name: &str) -> Result<(), BrainError> {
+    pub fn link_note(&self, note_path: &str, repo_name: &str) -> Result<(), SkerryError> {
         // 验证仓库存在
         self.db
             .get_code_repo_by_name(repo_name)?
-            .ok_or_else(|| BrainError::Internal(format!("仓库 '{}' 不存在", repo_name)))?;
+            .ok_or_else(|| SkerryError::Internal(format!("仓库 '{}' 不存在", repo_name)))?;
 
         self.db.insert_note_repo_link(note_path, repo_name)?;
         Ok(())
     }
 
     /// 获取关联笔记列表
-    pub fn get_linked_notes(&self, repo_name: &str) -> Result<Vec<String>, BrainError> {
+    pub fn get_linked_notes(&self, repo_name: &str) -> Result<Vec<String>, SkerryError> {
         self.db.get_linked_notes(repo_name)
     }
 }

@@ -1,4 +1,4 @@
-# ObsidianBrain 开发计划
+# Skerry 开发计划
 
 > 基于 `docs/top_design.md` 和各模块设计文档拆分 | 最后更新：2026-08-17
 
@@ -23,7 +23,7 @@
 
 ### 0.1 配置系统完善
 - [ ] 接入 `config` crate，实现 TOML 实际解析
-- [ ] 环境变量覆盖（`OBRAIN_*` 前缀）
+- [ ] 环境变量覆盖（`SKERRY_*` 前缀）
 - [ ] 配置校验逻辑（`Validate` trait）
 - [ ] 热重载支持（可选，Phase 4 实现）
 
@@ -31,7 +31,7 @@
 
 **验收标准**：
 - `config/default.toml` 中的值能正确加载到 `AppConfig`
-- 环境变量 `OBRAIN_SERVER__PORT=9999` 能覆盖配置
+- 环境变量 `SKERRY_SERVER__PORT=9999` 能覆盖配置
 
 ### 0.2 SQLite 元数据存储
 - [ ] 添加 `rusqlite` 依赖（bundled feature）
@@ -43,7 +43,7 @@
 **参考文档**：`docs/development/01-infrastructure.md` §4
 
 **验收标准**：
-- 首次启动自动创建 `data/brain.db` 并执行所有迁移
+- 首次启动自动创建 `data/skerry.db` 并执行所有迁移
 - 再次启动跳过已执行的迁移
 - 单元测试覆盖迁移执行和基本 CRUD
 
@@ -73,9 +73,9 @@
 **参考文档**：`docs/development/01-infrastructure.md` §8
 
 **验收标准**：
-- 启动时自动创建 `obsidian_brain` collection（如不存在）
+- 启动时自动创建 `skerry` collection（如不存在）
 - 能写入向量并搜索返回结果
-- Qdrant 不可用时返回 `BrainError::QdrantError`
+- Qdrant 不可用时返回 `SkerryError::QdrantError`
 
 ### 0.5 Embedding Provider
 - [ ] 添加 `reqwest` 依赖（json + stream features）

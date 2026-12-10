@@ -8,20 +8,20 @@ use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::models::task::*;
 use crate::tools::definitions;
 use crate::tools::traits::ToolHandler;
 use crate::AppContext;
 
-fn parse<T: DeserializeOwned>(args: Value) -> Result<T, BrainError> {
+fn parse<T: DeserializeOwned>(args: Value) -> Result<T, SkerryError> {
     serde_json::from_value(args)
-        .map_err(|error| BrainError::TaskValidation(format!("参数解析失败: {error}")))
+        .map_err(|error| SkerryError::TaskValidation(format!("参数解析失败: {error}")))
 }
 
-fn json<T: serde::Serialize>(value: T) -> Result<Value, BrainError> {
+fn json<T: serde::Serialize>(value: T) -> Result<Value, SkerryError> {
     serde_json::to_value(value)
-        .map_err(|error| BrainError::Internal(format!("任务响应序列化失败: {error}")))
+        .map_err(|error| SkerryError::Internal(format!("任务响应序列化失败: {error}")))
 }
 
 macro_rules! task_handler {
@@ -50,7 +50,7 @@ macro_rules! task_handler {
                 &self,
                 $args: Value,
                 $ctx: &Arc<AppContext>,
-            ) -> Result<Value, BrainError> $body
+            ) -> Result<Value, SkerryError> $body
         }
     };
 }

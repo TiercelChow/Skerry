@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 
 /// Default debounce window in milliseconds.
 #[allow(dead_code)]
@@ -50,7 +50,7 @@ impl FileWatcher {
         vault_path: &Path,
         exclude_patterns: Vec<String>,
         debounce_ms: u64,
-    ) -> Result<Self, BrainError> {
+    ) -> Result<Self, SkerryError> {
         let (tx, rx) = mpsc::channel::<FileChangeEvent>(1024);
 
         let pending: Arc<Mutex<HashMap<PathBuf, PendingEvent>>> =
@@ -131,11 +131,11 @@ impl FileWatcher {
                 }
             }
         })
-        .map_err(|e| BrainError::Internal(format!("文件监控初始化失败: {e}")))?;
+        .map_err(|e| SkerryError::Internal(format!("文件监控初始化失败: {e}")))?;
 
         watcher
             .watch(vault_path, RecursiveMode::Recursive)
-            .map_err(|e| BrainError::Internal(format!("Vault 监控启动失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("Vault 监控启动失败: {e}")))?;
 
         tracing::info!("文件监控启动: {:?}", vault_path);
 

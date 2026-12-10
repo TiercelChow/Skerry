@@ -2,7 +2,7 @@
 //!
 //! These operate on **arbitrary local paths** (not the Obsidian vault), powering
 //! the Markdown Reader UI. They use `tokio::fs` directly; IO errors map to
-//! `BrainError::IoError` via `#[from]`, validation errors use `BrainError::Internal`.
+//! `SkerryError::IoError` via `#[from]`, validation errors use `SkerryError::Internal`.
 //! Neither tool needs `AppContext` state.
 
 use async_trait::async_trait;
@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::infra::book_wiki_store::BookWikiStore;
 use crate::infra::reader_progress_store::ReaderProgressStore;
 use crate::infra::sqlite_store::SqliteStore;
@@ -123,15 +123,15 @@ fn build_tree(path: &Path, depth: usize, max_depth: usize) -> std::io::Result<Ve
 /// Read a local file as UTF-8 text. Returns `(name, content, size_bytes)`.
 ///
 /// Validates: exists, is a file, under size limit. Used by the handler and tests.
-async fn read_local_file_impl(path: &Path) -> Result<(String, String, usize), BrainError> {
+async fn read_local_file_impl(path: &Path) -> Result<(String, String, usize), SkerryError> {
     let meta = tokio::fs::metadata(path)
         .await
-        .map_err(|e| BrainError::Internal(format!("文件无法访问: {e}")))?;
+        .map_err(|e| SkerryError::Internal(format!("文件无法访问: {e}")))?;
     if meta.is_dir() {
-        return Err(BrainError::Internal("路径是目录，不是文件".to_string()));
+        return Err(SkerryError::Internal("路径是目录，不是文件".to_string()));
     }
     if meta.len() > MAX_FILE_SIZE {
-        return Err(BrainError::Internal(format!(
+        return Err(SkerryError::Internal(format!(
             "文件过大 ({:.1} MB)，上限 {} MB",
             meta.len() as f64 / 1_048_576.0,
             MAX_FILE_SIZE / 1_048_576
@@ -173,12 +173,12 @@ impl ToolHandler for ListLocalDirHandler {
         "reader"
     }
 
-    async fn handle(&self, args: Value, _ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, _ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let path_str = args
             .get("path")
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| BrainError::Internal("缺少必需参数 'path'".to_string()))?;
+            .ok_or_else(|| SkerryError::Internal("缺少必需参数 'path'".to_string()))?;
         let depth = args
             .get("depth")
             .and_then(|v| v.as_u64())
@@ -189,20 +189,20 @@ impl ToolHandler for ListLocalDirHandler {
         let path = PathBuf::from(path_str);
         let meta = tokio::fs::metadata(&path)
             .await
-            .map_err(|e| BrainError::Internal(format!("路径无法访问: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("路径无法访问: {e}")))?;
         if !meta.is_dir() {
-            return Err(BrainError::Internal("路径不是目录".to_string()));
+            return Err(SkerryError::Internal("路径不是目录".to_string()));
         }
 
         let root = path.clone();
         let entries = tokio::task::spawn_blocking(move || build_tree(&root, 0, depth))
             .await
-            .map_err(|e| BrainError::Internal(format!("遍历任务失败: {e}")))?
-            .map_err(|e| BrainError::Internal(format!("无法读取此文件夹: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("遍历任务失败: {e}")))?
+            .map_err(|e| SkerryError::Internal(format!("无法读取此文件夹: {e}")))?;
 
         let total = entries.len();
         let entries_json = serde_json::to_value(&entries)
-            .map_err(|e| BrainError::Internal(format!("序列化失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("序列化失败: {e}")))?;
 
         Ok(json!({
             "root": path_str,
@@ -236,12 +236,12 @@ impl ToolHandler for ReadLocalFileHandler {
         "reader"
     }
 
-    async fn handle(&self, args: Value, _ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, _ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let path_str = args
             .get("path")
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| BrainError::Internal("缺少必需参数 'path'".to_string()))?;
+            .ok_or_else(|| SkerryError::Internal("缺少必需参数 'path'".to_string()))?;
 
         let path = PathBuf::from(path_str);
         let (name, content, size) = read_local_file_impl(&path).await?;
@@ -272,7 +272,7 @@ struct HistoryItem {
 }
 
 /// Read the reader history from SQLite. Returns an empty vec if unset or unparseable.
-fn get_history(db: &SqliteStore) -> Result<Vec<HistoryItem>, BrainError> {
+fn get_history(db: &SqliteStore) -> Result<Vec<HistoryItem>, SkerryError> {
     match db.get_state(HISTORY_KEY)? {
         Some(json) => Ok(serde_json::from_str(&json).unwrap_or_default()),
         None => Ok(Vec::new()),
@@ -297,10 +297,10 @@ impl ToolHandler for GetReaderHistoryHandler {
         "reader"
     }
 
-    async fn handle(&self, _args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, _args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let items = get_history(&ctx.db)?;
         let items_json = serde_json::to_value(&items)
-            .map_err(|e| BrainError::Internal(format!("序列化失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("序列化失败: {e}")))?;
         Ok(json!({ "history": items_json }))
     }
 }
@@ -340,14 +340,14 @@ impl ToolHandler for SaveReaderHistoryHandler {
         "reader"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let history_arg = args
             .get("history")
-            .ok_or_else(|| BrainError::Internal("缺少必需参数 'history'".to_string()))?;
+            .ok_or_else(|| SkerryError::Internal("缺少必需参数 'history'".to_string()))?;
         let items: Vec<HistoryItem> = serde_json::from_value(history_arg.clone())
-            .map_err(|e| BrainError::Internal(format!("history 格式错误: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("history 格式错误: {e}")))?;
         let json = serde_json::to_string(&items)
-            .map_err(|e| BrainError::Internal(format!("序列化失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("序列化失败: {e}")))?;
         ctx.db.set_state(HISTORY_KEY, &json)?;
         Ok(json!({ "ok": true, "count": items.len() }))
     }
@@ -357,15 +357,15 @@ impl ToolHandler for SaveReaderHistoryHandler {
 
 /// Read from the normalized table. The store also performs the one-time
 /// migration from the former `app_state.reader_books` JSON value.
-fn get_books(db: &Arc<SqliteStore>) -> Result<Vec<ReaderBook>, BrainError> {
+fn get_books(db: &Arc<SqliteStore>) -> Result<Vec<ReaderBook>, SkerryError> {
     BookWikiStore::new(db.clone()).list_reader_books()
 }
 
 /// Persist the active list. Missing books are soft removed so an attached
 /// knowledge base is never silently destroyed.
-fn save_books(db: &Arc<SqliteStore>, json: &Value) -> Result<usize, BrainError> {
+fn save_books(db: &Arc<SqliteStore>, json: &Value) -> Result<usize, SkerryError> {
     let books: Vec<ReaderBook> = serde_json::from_value(json.clone())
-        .map_err(|e| BrainError::Internal(format!("books 格式错误: {e}")))?;
+        .map_err(|e| SkerryError::Internal(format!("books 格式错误: {e}")))?;
     BookWikiStore::new(db.clone()).save_reader_books(&books)
 }
 
@@ -387,10 +387,10 @@ impl ToolHandler for GetReaderBooksHandler {
         "reader"
     }
 
-    async fn handle(&self, _args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, _args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let books = get_books(&ctx.db)?;
         let books_json = serde_json::to_value(&books)
-            .map_err(|e| BrainError::Internal(format!("序列化失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("序列化失败: {e}")))?;
         Ok(json!({ "books": books_json }))
     }
 }
@@ -444,10 +444,10 @@ impl ToolHandler for SaveReaderBooksHandler {
         "reader"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let books_arg = args
             .get("books")
-            .ok_or_else(|| BrainError::Internal("缺少必需参数 'books'".to_string()))?;
+            .ok_or_else(|| SkerryError::Internal("缺少必需参数 'books'".to_string()))?;
         let count = save_books(&ctx.db, books_arg)?;
         Ok(json!({ "ok": true, "count": count }))
     }
@@ -480,20 +480,20 @@ impl ToolHandler for SaveReaderProgressHandler {
             },"required":["lastFile","lastReadAt","byFile"]}
         },"required":["book_id","state"]})
     }
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let id = args
             .get("book_id")
             .and_then(Value::as_str)
-            .ok_or_else(|| BrainError::KnowledgeValidation("缺少书籍 ID".into()))?
+            .ok_or_else(|| SkerryError::KnowledgeValidation("缺少书籍 ID".into()))?
             .to_string();
         let state: ReaderProgressState =
             serde_json::from_value(args.get("state").cloned().unwrap_or(Value::Null))
-                .map_err(|e| BrainError::KnowledgeValidation(format!("阅读状态格式错误: {e}")))?;
+                .map_err(|e| SkerryError::KnowledgeValidation(format!("阅读状态格式错误: {e}")))?;
         let db = ctx.db.clone();
         let result =
             tokio::task::spawn_blocking(move || ReaderProgressStore::new(db).save(&id, state))
                 .await
-                .map_err(|e| BrainError::Internal(e.to_string()))??;
+                .map_err(|e| SkerryError::Internal(e.to_string()))??;
         Ok(json!({"state":result}))
     }
 }
@@ -521,12 +521,12 @@ impl ToolHandler for StatLocalPathHandler {
         "reader"
     }
 
-    async fn handle(&self, args: Value, _ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, _ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let path_str = args
             .get("path")
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| BrainError::Internal("缺少必需参数 'path'".to_string()))?;
+            .ok_or_else(|| SkerryError::Internal("缺少必需参数 'path'".to_string()))?;
         let path = PathBuf::from(path_str);
         let meta = match tokio::fs::metadata(&path).await {
             Ok(m) => m,
@@ -686,14 +686,14 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let missing = tmp.path().join("nope.md");
         let err = read_local_file_impl(&missing).await.unwrap_err();
-        assert!(matches!(err, BrainError::Internal(_)));
+        assert!(matches!(err, SkerryError::Internal(_)));
     }
 
     #[tokio::test]
     async fn test_read_local_file_impl_dir_errors() {
         let tmp = tempfile::tempdir().unwrap();
         let err = read_local_file_impl(tmp.path()).await.unwrap_err();
-        assert!(matches!(err, BrainError::Internal(_)));
+        assert!(matches!(err, SkerryError::Internal(_)));
     }
 
     #[tokio::test]
@@ -704,7 +704,7 @@ mod tests {
         let big = vec![b'a'; (MAX_FILE_SIZE + 1) as usize];
         tokio::fs::write(&file, &big).await.unwrap();
         let err = read_local_file_impl(&file).await.unwrap_err();
-        assert!(matches!(err, BrainError::Internal(_)));
+        assert!(matches!(err, SkerryError::Internal(_)));
     }
 
     #[tokio::test]
@@ -827,7 +827,7 @@ mod tests {
         let db = Arc::new(SqliteStore::new(&tmp.path().join("books.db")).unwrap());
         let bad = json!([{ "id": "x", "path": "/tmp/a" }]); // missing kind/name/addedAt
         let err = save_books(&db, &bad).unwrap_err();
-        assert!(matches!(err, BrainError::Internal(_)));
+        assert!(matches!(err, SkerryError::Internal(_)));
         // Nothing was persisted.
         assert!(get_books(&db).unwrap().is_empty());
     }

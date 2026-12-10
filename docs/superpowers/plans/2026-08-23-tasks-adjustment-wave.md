@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - **后端零改动**；不动 `TaskTree.vue`；不新增前端依赖。
-- 绝不触碰 `backend/target/release/obsidian-brain` 的安装路径（`/usr/local/bin`）与运行中的进程；不写 `~/.obsidian-brain/brain.db`；不碰 Obsidian vault。
+- 绝不触碰 `backend/target/release/skerry` 的安装路径（`/usr/local/bin`）与运行中的进程；不写 `~/.skerry/skerry.db`；不碰 Obsidian vault。
 - 测试门禁：`cd frontend && npx vue-tsc -b && npm test`（当前 30 个测试，调整后 Task 1 会改写其中 1 个并新增 1 个 → 31 个）。utils 跨模块只能 `import type`；utils 内部用相对路径 import（`'../api/tasks'`）。
 - 现行分支 `feature/tasks-subtask-drawer`；所有工作直接提交到该分支，Conventional Commits。
 - `.task-pill` 的 CSS 类名与修饰类（`status-*`/`importance-*`/`type-*`）为全局契约，Task 2 定义、Task 3 消费，不得改名。
@@ -952,7 +952,7 @@ git commit -m "docs(tasks): record adjustment-wave interactions and layout lock"
 ### Task 5: 验证与构建产物
 
 **Files:**
-- Build: `frontend/dist_new/`（vite 产物）、`backend/target/release/obsidian-brain`（rust-embed 嵌入新前端）
+- Build: `frontend/dist_new/`（vite 产物）、`backend/target/release/skerry`（rust-embed 嵌入新前端）
 
 **Interfaces:**
 - Consumes: Task 1-4 的全部提交。
@@ -974,7 +974,7 @@ Expected: 编译成功。**不要安装、不要重启任何进程**（安装由
 
 - [ ] **Step 4: 报告**
 
-报告 `dist_new` 文件数、二进制 `ls -la backend/target/release/obsidian-brain` 的大小与 mtime、门禁结果。无需 commit（构建产物不入库）。
+报告 `dist_new` 文件数、二进制 `ls -la backend/target/release/skerry` 的大小与 mtime、门禁结果。无需 commit（构建产物不入库）。
 
 ---
 

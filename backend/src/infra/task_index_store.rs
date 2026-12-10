@@ -10,7 +10,7 @@ use rusqlite::{params, params_from_iter, Row};
 use uuid::Uuid;
 
 use crate::core::tasks::tree::calculate_progress;
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::infra::sqlite_store::SqliteStore;
 use crate::models::task::{
     AuditEvent, CalendarTaskQuery, DocumentVersion, ProgressEntry, TaskDerivedState, TaskDocument,
@@ -32,22 +32,22 @@ pub trait TaskIndexStore: Send + Sync {
         path: &str,
         content_hash: &str,
         document: &TaskDocument,
-    ) -> Result<(), BrainError>;
+    ) -> Result<(), SkerryError>;
     async fn find_document_by_task(
         &self,
         task_id: Uuid,
-    ) -> Result<Option<TaskDocumentMeta>, BrainError>;
-    async fn load_document(&self, path: &str) -> Result<Option<TaskDocument>, BrainError>;
+    ) -> Result<Option<TaskDocumentMeta>, SkerryError>;
+    async fn load_document(&self, path: &str) -> Result<Option<TaskDocument>, SkerryError>;
     async fn list_tasks(
         &self,
         query: &TaskQuery,
         today: NaiveDate,
-    ) -> Result<TaskListResponse, BrainError>;
+    ) -> Result<TaskListResponse, SkerryError>;
     async fn calendar_tasks(
         &self,
         query: &CalendarTaskQuery,
         today: NaiveDate,
-    ) -> Result<Vec<TaskSummary>, BrainError>;
+    ) -> Result<Vec<TaskSummary>, SkerryError>;
 }
 
 pub struct SqliteTaskIndexStore {
@@ -67,8 +67,8 @@ impl TaskIndexStore for SqliteTaskIndexStore {
         path: &str,
         content_hash: &str,
         document: &TaskDocument,
-    ) -> Result<(), BrainError> {
-        document.validate().map_err(BrainError::TaskValidation)?;
+    ) -> Result<(), SkerryError> {
+        document.validate().map_err(SkerryError::TaskValidation)?;
         let root_id = (document.document_kind == TaskDocumentKind::LongTask)
             .then(|| document.root_id())
             .flatten()
@@ -137,7 +137,7 @@ impl TaskIndexStore for SqliteTaskIndexStore {
                         rusqlite::Error::SqliteFailure(ref failure, _)
                             if failure.code == rusqlite::ErrorCode::ConstraintViolation
                     ) {
-                        return Err(BrainError::TaskDuplicateId(node.id.to_string()));
+                        return Err(SkerryError::TaskDuplicateId(node.id.to_string()));
                     }
                     return Err(error.into());
                 }
@@ -186,7 +186,7 @@ impl TaskIndexStore for SqliteTaskIndexStore {
     async fn find_document_by_task(
         &self,
         task_id: Uuid,
-    ) -> Result<Option<TaskDocumentMeta>, BrainError> {
+    ) -> Result<Option<TaskDocumentMeta>, SkerryError> {
         self.db.with_connection(|conn| {
             let result = conn.query_row(
                 "SELECT d.path, d.revision, d.content_hash
@@ -199,7 +199,7 @@ impl TaskIndexStore for SqliteTaskIndexStore {
         })
     }
 
-    async fn load_document(&self, path: &str) -> Result<Option<TaskDocument>, BrainError> {
+    async fn load_document(&self, path: &str) -> Result<Option<TaskDocument>, SkerryError> {
         self.db.with_connection(|conn| {
             let header = conn.query_row(
                 "SELECT document_kind, storage_month, revision
@@ -221,7 +221,7 @@ impl TaskIndexStore for SqliteTaskIndexStore {
                 "short_month" => TaskDocumentKind::ShortMonth,
                 "long_task" => TaskDocumentKind::LongTask,
                 other => {
-                    return Err(BrainError::TaskDocumentCorrupt {
+                    return Err(SkerryError::TaskDocumentCorrupt {
                         path: path.to_string(),
                         detail: format!("未知文档类型: {other}"),
                     })
@@ -273,7 +273,7 @@ impl TaskIndexStore for SqliteTaskIndexStore {
         &self,
         query: &TaskQuery,
         today: NaiveDate,
-    ) -> Result<TaskListResponse, BrainError> {
+    ) -> Result<TaskListResponse, SkerryError> {
         let (sql, params, limit, offset) = build_task_query(query, None);
         let mut tasks = self
             .db
@@ -292,7 +292,7 @@ impl TaskIndexStore for SqliteTaskIndexStore {
         &self,
         query: &CalendarTaskQuery,
         today: NaiveDate,
-    ) -> Result<Vec<TaskSummary>, BrainError> {
+    ) -> Result<Vec<TaskSummary>, SkerryError> {
         let task_query = TaskQuery {
             kinds: query.kinds.clone(),
             statuses: query.statuses.clone(),
@@ -460,7 +460,7 @@ fn query_summaries(
     sql: &str,
     params: &[SqlValue],
     today: NaiveDate,
-) -> Result<Vec<TaskSummary>, BrainError> {
+) -> Result<Vec<TaskSummary>, SkerryError> {
     let mut statement = conn.prepare(sql)?;
     let rows = statement.query_map(params_from_iter(params.iter()), |row| {
         summary_from_row(row, today)
@@ -578,7 +578,7 @@ fn parse_optional_status(row: &Row<'_>, index: usize) -> rusqlite::Result<Option
         .transpose()
 }
 
-fn optional_row<T>(result: rusqlite::Result<T>) -> Result<Option<T>, BrainError> {
+fn optional_row<T>(result: rusqlite::Result<T>) -> Result<Option<T>, SkerryError> {
     match result {
         Ok(value) => Ok(Some(value)),
         Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),

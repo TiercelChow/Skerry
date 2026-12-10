@@ -12,7 +12,7 @@ use super::{
     estimated_tokens, hash_text, is_cancelled_agent_error, is_harness_output_truncation,
     is_retryable_harness_failure, model_json, BookWikiService,
 };
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::infra::book_wiki_store::{topic_id, TopicBookBuildClaim};
 use crate::models::book_wiki::{KnowledgeBaseSummary, RuntimeProfile};
 use crate::models::wiki_topics::{
@@ -30,7 +30,7 @@ const MAX_PLAN_INPUT_TOKENS: u64 = 14_000;
 const TOPIC_WRITERS: usize = 3;
 
 impl BookWikiService {
-    pub fn enqueue_topic_book_build(&self, base_id: &str) -> Result<TopicBookBuild, BrainError> {
+    pub fn enqueue_topic_book_build(&self, base_id: &str) -> Result<TopicBookBuild, SkerryError> {
         self.store.get_syncable_base(base_id)?;
         if let Some(claim) = self.store.claim_topic_book_build(base_id)? {
             let service = self.clone();
@@ -43,11 +43,11 @@ impl BookWikiService {
         }
         self.store
             .topic_book_build(base_id)?
-            .ok_or_else(|| BrainError::Internal("未找到全库编译记录".into()))
+            .ok_or_else(|| SkerryError::Internal("未找到全库编译记录".into()))
     }
 
     #[cfg(test)]
-    async fn build_topic_book_now(&self, base_id: &str) -> Result<TopicBookBuild, BrainError> {
+    async fn build_topic_book_now(&self, base_id: &str) -> Result<TopicBookBuild, SkerryError> {
         let claim = self
             .store
             .claim_topic_book_build(base_id)?
@@ -59,7 +59,7 @@ impl BookWikiService {
         &self,
         base_id: &str,
         claim: TopicBookBuildClaim,
-    ) -> Result<TopicBookBuild, BrainError> {
+    ) -> Result<TopicBookBuild, SkerryError> {
         let mut build = claim.previous.unwrap_or_default();
         build.id = claim.attempt_id;
         build.status = "running".into();
@@ -95,7 +95,7 @@ impl BookWikiService {
         base_id: &str,
         build: &mut TopicBookBuild,
         snapshot: &mut Option<String>,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         if self.stop_topic_book_at_checkpoint(base_id, build)? {
             return Ok(());
         }
@@ -104,10 +104,10 @@ impl BookWikiService {
         let omitted = tokio::task::spawn_blocking(move || {
             let mut failures = Vec::new();
             service.sync_markdown_base(&id, Some(&mut failures))?;
-            Ok::<_, BrainError>(failures)
+            Ok::<_, SkerryError>(failures)
         })
         .await
-        .map_err(|error| BrainError::Internal(format!("全库来源同步中断: {error}")))??;
+        .map_err(|error| SkerryError::Internal(format!("全库来源同步中断: {error}")))??;
         let base = self.store.get_active_base(base_id)?;
         let (version, inventory) = self.store.topic_book_inventory(base_id)?;
         *snapshot = Some(version);
@@ -175,7 +175,7 @@ impl BookWikiService {
             )
         } else {
             if !baseline.iter().any(|document| document.has_text) {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "知识库没有可读的 Markdown 正文".into(),
                 ));
             }
@@ -236,7 +236,7 @@ impl BookWikiService {
             }
             let book = material
                 .as_ref()
-                .ok_or_else(|| BrainError::Internal("未找到已整理的全书素材".into()))?;
+                .ok_or_else(|| SkerryError::Internal("未找到已整理的全书素材".into()))?;
             let (request, required_documents) = book.revision_request(page, context_chars);
             pending.push_back((
                 index,
@@ -387,7 +387,7 @@ impl BookWikiService {
         build: &TopicBookBuild,
         book: &BookMaterial<'_>,
         plan: &TopicBookPlan,
-    ) -> Result<(Vec<TopicBookBuildPage>, HashMap<String, String>), BrainError> {
+    ) -> Result<(Vec<TopicBookBuildPage>, HashMap<String, String>), SkerryError> {
         let mut draft_ids = HashMap::new();
         let mut pages = Vec::with_capacity(plan.topics.len());
         for topic in &plan.topics {
@@ -436,7 +436,7 @@ impl BookWikiService {
         covered: &mut [HashSet<String>],
         page_id: &str,
         revision: &TopicRevision,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let quoted = citation_numbers(&revision.markdown);
         for citation in self.store.list_agent_run_citations(&revision.run_id)? {
             if !quoted.contains(&citation.citation_index) {
@@ -461,10 +461,10 @@ impl BookWikiService {
         base_id: &str,
         build: &mut TopicBookBuild,
         snapshot: &str,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         if !self.store.topic_book_snapshot_matches(base_id, snapshot)? {
             build.outdated = true;
-            return Err(BrainError::KnowledgeConflict(
+            return Err(SkerryError::KnowledgeConflict(
                 "编译时书籍来源发生变化，请用最新来源继续".into(),
             ));
         }
@@ -475,7 +475,7 @@ impl BookWikiService {
         &self,
         base_id: &str,
         build: &mut TopicBookBuild,
-    ) -> Result<bool, BrainError> {
+    ) -> Result<bool, SkerryError> {
         if !self.store.topic_book_stop_requested(base_id, &build.id)? {
             return Ok(false);
         }
@@ -493,7 +493,7 @@ impl BookWikiService {
         book: &BookMaterial<'_>,
         snapshot: &str,
         attempt_id: &str,
-    ) -> Result<TopicBookPlan, BrainError> {
+    ) -> Result<TopicBookPlan, SkerryError> {
         let max_topics = book.topic_limit();
         let input_limit = profile
             .provider_config
@@ -505,7 +505,7 @@ impl BookWikiService {
         let mut existing = self.store.topic_index_pages(&base.id)?;
         existing.truncate(outline::MAX_TOPICS);
         let hints = serde_json::to_string(&existing)
-            .map_err(|error| BrainError::Internal(error.to_string()))?;
+            .map_err(|error| SkerryError::Internal(error.to_string()))?;
         let mut scope = None;
         for lead in [320, 120, 0] {
             let input = json!({
@@ -529,7 +529,7 @@ impl BookWikiService {
             }
         }
         let scope = scope.ok_or_else(|| {
-            BrainError::KnowledgeValidation(
+            SkerryError::KnowledgeValidation(
                 "整书篇目超出当前模型的规划空间，原文已完成索引，可查阅已发布的主题".into(),
             )
         })?;
@@ -583,8 +583,8 @@ impl BookWikiService {
         base: &KnowledgeBaseSummary,
         profile: &RuntimeProfile,
         request: &BookPlanRequest<'_>,
-        retry: Option<&BrainError>,
-    ) -> Result<TopicBookPlan, BrainError> {
+        retry: Option<&SkerryError>,
+    ) -> Result<TopicBookPlan, SkerryError> {
         let material = request.material;
         let chapter_count = material.chapter_count();
         let maximum = material.topic_limit();
@@ -622,7 +622,7 @@ impl BookWikiService {
         let parsed = (|| {
             let (value, _) = model_json::single_json_object(&answer)?;
             let mut plan: TopicBookPlan = serde_json::from_value(value).map_err(|error| {
-                BrainError::KnowledgeValidation(format!("主题目录结构有误：{error}"))
+                SkerryError::KnowledgeValidation(format!("主题目录结构有误：{error}"))
             })?;
             let placed = material.place_unassigned_chapters(&mut plan);
             material.validate_plan(&mut plan, request.existing)?;
@@ -635,7 +635,7 @@ impl BookWikiService {
                     &json!({"chapters":placed}),
                 )?;
             }
-            Ok::<_, BrainError>(plan)
+            Ok::<_, SkerryError>(plan)
         })();
         if let Err(error) = &parsed {
             self.store.append_agent_run_event(
@@ -657,18 +657,18 @@ struct BookPlanRequest<'a> {
     input_hash: &'a str,
 }
 
-fn retryable_topic_error(error: &BrainError) -> bool {
+fn retryable_topic_error(error: &SkerryError) -> bool {
     if is_cancelled_agent_error(error) {
         return false;
     }
-    matches!(error, BrainError::KnowledgeValidation(_))
+    matches!(error, SkerryError::KnowledgeValidation(_))
         || is_retryable_harness_failure(error)
         || is_harness_output_truncation(error)
         || topic_transport_timed_out(error)
 }
 
-pub(super) fn topic_transport_timed_out(error: &BrainError) -> bool {
-    matches!(error, BrainError::LlmApiError {provider, detail}
+pub(super) fn topic_transport_timed_out(error: &SkerryError) -> bool {
+    matches!(error, SkerryError::LlmApiError {provider, detail}
         if provider == "deepseek_harness" && detail.contains("没有完成回答"))
 }
 

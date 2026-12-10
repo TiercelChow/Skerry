@@ -37,7 +37,7 @@ impl OutlineReview {
         self.verdict == "pass"
     }
 
-    pub(super) fn validate(&self, outline: &WritingOutline) -> Result<(), BrainError> {
+    pub(super) fn validate(&self, outline: &WritingOutline) -> Result<(), SkerryError> {
         let actual = self
             .checks
             .iter()

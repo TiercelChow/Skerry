@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 /// Unified error type for the entire application.
 #[derive(Debug, thiserror::Error)]
-pub enum BrainError {
+pub enum SkerryError {
     #[error("Configuration error: {0}")]
     ConfigError(String),
 
@@ -78,7 +78,7 @@ pub enum BrainError {
     Internal(String),
 }
 
-impl BrainError {
+impl SkerryError {
     /// Returns a machine-readable error code string.
     pub(crate) fn error_code(&self) -> &'static str {
         match self {
@@ -181,26 +181,26 @@ impl BrainError {
     }
 }
 
-impl From<rusqlite::Error> for BrainError {
+impl From<rusqlite::Error> for SkerryError {
     fn from(e: rusqlite::Error) -> Self {
-        BrainError::Internal(format!("SQLite 错误: {e}"))
+        SkerryError::Internal(format!("SQLite 错误: {e}"))
     }
 }
 
-impl From<reqwest::Error> for BrainError {
+impl From<reqwest::Error> for SkerryError {
     fn from(e: reqwest::Error) -> Self {
         if e.is_timeout() {
-            BrainError::Internal(format!("HTTP 超时: {e}"))
+            SkerryError::Internal(format!("HTTP 超时: {e}"))
         } else if e.is_connect() {
-            BrainError::Internal(format!("连接失败: {e}"))
+            SkerryError::Internal(format!("连接失败: {e}"))
         } else {
-            BrainError::Internal(format!("HTTP 错误: {e}"))
+            SkerryError::Internal(format!("HTTP 错误: {e}"))
         }
     }
 }
 
 /// Axum IntoResponse implementation — returns JSON error envelope.
-impl IntoResponse for BrainError {
+impl IntoResponse for SkerryError {
     fn into_response(self) -> Response {
         let status = self.status_code();
         let body = json!({
@@ -218,11 +218,11 @@ mod tests {
 
     #[test]
     fn test_knowledge_conflict_is_distinct_from_model_output_validation() {
-        let conflict = BrainError::KnowledgeConflict("来源版本已变化".into());
+        let conflict = SkerryError::KnowledgeConflict("来源版本已变化".into());
         assert_eq!(conflict.error_code(), "KNOWLEDGE_CONFLICT");
         assert_eq!(conflict.status_code(), StatusCode::CONFLICT);
 
-        let validation = BrainError::KnowledgeValidation("研究字段缺失".into());
+        let validation = SkerryError::KnowledgeValidation("研究字段缺失".into());
         assert_eq!(validation.error_code(), "KNOWLEDGE_VALIDATION_ERROR");
         assert_eq!(validation.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
     }

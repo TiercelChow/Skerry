@@ -51,7 +51,7 @@ use crate::core::presentation::{
     render_pptx, validate_pptx, validate_presentation_grounding, validate_presentation_spec,
     PresentationPagingPlan, PresentationQualityCheck, PresentationSpec, PresentationTheme,
 };
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::infra::book_wiki_store::{
     stable_id, AdaptiveBudgetPolicy, AgentEvidenceRef, BookWikiStore, MarkdownSourceDraft,
     ResearchStageClaim, SourceSectionDraft, WikiSkillBenchmarkCompletion,
@@ -88,7 +88,7 @@ const RESEARCH_PREFLIGHT_MIN_OUTPUT_TOKENS: u32 = 1_024;
 const AGENT_CAPABILITY_MIN_TTL_SECONDS: i64 = 300;
 const AGENT_CAPABILITY_TTL_BUFFER_SECONDS: i64 = 60;
 const DEFAULT_AGENT_TOOL_GATEWAY: &str = "http://127.0.0.1:9876/v1/knowledge/agent-mcp";
-const MANAGED_CREDENTIAL_ENV: &str = "OBSIDIANBRAIN_LLM_API_KEY";
+const MANAGED_CREDENTIAL_ENV: &str = "SKERRY_LLM_API_KEY";
 const KNOWLEDGE_QA_HARNESS_PATCH: &str =
     include_str!("../../config/deepseek-harness-knowledge-qa.patch.yml");
 const SKIP_DIRECTORIES: &[&str] = &[
@@ -291,17 +291,17 @@ impl BookWikiService {
         description: &str,
         task_type: &str,
         deliverable_type: &str,
-    ) -> Result<ResearchPreflight, BrainError> {
+    ) -> Result<ResearchPreflight, SkerryError> {
         let title = title.trim();
         if title.is_empty() || title.chars().count() > 200 || description.chars().count() > 4_000 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "研究目标为空或超出长度限制".into(),
             ));
         }
         if !matches!(task_type, "research" | "refresh" | "review")
             || !matches!(deliverable_type, "report" | "presentation")
         {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "研究类型或交付形式无效".into(),
             ));
         }
@@ -432,7 +432,7 @@ impl BookWikiService {
         parse_research_preflight(&answer, deliverable_type)
     }
 
-    pub async fn list_model_providers(&self) -> Result<Vec<ModelProviderProfile>, BrainError> {
+    pub async fn list_model_providers(&self) -> Result<Vec<ModelProviderProfile>, SkerryError> {
         let mut providers = self.store.list_model_provider_profiles()?;
         for provider in &mut providers {
             if provider.credential_source == LOCAL_FILE {
@@ -447,18 +447,18 @@ impl BookWikiService {
     pub async fn save_model_provider(
         &self,
         request: SaveModelProviderRequest,
-    ) -> Result<ModelProviderProfile, BrainError> {
+    ) -> Result<ModelProviderProfile, SkerryError> {
         let service = self.clone();
         // Complete the credential and profile update even if the client disconnects.
         tokio::spawn(async move { service.save_model_provider_inner(request).await })
             .await
-            .map_err(|error| BrainError::Internal(format!("模型供应商保存任务失败: {error}")))?
+            .map_err(|error| SkerryError::Internal(format!("模型供应商保存任务失败: {error}")))?
     }
 
     async fn save_model_provider_inner(
         &self,
         request: SaveModelProviderRequest,
-    ) -> Result<ModelProviderProfile, BrainError> {
+    ) -> Result<ModelProviderProfile, SkerryError> {
         let provider_id = request
             .provider_id
             .as_deref()
@@ -482,9 +482,9 @@ impl BookWikiService {
         let mut credentials = slot.lock().await;
         let current = match self.store.get_model_provider_profile(&provider_id) {
             Ok(current) if current.revision == request.expected_revision => Some(current),
-            Err(BrainError::KnowledgeNotFound(_)) if request.expected_revision == 0 => None,
+            Err(SkerryError::KnowledgeNotFound(_)) if request.expected_revision == 0 => None,
             Ok(_) => {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "模型供应商配置已变化，请刷新后重试".into(),
                 ));
             }
@@ -498,7 +498,7 @@ impl BookWikiService {
             .map(|value| Arc::new(Zeroizing::new(value.to_string())));
         let local = request.credential_source.trim() == LOCAL_FILE;
         if !local && api_key.is_some() {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "环境变量模式不会保存页面输入的 API Key".into(),
             ));
         }
@@ -517,7 +517,7 @@ impl BookWikiService {
             None
         };
         if local && current.is_none() && next.is_none() && !request.clear_api_key {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "使用本地凭据文件时，首次保存必须填写 API Key".into(),
             ));
         }
@@ -549,7 +549,7 @@ impl BookWikiService {
         &self,
         provider_id: &str,
         expected_revision: i64,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let service = self.clone();
         let provider_id = provider_id.to_owned();
         tokio::spawn(async move {
@@ -574,7 +574,7 @@ impl BookWikiService {
             Ok(())
         })
         .await
-        .map_err(|error| BrainError::Internal(format!("模型供应商删除任务失败: {error}")))?
+        .map_err(|error| SkerryError::Internal(format!("模型供应商删除任务失败: {error}")))?
     }
 
     pub async fn ask(
@@ -582,7 +582,7 @@ impl BookWikiService {
         base_id: &str,
         question: &str,
         conversation_id: Option<&str>,
-    ) -> Result<KnowledgeAnswer, BrainError> {
+    ) -> Result<KnowledgeAnswer, SkerryError> {
         self.ask_topic(base_id, question, conversation_id, None)
             .await
     }
@@ -593,7 +593,7 @@ impl BookWikiService {
         question: &str,
         conversation_id: Option<&str>,
         events: tokio::sync::mpsc::UnboundedSender<KnowledgeChatStreamEvent>,
-    ) -> Result<KnowledgeAnswer, BrainError> {
+    ) -> Result<KnowledgeAnswer, SkerryError> {
         self.ask_topic(base_id, question, conversation_id, Some(&events))
             .await
     }
@@ -605,7 +605,7 @@ impl BookWikiService {
         conversation_id: Option<&str>,
         run_id: &str,
         events: tokio::sync::mpsc::UnboundedSender<KnowledgeChatStreamEvent>,
-    ) -> Result<KnowledgeAnswer, BrainError> {
+    ) -> Result<KnowledgeAnswer, SkerryError> {
         self.restart_topic_qa(base_id, question, conversation_id, run_id, &events)
             .await
     }
@@ -614,7 +614,7 @@ impl BookWikiService {
         &self,
         base_id: &str,
         run_id: &str,
-    ) -> Result<KnowledgeAnswer, BrainError> {
+    ) -> Result<KnowledgeAnswer, SkerryError> {
         let conversation_id = self.store.recover_completed_qa_exchange(base_id, run_id)?;
         let conversation = self.store.get_conversation(&conversation_id)?;
         let message = conversation
@@ -623,7 +623,7 @@ impl BookWikiService {
             .find(|message| {
                 message.role == "assistant" && message.run_id.as_deref() == Some(run_id)
             })
-            .ok_or_else(|| BrainError::Internal("补存后未找到对应的助手消息".into()))?;
+            .ok_or_else(|| SkerryError::Internal("补存后未找到对应的助手消息".into()))?;
         Ok(KnowledgeAnswer {
             run_id: run_id.to_string(),
             conversation_id,
@@ -636,20 +636,20 @@ impl BookWikiService {
     pub async fn verify_runtime(
         &self,
         profile_id: &str,
-    ) -> Result<RuntimeVerification, BrainError> {
+    ) -> Result<RuntimeVerification, SkerryError> {
         let profile = self
             .store
             .list_runtime_profiles()?
             .into_iter()
             .find(|profile| profile.id == profile_id)
-            .ok_or_else(|| BrainError::KnowledgeNotFound(profile_id.to_string()))?;
+            .ok_or_else(|| SkerryError::KnowledgeNotFound(profile_id.to_string()))?;
         if !profile.enabled {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "请先启用并保存该运行时，再验证连接".to_string(),
             ));
         }
         if profile.runtime != "deepseek_harness" {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "当前仅支持验证 DeepSeek Harness ACP 运行时".to_string(),
             ));
         }
@@ -658,7 +658,7 @@ impl BookWikiService {
         self.invoke_runtime(
             &profile,
             RuntimeInvocation {
-                prompt: "这是一次 ObsidianBrain ACP 连接检测。不要调用任何工具，只回复 READY。"
+                prompt: "这是一次 Skerry ACP 连接检测。不要调用任何工具，只回复 READY。"
                     .to_string(),
                 timeout: None,
                 max_output_tokens: None,
@@ -679,12 +679,12 @@ impl BookWikiService {
         })
     }
 
-    pub async fn execute_task(&self, task_id: &str) -> Result<KnowledgeTaskExecution, BrainError> {
+    pub async fn execute_task(&self, task_id: &str) -> Result<KnowledgeTaskExecution, SkerryError> {
         let task = self.store.start_task_execution(task_id)?;
         self.execute_claimed_task(task).await
     }
 
-    pub fn queue_task(&self, task_id: &str) -> Result<KnowledgeTask, BrainError> {
+    pub fn queue_task(&self, task_id: &str) -> Result<KnowledgeTask, SkerryError> {
         let task = self.store.queue_task_execution(task_id)?;
         self.task_notify.notify_one();
         Ok(task)
@@ -695,7 +695,7 @@ impl BookWikiService {
         task_id: &str,
         expected_updated_at: &str,
         pagination: crate::models::book_wiki::PresentationPagination,
-    ) -> Result<KnowledgeTask, BrainError> {
+    ) -> Result<KnowledgeTask, SkerryError> {
         let task =
             self.store
                 .queue_presentation_regeneration(task_id, expected_updated_at, pagination)?;
@@ -703,12 +703,12 @@ impl BookWikiService {
         Ok(task)
     }
 
-    pub fn request_task_cancel(&self, task_id: &str) -> Result<KnowledgeTask, BrainError> {
+    pub fn request_task_cancel(&self, task_id: &str) -> Result<KnowledgeTask, SkerryError> {
         let task = self.store.request_task_cancel(task_id)?;
         let cancellations = self
             .active_run_cancellations
             .lock()
-            .map_err(|_| BrainError::Internal("Agent 取消状态锁已损坏".to_string()))?;
+            .map_err(|_| SkerryError::Internal("Agent 取消状态锁已损坏".to_string()))?;
         if let Some(cancel) = cancellations.get(task_id) {
             let _ = cancel.sender.send(true);
         }
@@ -721,7 +721,7 @@ impl BookWikiService {
         skill_id: &str,
         version_id: &str,
         suite_slug: &str,
-    ) -> Result<WikiSkillBenchmarkRun, BrainError> {
+    ) -> Result<WikiSkillBenchmarkRun, SkerryError> {
         let profile = self.active_runtime_profile()?;
         let queued = self.store.prepare_wiki_skill_benchmark(
             skill_id,
@@ -764,11 +764,11 @@ impl BookWikiService {
     async fn execute_wiki_skill_benchmark(
         &self,
         run_id: &str,
-    ) -> Result<WikiSkillBenchmarkRun, BrainError> {
+    ) -> Result<WikiSkillBenchmarkRun, SkerryError> {
         let run = self.store.start_wiki_skill_benchmark(run_id)?;
         let profile = self.active_runtime_profile()?;
         if profile.id != run.runtime_profile_id || profile.model != run.model {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "真实模型基准排队后运行时或模型已变化，请重新运行".to_string(),
             ));
         }
@@ -853,7 +853,7 @@ impl BookWikiService {
         variant: &str,
         version_id: &str,
         instructions: &str,
-    ) -> Result<(String, String), BrainError> {
+    ) -> Result<(String, String), SkerryError> {
         let input = serde_json::json!({
             "benchmark_run_id": run.id,
             "benchmark_variant": variant,
@@ -872,7 +872,7 @@ impl BookWikiService {
         .await
     }
 
-    pub fn start_task_worker(self: Arc<Self>) -> Result<(), BrainError> {
+    pub fn start_task_worker(self: Arc<Self>) -> Result<(), SkerryError> {
         let recovered = self.store.recover_interrupted_tasks()?;
         if recovered > 0 {
             tracing::info!(recovered, "已恢复中断的知识研究任务");
@@ -943,7 +943,7 @@ impl BookWikiService {
     async fn execute_claimed_task(
         &self,
         task: KnowledgeTask,
-    ) -> Result<KnowledgeTaskExecution, BrainError> {
+    ) -> Result<KnowledgeTaskExecution, SkerryError> {
         let task_id = task.id.clone();
         let attempt = self.store.research_attempt(&task_id)?;
         let (heartbeat_stop, mut heartbeat_stop_receiver) = tokio::sync::watch::channel(false);
@@ -984,7 +984,7 @@ impl BookWikiService {
             match report {
                 Ok((run_id, answer, evidence)) => {
                     if self.store.get_task(&task_id)?.cancel_requested {
-                        return Err(BrainError::KnowledgeValidation(
+                        return Err(SkerryError::KnowledgeValidation(
                             "任务已取消，已保存成果保留".into(),
                         ));
                     }
@@ -1032,7 +1032,7 @@ impl BookWikiService {
         execution
     }
 
-    pub fn get_task_result(&self, task_id: &str) -> Result<KnowledgeTaskExecution, BrainError> {
+    pub fn get_task_result(&self, task_id: &str) -> Result<KnowledgeTaskExecution, SkerryError> {
         let mut task = self.store.get_task(task_id)?;
         if let Some(workspace) = self.store.get_research_workspace(task_id)? {
             let report = self
@@ -1042,7 +1042,7 @@ impl BookWikiService {
                 .content_run_id
                 .filter(|_| !report.content_md.is_empty())
                 .ok_or_else(|| {
-                    BrainError::KnowledgeValidation(
+                    SkerryError::KnowledgeValidation(
                         "该任务尚未保存完整报告；已完成章节可在研究阶段中查看".into(),
                     )
                 })?;
@@ -1066,7 +1066,7 @@ impl BookWikiService {
             .store
             .get_latest_completed_task_run(task_id)?
             .ok_or_else(|| {
-                BrainError::KnowledgeValidation("该任务还没有可查看的已完成报告".to_string())
+                SkerryError::KnowledgeValidation("该任务还没有可查看的已完成报告".to_string())
             })?;
         let snapshots = self.store.list_agent_run_citation_entries(&run.id)?;
         if !snapshots.is_empty() {
@@ -1089,7 +1089,7 @@ impl BookWikiService {
         for entry_id in evidence_ids {
             match self.store.get_entry(entry_id) {
                 Ok(detail) => evidence.push(detail.entry),
-                Err(BrainError::KnowledgeNotFound(_)) => {
+                Err(SkerryError::KnowledgeNotFound(_)) => {
                     tracing::debug!(entry_id, "任务引用的旧知识实体已不在当前版本中");
                 }
                 Err(error) => return Err(error),
@@ -1112,7 +1112,7 @@ impl BookWikiService {
         claim: &mut ResearchStageClaim,
         input: &mut serde_json::Value,
         resources: &mut research_policy::ResearchResources,
-    ) -> Result<(String, String), BrainError> {
+    ) -> Result<(String, String), SkerryError> {
         let mut expansions = input["output_expansion_attempt"].as_u64().unwrap_or(0) as usize;
         loop {
             resources.check_prompt(prompt)?;
@@ -1136,7 +1136,7 @@ impl BookWikiService {
                         return Err(error);
                     }
                     if expansions >= MAX_PRESENTATION_OUTPUT_EXPANSIONS {
-                        return Err(BrainError::KnowledgeValidation(format!(
+                        return Err(SkerryError::KnowledgeValidation(format!(
                             "(presentation_output_retry_exhausted) 演示策划已扩容 {MAX_PRESENTATION_OUTPUT_EXPANSIONS} 次仍被截断；完整研究报告保留，请调整模型输出能力或缩小演示范围后恢复。原错误：{error}"
                         )));
                     }
@@ -1146,7 +1146,7 @@ impl BookWikiService {
                         .stage
                         .run_id
                         .ok_or_else(|| {
-                            BrainError::Internal("演示策划截断但没有对应运行记录".into())
+                            SkerryError::Internal("演示策划截断但没有对应运行记录".into())
                         })?;
                     let previous = resources.output_tokens;
                     let mut next_resources = resources.clone();
@@ -1197,7 +1197,7 @@ impl BookWikiService {
                     *resources = expanded;
                 }
                 Err(error) if is_harness_turn_limit(&error) => {
-                    return Err(BrainError::KnowledgeValidation(format!(
+                    return Err(SkerryError::KnowledgeValidation(format!(
                         "(presentation_turn_limit) 演示策划达到 Harness 请求轮次上限，增加输出 token 不能解决；完整研究报告仍可查看。请检查演示范围，缩小目标另建任务，或调整运行配置后显式恢复演示阶段。原错误：{error}"
                     )));
                 }
@@ -1212,14 +1212,14 @@ impl BookWikiService {
         research_run_id: &str,
         report: &str,
         evidence: &[KnowledgeEntrySummary],
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let saved_report = self
             .store
             .get_research_stage_content(&task.id, "report", None)?;
         if saved_report.content_run_id.as_deref() != Some(research_run_id)
             || saved_report.content_md != report
         {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "演示策划须使用本任务已保存的当前报告".into(),
             ));
         }
@@ -1236,7 +1236,7 @@ impl BookWikiService {
             .into_iter()
             .find(|skill| skill.id == "skill-book-presentation" && skill.status == "ready")
             .ok_or_else(|| {
-                BrainError::KnowledgeValidation(
+                SkerryError::KnowledgeValidation(
                     "缺少可用的 book-presentation Skill，无法策划演示文稿".to_string(),
                 )
             })?;
@@ -1282,7 +1282,7 @@ impl BookWikiService {
             }
         }
         let mut claim = self.store.claim_research_stage(&task.id, "presentation")?;
-        let result: Result<(), BrainError> = async {
+        let result: Result<(), SkerryError> = async {
             self.store.append_agent_run_event(
                 research_run_id,
                 "run.phase_changed",
@@ -1318,7 +1318,7 @@ impl BookWikiService {
             input["presentation_phase"]=serde_json::json!("render_spec");
             input["presentation_storyboard_run_id"]=serde_json::json!(storyboard_run);
             input["presentation_storyboard_hash"]=serde_json::json!(hash_text(&serde_json::to_string(&storyboard)
-                .map_err(|error|BrainError::Internal(format!("故事板序列化失败：{error}")))?));
+                .map_err(|error|SkerryError::Internal(format!("故事板序列化失败：{error}")))?));
             input["output_expansion_attempt"]=serde_json::json!(0);
             input.as_object_mut().map(|object|object.remove("research_retry_parent_run_id"));
             input["research_claim_id"]=serde_json::json!(claim.claim_id);
@@ -1333,7 +1333,7 @@ impl BookWikiService {
                 paging.validate(&spec)?;
                 storyboard.validate_spec(&spec)?;
                 let checks = validate_presentation_grounding(&spec, &originals)?;
-                Ok::<_, BrainError>((spec, checks))
+                Ok::<_, SkerryError>((spec, checks))
             };
             let mut prompt = build_presentation_prompt(task, report, evidence, &originals, &presentation_skill, &paging);
             input["presentation_materialization"]=serde_json::json!({"mode":"full_report","report_characters":report.chars().count()});
@@ -1342,7 +1342,7 @@ impl BookWikiService {
                 let available=resources.capacity_tokens.saturating_sub(u64::from(resources.output_tokens)).saturating_sub(4096).saturating_sub(estimated_tokens(&fixed)).saturating_sub(2048);
                 let outline=self.store.research_report_outline(research_run_id)?;
                 let material=presentation_material::project_report(report,&outline,&saved_report.findings,available)?;
-                let projection:serde_json::Value=serde_json::from_str(&material).map_err(|error|BrainError::Internal(format!("演示选材解析失败: {error}")))?;
+                let projection:serde_json::Value=serde_json::from_str(&material).map_err(|error|SkerryError::Internal(format!("演示选材解析失败: {error}")))?;
                 input["presentation_materialization"]=serde_json::json!({"mode":"whole_structure_projection","report_characters":report.chars().count(),"omitted_characters":projection["omitted_characters"],"section_count":projection["sections"].as_array().map_or(0,Vec::len),"estimated_material_tokens":estimated_tokens(&material),"billing_usage":false});
                 prompt=build_presentation_prompt(task,&material,evidence,&originals,&presentation_skill,&paging);
             }
@@ -1394,7 +1394,7 @@ impl BookWikiService {
                         let (coherence_run,review)=director.review(&storyboard,Some(&spec),&mut claim,&mut input,&mut resources).await?;
                         if review.passed() {
                             let canonical=serde_json::to_string(&spec).map_err(|error|
-                                BrainError::Internal(format!("演示规格序列化失败：{error}")))?;
+                                SkerryError::Internal(format!("演示规格序列化失败：{error}")))?;
                             plan_run_id=self.store.replay_research_presentation_plan(&claim,&plan_run_id,&canonical)?;
                             self.store.append_agent_run_event(&plan_run_id,"run.phase_changed",Some("validating"),
                                 "故事板与实际页面内容已分别通过编排复审，继续检查导出文件",
@@ -1402,7 +1402,7 @@ impl BookWikiService {
                                     "scope":"model_assisted_content_review","visual_render_review":false}))?;
                             break (spec,grounding,coherence_run);
                         }
-                        BrainError::KnowledgeValidation(format!("演示实际内容编排未通过：{}",review.repair_reason(&storyboard)))
+                        SkerryError::KnowledgeValidation(format!("演示实际内容编排未通过：{}",review.repair_reason(&storyboard)))
                     }
                     Err(error) => error,
                 };
@@ -1477,7 +1477,7 @@ impl BookWikiService {
             render_pptx(&spec, &output)?;
             let validation = validate_pptx(&output)?;
             if validation.slide_count != spec.slides.len() + 1 {
-                return Err(BrainError::Internal(
+                return Err(SkerryError::Internal(
                     "实际 PPTX 页数与通过校验的演示规格不一致".into(),
                 ));
             }
@@ -1503,7 +1503,7 @@ impl BookWikiService {
                 },
             ]);
             let mut validation_details = serde_json::to_value(&quality_report).map_err(|error| {
-                BrainError::Internal(format!("演示文稿质量报告序列化失败: {error}"))
+                SkerryError::Internal(format!("演示文稿质量报告序列化失败: {error}"))
             })?;
             validation_details["storyboard_run_id"]=serde_json::json!(storyboard_run);
             validation_details["coherence_run_id"]=serde_json::json!(coherence_run);
@@ -1550,11 +1550,11 @@ impl BookWikiService {
     pub fn artifact_path(
         &self,
         artifact_id: &str,
-    ) -> Result<(PathBuf, String, String), BrainError> {
+    ) -> Result<(PathBuf, String, String), SkerryError> {
         let artifact = self.store.get_artifact(artifact_id)?;
         let path = self.artifact_root.join(&artifact.relative_path);
         if !path.is_file() {
-            return Err(BrainError::KnowledgeNotFound(artifact_id.to_string()));
+            return Err(SkerryError::KnowledgeNotFound(artifact_id.to_string()));
         }
         Ok((path, artifact.mime_type, artifact.title))
     }
@@ -1562,17 +1562,17 @@ impl BookWikiService {
     async fn execute_task_inner(
         &self,
         task: &KnowledgeTask,
-    ) -> Result<(String, String, Vec<KnowledgeEntrySummary>), BrainError> {
+    ) -> Result<(String, String, Vec<KnowledgeEntrySummary>), SkerryError> {
         self.execute_research_workflow(task).await
     }
 
-    fn active_runtime_profile(&self) -> Result<RuntimeProfile, BrainError> {
+    fn active_runtime_profile(&self) -> Result<RuntimeProfile, SkerryError> {
         self.store
             .list_runtime_profiles()?
             .into_iter()
             .find(|profile| profile.runtime == "deepseek_harness" && profile.enabled)
             .ok_or_else(|| {
-                BrainError::KnowledgeValidation(
+                SkerryError::KnowledgeValidation(
                     "DeepSeek Harness 运行时未启用，请先在 Wiki 配置中启用".to_string(),
                 )
             })
@@ -1586,7 +1586,7 @@ impl BookWikiService {
         profile: &RuntimeProfile,
         prompt: String,
         stream: Option<&tokio::sync::mpsc::UnboundedSender<KnowledgeChatStreamEvent>>,
-    ) -> Result<(String, String), BrainError> {
+    ) -> Result<(String, String), SkerryError> {
         self.run_audited_with_started(
             base_id,
             task_type,
@@ -1610,7 +1610,7 @@ impl BookWikiService {
         profile: &RuntimeProfile,
         prompt: String,
         observers: AuditedRunObservers<'_>,
-    ) -> Result<(String, String), BrainError> {
+    ) -> Result<(String, String), SkerryError> {
         let AuditedRunObservers {
             stream,
             started_run_id,
@@ -1647,7 +1647,7 @@ impl BookWikiService {
         profile: &RuntimeProfile,
         prompt: String,
         observers: AuditedRunObservers<'_>,
-    ) -> Result<(String, String), BrainError> {
+    ) -> Result<(String, String), SkerryError> {
         let AuditedRunObservers {
             stream,
             started_run_id,
@@ -1668,7 +1668,7 @@ impl BookWikiService {
             started_run_id.push_str(&run.id);
         }
         if let Some(excerpts) = topic_evidence {
-            let record = (|| -> Result<(), BrainError> {
+            let record = (|| -> Result<(), SkerryError> {
                 for (excerpt, index) in excerpts
                     .iter()
                     .zip(topic_pages::topic_evidence_numbers(excerpts))
@@ -1681,7 +1681,7 @@ impl BookWikiService {
                         &serde_json::json!({"content_md": excerpt.content, "offset_chars": excerpt.offset, "origin": "topic_wiki"}),
                     )?;
                     if assigned != index {
-                        return Err(BrainError::Internal("主题证据编号与请求不一致".into()));
+                        return Err(SkerryError::Internal("主题证据编号与请求不一致".into()));
                     }
                 }
                 if let Some(sender) = stream {
@@ -1690,7 +1690,7 @@ impl BookWikiService {
                             evidence: self.store.list_agent_run_citation_entries(&run.id)?,
                         })
                         .map_err(|_| {
-                            BrainError::KnowledgeValidation("问答流已由客户端关闭".into())
+                            SkerryError::KnowledgeValidation("问答流已由客户端关闭".into())
                         })?;
                 }
                 Ok(())
@@ -1727,7 +1727,7 @@ impl BookWikiService {
                 .is_err()
             {
                 self.store.cancel_agent_run(&run.id)?;
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "问答流已由客户端关闭".to_string(),
                 ));
             }
@@ -1783,7 +1783,9 @@ impl BookWikiService {
         {
             if let Some(value) = input.get("adaptive_budget") {
                 let mut policy: AdaptiveBudgetPolicy = serde_json::from_value(value.clone())
-                    .map_err(|e| BrainError::KnowledgeValidation(format!("自适应预算无效: {e}")))?;
+                    .map_err(|e| {
+                        SkerryError::KnowledgeValidation(format!("自适应预算无效: {e}"))
+                    })?;
                 // This run's context ONLY. Earlier catalog planning requests
                 // are workflow cost, never carried into the answer context.
                 policy.initial_prompt_tokens = estimated_tokens(&prompt).saturating_add(2048);
@@ -1862,7 +1864,7 @@ impl BookWikiService {
                     .versions
                     .iter()
                     .find(|version| version.id == version_id)
-                    .ok_or_else(|| BrainError::KnowledgeNotFound(version_id.to_string()))?;
+                    .ok_or_else(|| SkerryError::KnowledgeNotFound(version_id.to_string()))?;
                 skill_snapshots.push(serde_json::json!({
                     "id": detail.skill.id,
                     "slug": detail.skill.slug,
@@ -1978,7 +1980,7 @@ impl BookWikiService {
             let mut cancellations = self
                 .active_run_cancellations
                 .lock()
-                .map_err(|_| BrainError::Internal("Agent 取消状态锁已损坏".into()))?;
+                .map_err(|_| SkerryError::Internal("Agent 取消状态锁已损坏".into()))?;
             let registered = register_run_cancellation(
                 &mut cancellations,
                 key,
@@ -2118,7 +2120,7 @@ impl BookWikiService {
             let mut cancellations = self
                 .active_run_cancellations
                 .lock()
-                .map_err(|_| BrainError::Internal("Agent 取消状态锁已损坏".to_string()))?;
+                .map_err(|_| SkerryError::Internal("Agent 取消状态锁已损坏".to_string()))?;
             remove_run_cancellation(&mut cancellations, key, &run.id);
         }
         drop(cancel_tx);
@@ -2222,7 +2224,7 @@ impl BookWikiService {
         &self,
         profile: &RuntimeProfile,
         invocation: RuntimeInvocation<'_>,
-    ) -> Result<String, BrainError> {
+    ) -> Result<String, SkerryError> {
         let (credential_env, credential_value) = self.runtime_credential(profile).await?;
         // Credentials and configuration fences use the canonical saved profile.
         // A per-request effort affects only model payload construction.
@@ -2231,9 +2233,9 @@ impl BookWikiService {
             None => profile.clone(),
         };
         let workspace = tempfile::Builder::new()
-            .prefix("obsidianbrain-harness-")
+            .prefix("skerry-harness-")
             .tempdir()
-            .map_err(BrainError::IoError)?;
+            .map_err(SkerryError::IoError)?;
         let safety_patch_path = workspace.path().join("knowledge-readonly.patch.yml");
         std::fs::write(&safety_patch_path, KNOWLEDGE_QA_HARNESS_PATCH)?;
         let mut patch_paths = Vec::with_capacity(2);
@@ -2247,9 +2249,7 @@ impl BookWikiService {
             patch_paths.push(provider_patch_path);
         }
         if let Some(token) = invocation.capability_token {
-            let tool_patch_path = workspace
-                .path()
-                .join("obsidianbrain-agent-tools.patch.json");
+            let tool_patch_path = workspace.path().join("skerry-agent-tools.patch.json");
             std::fs::write(
                 &tool_patch_path,
                 build_agent_mcp_patch(&self.agent_tool_gateway_url, token)?,
@@ -2302,7 +2302,7 @@ impl BookWikiService {
     async fn runtime_credential(
         &self,
         profile: &RuntimeProfile,
-    ) -> Result<RuntimeCredential, BrainError> {
+    ) -> Result<RuntimeCredential, SkerryError> {
         let Some(saved) = &self.topic_build_profile else {
             return self.read_runtime_credential(profile).await;
         };
@@ -2311,13 +2311,13 @@ impl BookWikiService {
             || saved.provider_id != profile.provider_id
             || provider_revision(saved) != provider_revision(profile)
         {
-            return Err(BrainError::KnowledgeConflict(
+            return Err(SkerryError::KnowledgeConflict(
                 "编译期间模型配置已改变，请用当前配置重新编译".into(),
             ));
         }
         self.read_runtime_credential(saved)
             .await
-            .map_err(|error| BrainError::LlmApiError {
+            .map_err(|error| SkerryError::LlmApiError {
                 provider: "deepseek_harness".into(),
                 detail: format!("无法读取编译所需凭据：{error}"),
             })
@@ -2326,12 +2326,12 @@ impl BookWikiService {
     async fn read_runtime_credential(
         &self,
         profile: &RuntimeProfile,
-    ) -> Result<RuntimeCredential, BrainError> {
+    ) -> Result<RuntimeCredential, SkerryError> {
         let Some(provider) = &profile.provider_config else {
             return Ok((None, None));
         };
         if !provider.enabled {
-            return Err(BrainError::KnowledgeValidation(format!(
+            return Err(SkerryError::KnowledgeValidation(format!(
                 "模型供应商「{}」已停用",
                 provider.display_name
             )));
@@ -2343,7 +2343,7 @@ impl BookWikiService {
                 .filter(|value| !value.trim().is_empty())
                 .is_none()
             {
-                return Err(BrainError::KnowledgeValidation(format!(
+                return Err(SkerryError::KnowledgeValidation(format!(
                     "模型供应商「{}」需要环境变量 {environment}，但当前进程未读取到该变量",
                     provider.display_name
                 )));
@@ -2357,7 +2357,7 @@ impl BookWikiService {
             if current == *provider {
                 Ok(())
             } else {
-                Err(BrainError::KnowledgeConflict(
+                Err(SkerryError::KnowledgeConflict(
                     "模型供应商配置已变化，请重新发起任务".into(),
                 ))
             }
@@ -2366,7 +2366,7 @@ impl BookWikiService {
         let mut credentials = slot.lock().await;
         verify_provider()?;
         let secret = credentials.read(provider.revision).await?.ok_or_else(|| {
-            BrainError::KnowledgeValidation(format!(
+            SkerryError::KnowledgeValidation(format!(
                 "模型供应商「{}」的本地凭据文件中缺少 API Key，请在 Wiki 配置页填写",
                 provider.display_name
             ))
@@ -2381,14 +2381,14 @@ impl BookWikiService {
     pub fn initialize_and_sync(
         &self,
         book_id: &str,
-    ) -> Result<SyncKnowledgeBaseResult, BrainError> {
+    ) -> Result<SyncKnowledgeBaseResult, SkerryError> {
         let base = self.store.initialize_base(book_id)?;
         self.sync(&base.id)
     }
 
-    pub fn sync(&self, base_id: &str) -> Result<SyncKnowledgeBaseResult, BrainError> {
+    pub fn sync(&self, base_id: &str) -> Result<SyncKnowledgeBaseResult, SkerryError> {
         if self.store.topic_book_build_running(base_id)? {
-            return Err(BrainError::KnowledgeConflict(
+            return Err(SkerryError::KnowledgeConflict(
                 "全库编译正在同步或读取来源".into(),
             ));
         }
@@ -2399,14 +2399,14 @@ impl BookWikiService {
         &self,
         base_id: &str,
         file_failures: Option<&mut Vec<(String, String)>>,
-    ) -> Result<SyncKnowledgeBaseResult, BrainError> {
+    ) -> Result<SyncKnowledgeBaseResult, SkerryError> {
         let base = self.store.get_syncable_base(base_id)?;
         self.store
             .set_sync_state(base_id, "scanning", &base.health_state, None)?;
 
         let result = match base.book_kind.as_str() {
             "folder" => self.sync_markdown_folder(&base, file_failures),
-            _ => Err(BrainError::KnowledgeValidation(
+            _ => Err(SkerryError::KnowledgeValidation(
                 "书籍知识库仅支持 Markdown 文件夹；PDF 仍可在阅境轩中阅读".to_string(),
             )),
         };
@@ -2423,10 +2423,10 @@ impl BookWikiService {
         &self,
         base: &KnowledgeBaseSummary,
         mut file_failures: Option<&mut Vec<(String, String)>>,
-    ) -> Result<SyncKnowledgeBaseResult, BrainError> {
+    ) -> Result<SyncKnowledgeBaseResult, SkerryError> {
         let root = PathBuf::from(&base.book_path);
         if !root.is_dir() {
-            return Err(BrainError::KnowledgeValidation(format!(
+            return Err(SkerryError::KnowledgeValidation(format!(
                 "书籍目录不存在或不可访问: {}",
                 root.display()
             )));
@@ -2443,13 +2443,13 @@ impl BookWikiService {
                 .unwrap_or(path)
                 .to_string_lossy()
                 .replace('\\', "/");
-            let loaded = (|| -> Result<_, BrainError> {
+            let loaded = (|| -> Result<_, SkerryError> {
                 let metadata = std::fs::metadata(path)?;
                 if metadata.len() > MAX_MARKDOWN_BYTES {
                     return Ok(None);
                 }
                 let content = std::fs::read_to_string(path).map_err(|error| {
-                    BrainError::KnowledgeValidation(format!(
+                    SkerryError::KnowledgeValidation(format!(
                         "Markdown 不是有效 UTF-8 或无法读取 {relative_path}: {error}"
                     ))
                 })?;
@@ -2568,7 +2568,7 @@ fn persist_audited_runtime_event(
     run_id: &str,
     pending_text: &mut Option<String>,
     event: AgentRuntimeEvent,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     if let Some(pending) = pending_text {
         if let AgentRuntimeEvent::TextDelta { delta } = event {
             pending.push_str(&delta);
@@ -2586,7 +2586,7 @@ fn flush_runtime_text(
     store: &BookWikiStore,
     run_id: &str,
     pending: &mut String,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     if !pending.is_empty() {
         persist_runtime_event(
             store,
@@ -2603,7 +2603,7 @@ fn persist_runtime_event(
     store: &BookWikiStore,
     run_id: &str,
     event: AgentRuntimeEvent,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     if let AgentRuntimeEvent::UsageContext { used, size } = &event {
         if store.get_adaptive_run_budget(run_id)?.is_some() {
             if let Err(error) = store.observe_adaptive_context(run_id, *used, *size) {
@@ -2736,38 +2736,38 @@ fn chat_stream_event(run_id: &str, event: &AgentRuntimeEvent) -> Option<Knowledg
     }
 }
 
-pub(crate) fn wiki_execution_panic(panic: Box<dyn std::any::Any + Send>) -> BrainError {
+pub(crate) fn wiki_execution_panic(panic: Box<dyn std::any::Any + Send>) -> SkerryError {
     let detail = panic
         .downcast_ref::<String>()
         .map(String::as_str)
         .or_else(|| panic.downcast_ref::<&str>().copied())
         .unwrap_or("未知执行异常");
     tracing::error!(detail, "Wiki 执行意外中止");
-    BrainError::Internal(
+    SkerryError::Internal(
         "(wiki_execution_interrupted) 执行意外中止，已保存内容和运行记录保留，可查看详情后重试"
             .into(),
     )
 }
 
-fn is_cancelled_agent_error(error: &BrainError) -> bool {
-    matches!(error, BrainError::KnowledgeValidation(message) if message == "Agent 运行已取消")
+fn is_cancelled_agent_error(error: &SkerryError) -> bool {
+    matches!(error, SkerryError::KnowledgeValidation(message) if message == "Agent 运行已取消")
 }
 
-fn is_recoverable_empty_answer(error: &BrainError) -> bool {
-    matches!(error, BrainError::LlmApiError { provider, detail }
+fn is_recoverable_empty_answer(error: &SkerryError) -> bool {
+    matches!(error, SkerryError::LlmApiError { provider, detail }
         if provider == "deepseek_harness"
             && !detail.contains("stop_reason=max_turn_requests")
             && (detail.contains("空回答") || detail.contains("未返回正文")))
 }
 
-fn is_harness_output_truncation(error: &BrainError) -> bool {
-    matches!(error, BrainError::LlmApiError { provider, detail }
+fn is_harness_output_truncation(error: &SkerryError) -> bool {
+    matches!(error, SkerryError::LlmApiError { provider, detail }
         if provider == "deepseek_harness"
             && detail.contains("stop_reason=max_tokens"))
 }
 
-fn is_harness_turn_limit(error: &BrainError) -> bool {
-    matches!(error, BrainError::LlmApiError { provider, detail }
+fn is_harness_turn_limit(error: &SkerryError) -> bool {
+    matches!(error, SkerryError::LlmApiError { provider, detail }
         if provider == "deepseek_harness"
             && detail.contains("stop_reason=max_turn_requests"))
 }
@@ -2798,9 +2798,9 @@ fn run_uses_active_model_route(input: &serde_json::Value, profile: &RuntimeProfi
     }
 }
 
-fn presentation_output_limit_error(error: BrainError) -> BrainError {
+fn presentation_output_limit_error(error: SkerryError) -> SkerryError {
     match error {
-        BrainError::KnowledgeValidation(detail) => BrainError::KnowledgeValidation(format!(
+        SkerryError::KnowledgeValidation(detail) => SkerryError::KnowledgeValidation(format!(
             "(presentation_output_hard_limit) 演示策划无法在当前模型输出上限和完整输入空间内继续扩容；已保存的研究报告保留，请调整模型配置或缩小演示范围。{detail}"
         )),
         other => other,
@@ -2829,8 +2829,8 @@ fn has_explicit_http_status(detail: &str, status: &str) -> bool {
     })
 }
 
-fn is_retryable_harness_failure(error: &BrainError) -> bool {
-    let BrainError::LlmApiError { provider, detail } = error else {
+fn is_retryable_harness_failure(error: &SkerryError) -> bool {
+    let SkerryError::LlmApiError { provider, detail } = error else {
         return false;
     };
     if provider != "deepseek_harness" {
@@ -2946,7 +2946,7 @@ fn preflight_output_budget(
     provider_limit: Option<u32>,
     context_window: Option<u32>,
     prompt_tokens: u32,
-) -> Result<u32, BrainError> {
+) -> Result<u32, SkerryError> {
     let available_context = context_window
         .map(|window| window.saturating_sub(prompt_tokens).saturating_sub(1_024))
         .unwrap_or(u32::MAX);
@@ -2954,7 +2954,7 @@ fn preflight_output_budget(
         .min(provider_limit.unwrap_or(u32::MAX))
         .min(available_context);
     if output_tokens < RESEARCH_PREFLIGHT_MIN_OUTPUT_TOKENS {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "研究预分析的模型输出或上下文空间不足；请调整模型配置，或跳过分析手动确认偏好".into(),
         ));
     }
@@ -2984,7 +2984,7 @@ fn build_provider_patch(
     profile: &RuntimeProfile,
     request_max_output_tokens: Option<u32>,
     bounded_extraction: bool,
-) -> Result<Option<String>, BrainError> {
+) -> Result<Option<String>, SkerryError> {
     let Some(provider) = &profile.provider_config else {
         return Ok(None);
     };
@@ -3073,7 +3073,7 @@ fn build_provider_patch(
         },
     ]))
     .map(Some)
-    .map_err(|error| BrainError::Internal(format!("Harness 供应商 Patch 生成失败: {error}")))
+    .map_err(|error| SkerryError::Internal(format!("Harness 供应商 Patch 生成失败: {error}")))
 }
 
 fn bailian_deepseek_hybrid(provider: &ModelProviderProfile, model: &str) -> bool {
@@ -3219,7 +3219,7 @@ fn record_preloaded_agent_evidence(
     run_id: &str,
     input: &serde_json::Value,
     prompt: &str,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     for id in input
         .get("evidence_entry_ids")
         .and_then(serde_json::Value::as_array)
@@ -3229,7 +3229,7 @@ fn record_preloaded_agent_evidence(
     {
         let detail = store.get_entry(id)?;
         if detail.entry.knowledge_base_id != base_id {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "预载证据不能跨越当前书籍知识边界".to_string(),
             ));
         }
@@ -3239,7 +3239,7 @@ fn record_preloaded_agent_evidence(
             .and_then(|(_, after)| after.split_once("证据提示："))
             .and_then(|(_, after)| after.split_once('\n'))
             .map(|(_, body)| body)
-            .ok_or_else(|| BrainError::Internal("预载证据没有实际进入 Prompt".into()))?;
+            .ok_or_else(|| SkerryError::Internal("预载证据没有实际进入 Prompt".into()))?;
         let count = detail
             .content_md
             .chars()
@@ -3269,7 +3269,7 @@ fn validate_agent_answer_references(
     answer: &str,
     input: &serde_json::Value,
     ledger: &[AgentEvidenceRef],
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     let preloaded = input
         .get("evidence_entry_ids")
         .and_then(serde_json::Value::as_array)
@@ -3296,7 +3296,7 @@ fn validate_agent_answer_references(
                         == Some(number as u64)
                 });
                 if number == 0 || (!allocated && (numbered_ledger || number > preloaded)) {
-                    return Err(BrainError::KnowledgeValidation(format!(
+                    return Err(SkerryError::KnowledgeValidation(format!(
                         "Agent 回答使用了未分配的引用 [S{number}]"
                     )));
                 }
@@ -3324,7 +3324,7 @@ fn validate_agent_answer_references(
                         .iter()
                         .any(|reference| reference.kind == kind && reference.object_id == id)
                 {
-                    return Err(BrainError::KnowledgeValidation(format!(
+                    return Err(SkerryError::KnowledgeValidation(format!(
                         "Agent 回答引用了本次未读取的 {label}: {id}"
                     )));
                 }
@@ -3334,26 +3334,26 @@ fn validate_agent_answer_references(
     Ok(())
 }
 
-fn build_agent_mcp_patch(gateway_url: &str, token: &str) -> Result<String, BrainError> {
+fn build_agent_mcp_patch(gateway_url: &str, token: &str) -> Result<String, SkerryError> {
     let gateway_url = gateway_url.trim();
     let is_loopback = gateway_url.starts_with("http://127.0.0.1:")
         || gateway_url.starts_with("http://localhost:")
         || gateway_url.starts_with("http://[::1]:");
     if !is_loopback {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "Agent 工具网关必须使用本机回环地址".to_string(),
         ));
     }
     if token.trim().is_empty() {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "Agent 工具能力令牌不能为空".to_string(),
         ));
     }
     serde_json::to_string_pretty(&serde_json::json!([{"insert":[{
-        "id": "mcp-obsidianbrain-run",
+        "id": "mcp-skerry-run",
         "name": "@deepseek-ai/dsh-mcp-client",
         "config": {
-            "serverName": "obsidianbrain",
+            "serverName": "skerry",
             "transport": "streamable-http",
             "url": gateway_url,
             "headers": {
@@ -3364,10 +3364,10 @@ fn build_agent_mcp_patch(gateway_url: &str, token: &str) -> Result<String, Brain
             "reconnect": { "enabled": false },
         },
     }]}]))
-    .map_err(|error| BrainError::Internal(format!("Harness MCP Patch 生成失败: {error}")))
+    .map_err(|error| SkerryError::Internal(format!("Harness MCP Patch 生成失败: {error}")))
 }
 
-fn restrict_secret_file_permissions(path: &Path) -> Result<(), BrainError> {
+fn restrict_secret_file_permissions(path: &Path) -> Result<(), SkerryError> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -3379,11 +3379,11 @@ fn restrict_secret_file_permissions(path: &Path) -> Result<(), BrainError> {
     Ok(())
 }
 
-fn runtime_model_selector(profile: &RuntimeProfile) -> Result<String, BrainError> {
+fn runtime_model_selector(profile: &RuntimeProfile) -> Result<String, SkerryError> {
     match &profile.provider_config {
         Some(provider) => {
             serde_json::to_string(&[provider.provider_id.as_str(), profile.model.as_str()])
-                .map_err(|error| BrainError::Internal(format!("ACP 模型路由序列化失败: {error}")))
+                .map_err(|error| SkerryError::Internal(format!("ACP 模型路由序列化失败: {error}")))
         }
         None => Ok(profile.model.clone()),
     }
@@ -3425,24 +3425,24 @@ fn build_skill_benchmark_prompt(instructions: &str, cases: &[WikiSkillBenchmarkC
     )
 }
 
-fn parse_skill_benchmark_outputs(answer: &str) -> Result<Vec<SkillBenchmarkOutput>, BrainError> {
+fn parse_skill_benchmark_outputs(answer: &str) -> Result<Vec<SkillBenchmarkOutput>, SkerryError> {
     let trimmed = answer.trim();
     let json_slice = if trimmed.starts_with('{') && trimmed.ends_with('}') {
         trimmed
     } else {
         let start = trimmed.find('{').ok_or_else(|| {
-            BrainError::KnowledgeValidation("Skill 基准结果不是有效 JSON".to_string())
+            SkerryError::KnowledgeValidation("Skill 基准结果不是有效 JSON".to_string())
         })?;
         let end = trimmed.rfind('}').ok_or_else(|| {
-            BrainError::KnowledgeValidation("Skill 基准结果不是有效 JSON".to_string())
+            SkerryError::KnowledgeValidation("Skill 基准结果不是有效 JSON".to_string())
         })?;
         &trimmed[start..=end]
     };
     let envelope: SkillBenchmarkEnvelope = serde_json::from_str(json_slice).map_err(|error| {
-        BrainError::KnowledgeValidation(format!("Skill 基准 JSON 解析失败: {error}"))
+        SkerryError::KnowledgeValidation(format!("Skill 基准 JSON 解析失败: {error}"))
     })?;
     if envelope.cases.is_empty() {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "Skill 基准结果没有 cases".to_string(),
         ));
     }
@@ -3617,7 +3617,7 @@ fn validated_qa_resume(
     question: &str,
     conversation_id: Option<&str>,
     run_id: &str,
-) -> Result<(String, u32), BrainError> {
+) -> Result<(String, u32), SkerryError> {
     let run = store.get_agent_run(run_id)?;
     if run.knowledge_base_id.as_deref() != Some(base_id)
         || run.task_type != "knowledge_qa"
@@ -3633,24 +3633,24 @@ fn validated_qa_resume(
             .and_then(serde_json::Value::as_str)
             != conversation_id
     {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "只能恢复同书、同问题、同会话的截断问答；未扩大原授权".into(),
         ));
     }
     let output = run
         .output
         .as_ref()
-        .ok_or_else(|| BrainError::KnowledgeValidation("该运行没有可恢复的部分输出".into()))?;
+        .ok_or_else(|| SkerryError::KnowledgeValidation("该运行没有可恢复的部分输出".into()))?;
     let stop_reason = output
         .get("stop_reason")
         .and_then(serde_json::Value::as_str);
     if stop_reason == Some("max_turn_requests") {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "(qa_turn_limit) 该运行达到 Harness 请求轮次上限，增加输出 token 不能恢复；请拆分为研究任务，或缩小范围重新提问".into(),
         ));
     }
     if stop_reason != Some("max_tokens") {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "该运行不是输出 token 截断，请处理原错误后重新提问".into(),
         ));
     }
@@ -3710,7 +3710,7 @@ fn prefix_with_token_budget(value: &str, tokens: u64, max_chars: usize) -> Strin
 fn parse_research_preflight(
     answer: &str,
     deliverable_type: &str,
-) -> Result<ResearchPreflight, BrainError> {
+) -> Result<ResearchPreflight, SkerryError> {
     let trimmed = answer.trim();
     let json = trimmed
         .strip_prefix("```json\n")
@@ -3719,11 +3719,11 @@ fn parse_research_preflight(
         .unwrap_or(trimmed)
         .trim();
     let mut preview: ResearchPreflight = serde_json::from_str(json).map_err(|error| {
-        BrainError::KnowledgeValidation(format!("研究预分析未返回完整 JSON：{error}"))
+        SkerryError::KnowledgeValidation(format!("研究预分析未返回完整 JSON：{error}"))
     })?;
     preview
         .validate(deliverable_type)
-        .map_err(BrainError::KnowledgeValidation)?;
+        .map_err(SkerryError::KnowledgeValidation)?;
     preview.recommended.confirmed = false;
     Ok(preview)
 }
@@ -3732,7 +3732,7 @@ fn parse_task_presentation_spec(
     answer: &str,
     evidence_count: usize,
     task: &KnowledgeTask,
-) -> Result<PresentationSpec, BrainError> {
+) -> Result<PresentationSpec, SkerryError> {
     let spec = parse_presentation_spec(answer, evidence_count)?;
     ensure_task_presentation_theme(&spec, task)?;
     ensure_task_presentation_format(&spec, task)?;
@@ -3772,7 +3772,7 @@ fn is_question_slide_title(title: &str) -> bool {
 fn ensure_task_presentation_format(
     spec: &PresentationSpec,
     task: &KnowledgeTask,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     if !task.brief.confirmed || task.brief.presentation_format == "qa" {
         return Ok(());
     }
@@ -3782,7 +3782,7 @@ fn ensure_task_presentation_format(
         .filter(|slide| is_question_slide_title(&slide.title))
         .count();
     if question_titles * 2 > spec.slides.len() {
-        return Err(BrainError::KnowledgeValidation(format!(
+        return Err(SkerryError::KnowledgeValidation(format!(
             "演示文稿有 {question_titles}/{} 页采用问句标题，但用户确认的是论点式材料；请把多数页面改为对象、关系、条件或有证据的判断，不能把研究子问题逐题搬成幻灯片。若确需问答式讲解，请在创建任务前明确选择问答式编排",
             spec.slides.len()
         )));
@@ -3793,7 +3793,7 @@ fn ensure_task_presentation_format(
 fn ensure_task_presentation_theme(
     spec: &PresentationSpec,
     task: &KnowledgeTask,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     if task.brief.confirmed {
         let expected = match task.brief.presentation_theme.as_str() {
             "midnight" => PresentationTheme::Midnight,
@@ -3801,7 +3801,7 @@ fn ensure_task_presentation_theme(
             _ => PresentationTheme::Editorial,
         };
         if spec.theme != expected {
-            return Err(BrainError::KnowledgeValidation(format!(
+            return Err(SkerryError::KnowledgeValidation(format!(
                 "演示主题必须遵守用户确认的 {}，不能自动换成其他主题",
                 task.brief.presentation_theme,
             )));
@@ -3983,7 +3983,7 @@ fn build_presentation_prompt(
 
 fn build_presentation_repair_prompt(
     prompt: &str,
-    error: &BrainError,
+    error: &SkerryError,
     previous_answer: &str,
 ) -> String {
     let repair = serde_json::json!({
@@ -4083,7 +4083,7 @@ fn collect_markdown_files(
     directory: &Path,
     depth: usize,
     output: &mut Vec<PathBuf>,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     if depth > MAX_SCAN_DEPTH {
         return Ok(());
     }
@@ -4375,7 +4375,7 @@ fn estimate_token_count(content: &str) -> i64 {
     ((cjk as f64 / 2.0) + (non_cjk as f64 / 4.0)).ceil() as i64
 }
 
-fn hash_file(path: &Path) -> Result<String, BrainError> {
+fn hash_file(path: &Path) -> Result<String, SkerryError> {
     let mut file = File::open(path)?;
     let mut hasher = Sha256::new();
     let mut buffer = [0_u8; 64 * 1024];
@@ -4475,13 +4475,13 @@ mod tests {
     }
 
     struct ScriptedPreflightRuntime {
-        responses: Mutex<Vec<Result<String, BrainError>>>,
+        responses: Mutex<Vec<Result<String, SkerryError>>>,
         prompts: Arc<Mutex<Vec<(String, u32)>>>,
     }
 
     #[async_trait]
     impl AgentRuntime for ScriptedPreflightRuntime {
-        async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+        async fn prompt(&self, request: AgentPromptRequest) -> Result<String, SkerryError> {
             let patch = request
                 .patch_paths
                 .iter()
@@ -4513,7 +4513,7 @@ mod tests {
 
     fn preflight_test_service(
         root: &std::path::Path,
-        responses: Vec<Result<String, BrainError>>,
+        responses: Vec<Result<String, SkerryError>>,
         provider_output_limit: u32,
     ) -> PreflightTestFixture {
         let book_path = root.join("preflight-book");
@@ -4598,7 +4598,7 @@ mod tests {
     #[tokio::test]
     async fn test_research_preflight_expands_once_after_max_tokens_and_links_runs() {
         let dir = tempfile::tempdir().unwrap();
-        let error = BrainError::LlmApiError {
+        let error = SkerryError::LlmApiError {
             provider: "deepseek_harness".into(),
             detail: "未返回正文 (stop_reason=max_tokens)".into(),
         };
@@ -4664,7 +4664,7 @@ mod tests {
         }
 
         let dir = tempfile::tempdir().unwrap();
-        let error = BrainError::LlmApiError {
+        let error = SkerryError::LlmApiError {
             provider: "deepseek_harness".into(),
             detail: "HTTP 401 invalid_api_key".into(),
         };
@@ -4680,7 +4680,7 @@ mod tests {
     #[tokio::test]
     async fn test_research_preflight_does_not_replay_max_tokens_at_provider_hard_cap() {
         let dir = tempfile::tempdir().unwrap();
-        let error = BrainError::LlmApiError {
+        let error = SkerryError::LlmApiError {
             provider: "deepseek_harness".into(),
             detail: "未返回正文 (stop_reason=max_tokens)".into(),
         };
@@ -4696,7 +4696,7 @@ mod tests {
     #[tokio::test]
     async fn test_research_preflight_does_not_replay_empty_turn_limit() {
         let dir = tempfile::tempdir().unwrap();
-        let error = BrainError::LlmApiError {
+        let error = SkerryError::LlmApiError {
             provider: "deepseek_harness".into(),
             detail: "DeepSeek Harness 达到请求轮次上限且未返回正文 (stop_reason=max_turn_requests)"
                 .into(),
@@ -4715,7 +4715,7 @@ mod tests {
     #[tokio::test]
     async fn test_research_preflight_empty_answer_recovers_once_without_expanding_budget() {
         let dir = tempfile::tempdir().unwrap();
-        let error = BrainError::LlmApiError {
+        let error = SkerryError::LlmApiError {
             provider: "deepseek_harness".into(),
             detail: "DeepSeek Harness 返回了空回答 (stop_reason=end_turn)".into(),
         };
@@ -4751,7 +4751,7 @@ mod tests {
     #[tokio::test]
     async fn test_save_model_provider_persists_local_file_across_service_restarts() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let db = Arc::new(SqliteStore::new(&dir.path().join("brain.db")).unwrap());
+        let db = Arc::new(SqliteStore::new(&dir.path().join("skerry.db")).unwrap());
         let service = BookWikiService::new(BookWikiStore::new(db.clone()), Arc::new(FakeRuntime));
         let credentials = dir.path().join("model-credentials.json");
 
@@ -4852,16 +4852,16 @@ mod tests {
         struct CountingCredentials(AtomicUsize);
 
         impl ProviderCredentialStore for CountingCredentials {
-            fn get(&self, _: &str) -> Result<Option<String>, BrainError> {
+            fn get(&self, _: &str) -> Result<Option<String>, SkerryError> {
                 self.0.fetch_add(1, Ordering::Relaxed);
                 Ok(Some("fixture-key".into()))
             }
 
-            fn set(&self, _: &str, _: &str) -> Result<(), BrainError> {
+            fn set(&self, _: &str, _: &str) -> Result<(), SkerryError> {
                 Ok(())
             }
 
-            fn delete(&self, _: &str) -> Result<(), BrainError> {
+            fn delete(&self, _: &str) -> Result<(), SkerryError> {
                 Ok(())
             }
         }
@@ -4949,8 +4949,8 @@ mod tests {
             service.save_model_provider(request(original.revision, Some("second-rotation"), false)),
         );
         let (saved, value) = match (first, second) {
-            (Ok(saved), Err(BrainError::KnowledgeValidation(_))) => (saved, "first-rotation"),
-            (Err(BrainError::KnowledgeValidation(_)), Ok(saved)) => (saved, "second-rotation"),
+            (Ok(saved), Err(SkerryError::KnowledgeValidation(_))) => (saved, "first-rotation"),
+            (Err(SkerryError::KnowledgeValidation(_)), Ok(saved)) => (saved, "second-rotation"),
             _ => panic!("exactly one key update should win"),
         };
         assert_eq!(
@@ -4959,7 +4959,7 @@ mod tests {
         );
         assert!(matches!(
             service.runtime_credential(&profile).await,
-            Err(BrainError::KnowledgeConflict(_))
+            Err(SkerryError::KnowledgeConflict(_))
         ));
         profile.provider_config = Some(saved.clone());
         assert_eq!(
@@ -4980,7 +4980,7 @@ mod tests {
         profile.provider_config = Some(cleared);
         assert!(matches!(
             service.runtime_credential(&profile).await,
-            Err(BrainError::KnowledgeValidation(_))
+            Err(SkerryError::KnowledgeValidation(_))
         ));
     }
 
@@ -5612,7 +5612,7 @@ mod tests {
             .unwrap();
         assert!(output.status.success());
         let config = String::from_utf8(output.stdout).unwrap();
-        assert!(config.contains("id: mcp-obsidianbrain-run"));
+        assert!(config.contains("id: mcp-skerry-run"));
         assert!(config.contains("http://127.0.0.1:19988/v1/knowledge/agent-mcp"));
         assert!(config.contains("Bearer dummy-test-only"));
     }
@@ -5779,7 +5779,7 @@ mod tests {
 
         #[async_trait]
         impl AgentRuntime for WorkspaceRuntime {
-            async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+            async fn prompt(&self, request: AgentPromptRequest) -> Result<String, SkerryError> {
                 assert!(request.cwd.is_absolute());
                 assert!(request.cwd.join("knowledge-readonly.patch.yml").is_file());
                 self.0.lock().unwrap().push((request.cwd, request.prompt));
@@ -6044,7 +6044,7 @@ mod tests {
 
     #[async_trait]
     impl AgentRuntime for FakeRuntime {
-        async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+        async fn prompt(&self, request: AgentPromptRequest) -> Result<String, SkerryError> {
             if let Some(answer) = presentation_storyboard::tests::planning_answer(&request.prompt) {
                 return Ok(answer);
             }
@@ -6181,7 +6181,7 @@ mod tests {
 
     #[async_trait]
     impl AgentRuntime for BlockingRuntime {
-        async fn prompt(&self, _request: AgentPromptRequest) -> Result<String, BrainError> {
+        async fn prompt(&self, _request: AgentPromptRequest) -> Result<String, SkerryError> {
             self.started.notify_one();
             std::future::pending().await
         }
@@ -6273,7 +6273,7 @@ mod tests {
         }
         #[async_trait::async_trait]
         impl AgentRuntime for LocalRepairRuntime {
-            async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+            async fn prompt(&self, request: AgentPromptRequest) -> Result<String, SkerryError> {
                 if request.prompt.starts_with("# 演示编排审查") {
                     let candidate = request
                         .prompt
@@ -6284,7 +6284,7 @@ mod tests {
                     if candidate["presentation_spec"].is_object()
                         && !self.interrupted_review.swap(true, Ordering::SeqCst)
                     {
-                        return Err(BrainError::KnowledgeValidation("模拟内容复审中断".into()));
+                        return Err(SkerryError::KnowledgeValidation("模拟内容复审中断".into()));
                     }
                     if candidate["presentation_spec"].is_object()
                         && !self.sent_editorial_issue.swap(true, Ordering::SeqCst)
@@ -6588,8 +6588,8 @@ mod tests {
         });
         assert!(matches!(
             (&first, &second),
-            (Ok(_), Err(BrainError::KnowledgeConflict(_)))
-                | (Err(BrainError::KnowledgeConflict(_)), Ok(_))
+            (Ok(_), Err(SkerryError::KnowledgeConflict(_)))
+                | (Err(SkerryError::KnowledgeConflict(_)), Ok(_))
         ));
         let changed = first.or(second).expect("save one locally edited slide");
         assert_eq!(changed.validation_details["edited_page"], 2);

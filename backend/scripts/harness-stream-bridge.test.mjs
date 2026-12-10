@@ -5,7 +5,7 @@ import { installBridge } from '../plugins/harness-stream-bridge.mjs'
 function setup(now) {
   const hooks = new Map(), frames = []
   installBridge({ on: (name, fn) => hooks.set(name, fn) }, frame => frames.push(frame), now)
-  return { hooks, frames, events: () => frames.map(f => f.params._meta['obsidianbrain/stream']) }
+  return { hooks, frames, events: () => frames.map(f => f.params._meta['skerry/stream']) }
 }
 function frames(s, session, id, chunks) {
   const hook = s.hooks.get('agent/assistant-stream'), agent = { session: { id: session } }

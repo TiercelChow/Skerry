@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::tools::definitions;
 use crate::tools::traits::ToolHandler;
 use crate::AppContext;
@@ -27,17 +27,17 @@ impl ToolHandler for AddCodeRepoHandler {
         "code_repo"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let path = args
             .get("path")
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| BrainError::Internal("缺少必需参数 'path'".to_string()))?;
+            .ok_or_else(|| SkerryError::Internal("缺少必需参数 'path'".to_string()))?;
         let name = args
             .get("name")
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| BrainError::Internal("缺少必需参数 'name'".to_string()))?;
+            .ok_or_else(|| SkerryError::Internal("缺少必需参数 'name'".to_string()))?;
 
         tracing::debug!(path = %path, name = %name, "add_code_repo 调用");
         let repo = ctx.repo_manager.register(path, name)?;
@@ -69,7 +69,7 @@ impl ToolHandler for ListCodeReposHandler {
         "code_repo"
     }
 
-    async fn handle(&self, _args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, _args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         tracing::debug!("list_code_repos 调用");
         let repos = ctx.repo_manager.list()?;
         let repos_json: Vec<Value> = repos
@@ -107,12 +107,12 @@ impl ToolHandler for GetRepoDetailHandler {
         "code_repo"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let name = args
             .get("name")
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| BrainError::Internal("缺少必需参数 'name'".to_string()))?;
+            .ok_or_else(|| SkerryError::Internal("缺少必需参数 'name'".to_string()))?;
 
         tracing::debug!(name = %name, "get_repo_detail 调用");
         let detail = ctx.repo_manager.detail(name)?;
@@ -153,17 +153,17 @@ impl ToolHandler for LinkNoteToRepoHandler {
         "code_repo"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let note_path = args
             .get("note_path")
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| BrainError::Internal("缺少必需参数 'note_path'".to_string()))?;
+            .ok_or_else(|| SkerryError::Internal("缺少必需参数 'note_path'".to_string()))?;
         let repo_name = args
             .get("repo_name")
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| BrainError::Internal("缺少必需参数 'repo_name'".to_string()))?;
+            .ok_or_else(|| SkerryError::Internal("缺少必需参数 'repo_name'".to_string()))?;
 
         tracing::debug!(note_path = %note_path, repo_name = %repo_name, "link_note_to_repo 调用");
         let link = ctx.note_linker.link_note(note_path, repo_name)?;
@@ -194,12 +194,12 @@ impl ToolHandler for GetLinkedNotesHandler {
         "code_repo"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let repo_name = args
             .get("repo_name")
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| BrainError::Internal("缺少必需参数 'repo_name'".to_string()))?;
+            .ok_or_else(|| SkerryError::Internal("缺少必需参数 'repo_name'".to_string()))?;
 
         tracing::debug!(repo_name = %repo_name, "get_linked_notes 调用");
         let notes = ctx.note_linker.get_linked_notes(repo_name)?;
@@ -225,12 +225,12 @@ impl ToolHandler for OpenInVscodeHandler {
         "code_repo"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let name = args
             .get("name")
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| BrainError::Internal("缺少必需参数 'name'".to_string()))?;
+            .ok_or_else(|| SkerryError::Internal("缺少必需参数 'name'".to_string()))?;
 
         tracing::debug!(name = %name, "open_in_vscode 调用");
         let detail = ctx.repo_manager.detail(name)?;

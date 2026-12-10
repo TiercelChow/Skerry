@@ -175,7 +175,7 @@ pub async fn call_tool(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::BrainError;
+    use crate::error::SkerryError;
     use crate::tools::traits::ToolHandler;
     use async_trait::async_trait;
     use axum::body::Body;
@@ -214,7 +214,7 @@ mod tests {
             &self,
             args: Value,
             _ctx: &Arc<crate::AppContext>,
-        ) -> Result<Value, BrainError> {
+        ) -> Result<Value, SkerryError> {
             Ok(args)
         }
     }
@@ -244,7 +244,7 @@ mod tests {
             &self,
             _args: Value,
             _ctx: &Arc<crate::AppContext>,
-        ) -> Result<Value, BrainError> {
+        ) -> Result<Value, SkerryError> {
             Ok(json!({"total_memories": 0}))
         }
     }

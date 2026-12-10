@@ -413,7 +413,7 @@ impl CodeRepoService {
         memory: Arc<MemoryService>,
         config: CodeRepoConfig,
         vault_path: PathBuf,
-    ) -> Result<Self, BrainError> {
+    ) -> Result<Self, SkerryError> {
         let manager = Arc::new(RepoManager::new(
             db.clone(), config.clone(),
         ));
@@ -441,7 +441,7 @@ impl CodeRepoService {
     }
 
     /// 初始化：从 SQLite 加载已注册仓库，恢复文件监控
-    async fn initialize(&self) -> Result<(), BrainError> {
+    async fn initialize(&self) -> Result<(), SkerryError> {
         let repos = self.manager.list_from_db().await?;
         for repo in &repos {
             self.watcher.watch_repo(&repo.name, &repo.path).await?;
@@ -456,30 +456,30 @@ impl CodeRepoService {
 
     pub async fn add_code_repo(
         &self, path: &str, name: &str,
-    ) -> Result<CodeRepo, BrainError> { /* ... */ }
+    ) -> Result<CodeRepo, SkerryError> { /* ... */ }
 
-    pub async fn list_code_repos(&self) -> Result<Vec<RepoCard>, BrainError> { /* ... */ }
+    pub async fn list_code_repos(&self) -> Result<Vec<RepoCard>, SkerryError> { /* ... */ }
 
     pub async fn get_repo_detail(
         &self, name: &str,
-    ) -> Result<RepoDetail, BrainError> { /* ... */ }
+    ) -> Result<RepoDetail, SkerryError> { /* ... */ }
 
     pub async fn link_note_to_repo(
         &self, note_path: &str, repo_name: &str,
-    ) -> Result<NoteRepoLink, BrainError> { /* ... */ }
+    ) -> Result<NoteRepoLink, SkerryError> { /* ... */ }
 
     pub async fn generate_docs(
         &self, repo_name: &str, target_path: Option<&str>,
-    ) -> Result<DocGenerationResult, BrainError> { /* ... */ }
+    ) -> Result<DocGenerationResult, SkerryError> { /* ... */ }
 
     pub async fn open_in_vscode(
         &self, repo_name: &str,
-    ) -> Result<VscodeResult, BrainError> { /* ... */ }
+    ) -> Result<VscodeResult, SkerryError> { /* ... */ }
 
     /// 获取自动关联建议（供其他模块调用）
     pub async fn get_link_suggestions(
         &self, note_path: &str, note_content: &str,
-    ) -> Result<Vec<LinkSuggestion>, BrainError> { /* ... */ }
+    ) -> Result<Vec<LinkSuggestion>, SkerryError> { /* ... */ }
 }
 ```
 
@@ -527,13 +527,13 @@ impl RepoManager {
         name: &str,
         timeline: &TimelineService,
         watcher: &RepoWatcher,
-    ) -> Result<CodeRepo, BrainError> {
+    ) -> Result<CodeRepo, SkerryError> {
         // Step 1: 路径校验
         let abs_path = self.validate_path(path)?;
 
         // Step 2: git2 打开仓库，验证合法性
         let repo = Repository::open(&abs_path).map_err(|e| {
-            BrainError::GitError {
+            SkerryError::GitError {
                 path: abs_path.clone(),
                 detail: format!("无法打开 Git 仓库: {}", e),
             }
@@ -575,7 +575,7 @@ impl RepoManager {
             path: abs_path.to_string_lossy().to_string(),
             registered_at: Utc::now().to_rfc3339(),
             metadata: serde_json::to_string(&metadata)
-                .map_err(|e| BrainError::Internal(e.to_string()))?,
+                .map_err(|e| SkerryError::Internal(e.to_string()))?,
         };
         self.db.insert_code_repo(&row).await?;
 
@@ -614,22 +614,22 @@ impl RepoManager {
     }
 
     /// 路径校验：存在、是目录、转为绝对路径
-    fn validate_path(&self, path: &str) -> Result<PathBuf, BrainError> {
+    fn validate_path(&self, path: &str) -> Result<PathBuf, SkerryError> {
         let p = Path::new(path);
         if !p.exists() {
-            return Err(BrainError::RepoNotFound(p.to_path_buf()));
+            return Err(SkerryError::RepoNotFound(p.to_path_buf()));
         }
         if !p.is_dir() {
-            return Err(BrainError::Internal(format!(
+            return Err(SkerryError::Internal(format!(
                 "路径 '{}' 不是一个目录", path
             )));
         }
         // 规范化为绝对路径
         let abs = std::fs::canonicalize(p)
-            .map_err(|e| BrainError::IoError(e))?;
+            .map_err(|e| SkerryError::IoError(e))?;
         // 检查读权限
         std::fs::read_dir(&abs)
-            .map_err(|_| BrainError::Internal(format!(
+            .map_err(|_| SkerryError::Internal(format!(
                 "无法读取路径 '{}'，请检查目录权限", abs.display()
             )))?;
         Ok(abs)
@@ -638,17 +638,17 @@ impl RepoManager {
     /// 唯一性检查
     async fn check_uniqueness(
         &self, name: &str, path: &PathBuf,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         // 检查名称是否重复
         if let Some(existing) = self.db.get_code_repo_by_name(name).await? {
-            return Err(BrainError::Internal(format!(
+            return Err(SkerryError::Internal(format!(
                 "名称 '{}' 已被仓库 '{}' 使用", name, existing.path
             )));
         }
         // 检查路径是否重复
         let path_str = path.to_string_lossy().to_string();
         if let Some(existing) = self.db.get_code_repo_by_path(&path_str).await? {
-            return Err(BrainError::Internal(format!(
+            return Err(SkerryError::Internal(format!(
                 "路径 '{}' 已注册为仓库 '{}'", path_str, existing.name
             )));
         }
@@ -656,7 +656,7 @@ impl RepoManager {
     }
 
     /// 列表查询：SQLite 读取 + 实时刷新
-    pub async fn list(&self) -> Result<Vec<RepoCard>, BrainError> {
+    pub async fn list(&self) -> Result<Vec<RepoCard>, SkerryError> {
         let rows = self.db.list_code_repos().await?;
         let mut cards = Vec::with_capacity(rows.len());
 
@@ -719,15 +719,15 @@ impl RepoManager {
     }
 
     /// 详情查询：完整 git2 信息提取
-    pub async fn detail(&self, name: &str) -> Result<RepoDetail, BrainError> {
+    pub async fn detail(&self, name: &str) -> Result<RepoDetail, SkerryError> {
         let row = self.db.get_code_repo_by_name(name).await?
-            .ok_or_else(|| BrainError::RepoNotFound(
+            .ok_or_else(|| SkerryError::RepoNotFound(
                 PathBuf::from(name)
             ))?;
 
         let path = PathBuf::from(&row.path);
         let repo = Repository::open(&path).map_err(|e| {
-            BrainError::GitError {
+            SkerryError::GitError {
                 path: path.clone(),
                 detail: format!("仓库路径不可访问: {}", e),
             }
@@ -838,7 +838,7 @@ impl<'a> GitExtractor<'a> {
 
     /// 获取当前分支名
     /// 若处于 detached HEAD 状态，返回 "HEAD (detached)"
-    pub fn current_branch(&self) -> Result<String, BrainError> {
+    pub fn current_branch(&self) -> Result<String, SkerryError> {
         let head = self.repo.head().map_err(|e| self.git_err(e))?;
         if head.is_branch() {
             head.shorthand()
@@ -854,7 +854,7 @@ impl<'a> GitExtractor<'a> {
     }
 
     /// 获取所有本地分支列表
-    pub fn branches(&self) -> Result<Vec<String>, BrainError> {
+    pub fn branches(&self) -> Result<Vec<String>, SkerryError> {
         let branches = self.repo.branches(Some(BranchType::Local))
             .map_err(|e| self.git_err(e))?;
 
@@ -873,7 +873,7 @@ impl<'a> GitExtractor<'a> {
     /// 获取最近 N 条 commit 摘要
     pub fn recent_commits(
         &self, n: usize,
-    ) -> Result<Vec<CommitSummary>, BrainError> {
+    ) -> Result<Vec<CommitSummary>, SkerryError> {
         let mut revwalk = self.repo.revwalk()
             .map_err(|e| self.git_err(e))?;
         revwalk.set_sorting(Sort::TIME)
@@ -902,14 +902,14 @@ impl<'a> GitExtractor<'a> {
     }
 
     /// 获取最新一条 commit
-    pub fn latest_commit(&self) -> Result<Option<CommitSummary>, BrainError> {
+    pub fn latest_commit(&self) -> Result<Option<CommitSummary>, SkerryError> {
         let commits = self.recent_commits(1)?;
         Ok(commits.into_iter().next())
     }
 
     /// 获取总 commit 数（遍历计数，大仓库可能较慢）
     /// 注意：这是近似值，不包含合并 commit 的去重
-    pub fn total_commits(&self) -> Result<usize, BrainError> {
+    pub fn total_commits(&self) -> Result<usize, SkerryError> {
         let mut revwalk = self.repo.revwalk()
             .map_err(|e| self.git_err(e))?;
         revwalk.push_head()
@@ -918,7 +918,7 @@ impl<'a> GitExtractor<'a> {
     }
 
     /// 获取贡献者列表（从最近 N 条 commit 中提取去重）
-    pub fn contributors(&self, sample_size: usize) -> Result<Vec<String>, BrainError> {
+    pub fn contributors(&self, sample_size: usize) -> Result<Vec<String>, SkerryError> {
         let commits = self.recent_commits(sample_size)?;
         let mut authors: Vec<String> = commits.into_iter()
             .map(|c| c.author)
@@ -931,7 +931,7 @@ impl<'a> GitExtractor<'a> {
     // ─── 工作区状态 ────────────────────────────────────────────
 
     /// 快速检测工作区是否有未提交更改
-    pub fn is_dirty(&self) -> Result<bool, BrainError> {
+    pub fn is_dirty(&self) -> Result<bool, SkerryError> {
         let mut opts = StatusOptions::new();
         opts.include_untracked(true)
             .recurse_untracked_dirs(false)  // 不深入 untracked 目录，提速
@@ -943,7 +943,7 @@ impl<'a> GitExtractor<'a> {
     }
 
     /// 详细工作区状态
-    pub fn working_dir_status(&self) -> Result<WorkingDirStatus, BrainError> {
+    pub fn working_dir_status(&self) -> Result<WorkingDirStatus, SkerryError> {
         let mut opts = StatusOptions::new();
         opts.include_untracked(true)
             .recurse_untracked_dirs(false)
@@ -976,7 +976,7 @@ impl<'a> GitExtractor<'a> {
     // ─── 远端信息 ──────────────────────────────────────────────
 
     /// 获取所有远端 URL
-    pub fn remote_urls(&self) -> Result<Vec<String>, BrainError> {
+    pub fn remote_urls(&self) -> Result<Vec<String>, SkerryError> {
         let remotes = self.repo.remotes()
             .map_err(|e| self.git_err(e))?;
         let mut urls = Vec::new();
@@ -995,7 +995,7 @@ impl<'a> GitExtractor<'a> {
     // ─── 元信息 ────────────────────────────────────────────────
 
     /// 获取 HEAD commit hash（完整 40 位）
-    pub fn head_hash(&self) -> Result<String, BrainError> {
+    pub fn head_hash(&self) -> Result<String, SkerryError> {
         let head = self.repo.head().map_err(|e| self.git_err(e))?;
         head.target()
             .map(|oid| oid.to_string())
@@ -1003,7 +1003,7 @@ impl<'a> GitExtractor<'a> {
     }
 
     /// 获取最后活动时间（最新 commit 的时间）
-    pub fn last_activity(&self) -> Result<DateTime<Utc>, BrainError> {
+    pub fn last_activity(&self) -> Result<DateTime<Utc>, SkerryError> {
         match self.latest_commit()? {
             Some(c) => Ok(c.timestamp),
             None => Ok(Utc::now()),
@@ -1012,15 +1012,15 @@ impl<'a> GitExtractor<'a> {
 
     // ─── 辅助方法 ──────────────────────────────────────────────
 
-    fn git_err(&self, e: git2::Error) -> BrainError {
-        BrainError::GitError {
+    fn git_err(&self, e: git2::Error) -> SkerryError {
+        SkerryError::GitError {
             path: self.repo.path().to_path_buf(),
             detail: e.message().to_string(),
         }
     }
 
-    fn internal_err(&self, msg: &str) -> BrainError {
-        BrainError::Internal(msg.to_string())
+    fn internal_err(&self, msg: &str) -> SkerryError {
+        SkerryError::Internal(msg.to_string())
     }
 }
 ```
@@ -1237,11 +1237,11 @@ impl NoteLinker {
         note_path: &str,
         repo_name: &str,
         repo: &CodeRepo,
-    ) -> Result<NoteRepoLink, BrainError> {
+    ) -> Result<NoteRepoLink, SkerryError> {
         // Step 1: 校验笔记文件存在
         let full_path = self.vault_path.join(note_path);
         if !full_path.exists() {
-            return Err(BrainError::NoteNotFound(
+            return Err(SkerryError::NoteNotFound(
                 PathBuf::from(note_path)
             ));
         }
@@ -1281,9 +1281,9 @@ impl NoteLinker {
         &self,
         note_full_path: &Path,
         repo: &CodeRepo,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let mut content = std::fs::read_to_string(note_full_path)
-            .map_err(BrainError::IoError)?;
+            .map_err(SkerryError::IoError)?;
 
         // 检查是否已有该仓库的引用块（防重复）
         if content.contains(&format!("**{}**", repo.name))
@@ -1320,7 +1320,7 @@ impl NoteLinker {
 
         content.push_str(&block);
         std::fs::write(note_full_path, content)
-            .map_err(BrainError::IoError)?;
+            .map_err(SkerryError::IoError)?;
         Ok(())
     }
 
@@ -1330,7 +1330,7 @@ impl NoteLinker {
         note_path: &str,
         note_title: &str,
         note_content: &str,
-    ) -> Result<Vec<LinkSuggestion>, BrainError> {
+    ) -> Result<Vec<LinkSuggestion>, SkerryError> {
         let repos = self.db.list_code_repos().await?;
         let mut suggestions = Vec::new();
 
@@ -1454,7 +1454,7 @@ impl DocGenerator {
         &self,
         repo_name: &str,
         target_path: Option<&str>,
-    ) -> Result<DocGenerationResult, BrainError> {
+    ) -> Result<DocGenerationResult, SkerryError> {
         // Step 1: 获取仓库详情
         let detail = self.manager.detail(repo_name).await?;
 
@@ -1471,7 +1471,7 @@ impl DocGenerator {
         let doc_content = self.llm_client
             .generate(&prompt, 4096)
             .await
-            .map_err(|e| BrainError::LlmApiError {
+            .map_err(|e| SkerryError::LlmApiError {
                 provider: self.llm_client.provider_name(),
                 detail: e.to_string(),
             })?;
@@ -1489,11 +1489,11 @@ impl DocGenerator {
         // 确保目标目录存在
         if let Some(parent) = full_path.parent() {
             std::fs::create_dir_all(parent)
-                .map_err(BrainError::IoError)?;
+                .map_err(SkerryError::IoError)?;
         }
 
         std::fs::write(&full_path, &final_content)
-            .map_err(BrainError::IoError)?;
+            .map_err(SkerryError::IoError)?;
 
         let word_count = final_content.chars().count();
 
@@ -1535,7 +1535,7 @@ impl DocGenerator {
     async fn extract_repo_context(
         &self,
         detail: &RepoDetail,
-    ) -> Result<RepoContext, BrainError> {
+    ) -> Result<RepoContext, SkerryError> {
         // 目录结构（深度限制 3 层）
         let tree = Self::directory_tree(
             &detail.base.path,
@@ -2025,7 +2025,7 @@ impl RepoWatcher {
         &self,
         repo_name: &str,
         repo_path: &Path,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let head_path = repo_path.join(".git").join("HEAD");
         if !head_path.exists() {
             tracing::warn!(
@@ -2172,7 +2172,7 @@ impl SqliteStore {
     /// 插入新仓库记录
     pub async fn insert_code_repo(
         &self, row: &CodeRepoRow,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         self.execute(
             "INSERT INTO code_repos (name, path, registered_at, metadata)
              VALUES (?1, ?2, ?3, ?4)",
@@ -2183,7 +2183,7 @@ impl SqliteStore {
     /// 按名称查询仓库
     pub async fn get_code_repo_by_name(
         &self, name: &str,
-    ) -> Result<Option<CodeRepoRow>, BrainError> {
+    ) -> Result<Option<CodeRepoRow>, SkerryError> {
         self.query_optional(
             "SELECT name, path, registered_at, metadata
              FROM code_repos WHERE name = ?1",
@@ -2194,7 +2194,7 @@ impl SqliteStore {
     /// 按路径查询仓库（用于去重检查）
     pub async fn get_code_repo_by_path(
         &self, path: &str,
-    ) -> Result<Option<CodeRepoRow>, BrainError> {
+    ) -> Result<Option<CodeRepoRow>, SkerryError> {
         self.query_optional(
             "SELECT name, path, registered_at, metadata
              FROM code_repos WHERE path = ?1",
@@ -2205,7 +2205,7 @@ impl SqliteStore {
     /// 列出所有仓库
     pub async fn list_code_repos(
         &self,
-    ) -> Result<Vec<CodeRepoRow>, BrainError> {
+    ) -> Result<Vec<CodeRepoRow>, SkerryError> {
         self.query_all(
             "SELECT name, path, registered_at, metadata
              FROM code_repos ORDER BY registered_at DESC",
@@ -2216,7 +2216,7 @@ impl SqliteStore {
     /// 更新仓库元数据缓存
     pub async fn update_repo_metadata(
         &self, name: &str, metadata_json: &str,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         self.execute(
             "UPDATE code_repos SET metadata = ?1 WHERE name = ?2",
             params![metadata_json, name],
@@ -2226,7 +2226,7 @@ impl SqliteStore {
     /// 删除仓库
     pub async fn delete_code_repo(
         &self, name: &str,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         self.execute(
             "DELETE FROM code_repos WHERE name = ?1",
             params![name],
@@ -2241,7 +2241,7 @@ impl SqliteStore {
         note_path: &str,
         repo_name: &str,
         linked_at: &str,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         self.execute(
             "INSERT OR IGNORE INTO note_repo_links
              (note_path, repo_name, linked_at)
@@ -2255,7 +2255,7 @@ impl SqliteStore {
         &self,
         note_path: &str,
         repo_name: &str,
-    ) -> Result<Option<NoteRepoLinkRow>, BrainError> {
+    ) -> Result<Option<NoteRepoLinkRow>, SkerryError> {
         self.query_optional(
             "SELECT note_path, repo_name, linked_at
              FROM note_repo_links
@@ -2267,7 +2267,7 @@ impl SqliteStore {
     /// 获取仓库关联的所有笔记
     pub async fn get_linked_notes(
         &self, repo_name: &str,
-    ) -> Result<Vec<String>, BrainError> {
+    ) -> Result<Vec<String>, SkerryError> {
         let rows = self.query_all(
             "SELECT note_path FROM note_repo_links
              WHERE repo_name = ?1",
@@ -2279,7 +2279,7 @@ impl SqliteStore {
     /// 统计仓库关联的笔记数
     pub async fn count_note_links(
         &self, repo_name: &str,
-    ) -> Result<usize, BrainError> {
+    ) -> Result<usize, SkerryError> {
         self.query_scalar(
             "SELECT COUNT(*) FROM note_repo_links
              WHERE repo_name = ?1",
@@ -2295,10 +2295,10 @@ impl SqliteStore {
 
 ### 6.1 错误类型扩展 (`src/error.rs`)
 
-CodeRepo 模块复用顶层设计中定义的 `BrainError`，主要使用以下变体：
+CodeRepo 模块复用顶层设计中定义的 `SkerryError`，主要使用以下变体：
 
 ```rust
-pub enum BrainError {
+pub enum SkerryError {
     // ─── 代码仓相关 ──────────────────────────────
     /// 仓库路径不存在
     RepoNotFound(PathBuf),
@@ -3015,7 +3015,7 @@ pub async fn handle_open_in_vscode(
 
 // ─── 辅助函数 ──────────────────────────────────
 
-fn error_response(tool: &str, e: &BrainError) -> (StatusCode, Json<serde_json::Value>) {
+fn error_response(tool: &str, e: &SkerryError) -> (StatusCode, Json<serde_json::Value>) {
     (
         StatusCode::OK,
         Json(serde_json::json!({
@@ -3030,29 +3030,29 @@ fn error_response(tool: &str, e: &BrainError) -> (StatusCode, Json<serde_json::V
     )
 }
 
-fn error_code(e: &BrainError) -> &'static str {
+fn error_code(e: &SkerryError) -> &'static str {
     match e {
-        BrainError::RepoNotFound(_) => "REPO_NOT_FOUND",
-        BrainError::NoteNotFound(_) => "NOTE_NOT_FOUND",
-        BrainError::GitError { .. } => "GIT_ERROR",
-        BrainError::LlmApiError { .. } => "LLM_API_ERROR",
-        BrainError::IoError(_) => "IO_ERROR",
-        BrainError::Internal(msg) if msg.contains("已被") => "NAME_DUPLICATED",
-        BrainError::Internal(msg) if msg.contains("已注册") => "PATH_DUPLICATED",
-        BrainError::Internal(msg) if msg.contains("权限") => "PERMISSION_DENIED",
+        SkerryError::RepoNotFound(_) => "REPO_NOT_FOUND",
+        SkerryError::NoteNotFound(_) => "NOTE_NOT_FOUND",
+        SkerryError::GitError { .. } => "GIT_ERROR",
+        SkerryError::LlmApiError { .. } => "LLM_API_ERROR",
+        SkerryError::IoError(_) => "IO_ERROR",
+        SkerryError::Internal(msg) if msg.contains("已被") => "NAME_DUPLICATED",
+        SkerryError::Internal(msg) if msg.contains("已注册") => "PATH_DUPLICATED",
+        SkerryError::Internal(msg) if msg.contains("权限") => "PERMISSION_DENIED",
         _ => "INTERNAL_ERROR",
     }
 }
 
-fn error_suggestion(e: &BrainError) -> String {
+fn error_suggestion(e: &SkerryError) -> String {
     match e {
-        BrainError::RepoNotFound(_) =>
+        SkerryError::RepoNotFound(_) =>
             "请检查路径是否正确，可使用 add_code_repo 重新注册".into(),
-        BrainError::NoteNotFound(_) =>
+        SkerryError::NoteNotFound(_) =>
             "请确认笔记路径为 vault 内的相对路径".into(),
-        BrainError::GitError { .. } =>
+        SkerryError::GitError { .. } =>
             "请确认路径为合法的 Git 仓库".into(),
-        BrainError::LlmApiError { .. } =>
+        SkerryError::LlmApiError { .. } =>
             "请稍后重试，或检查 LLM API 配置".into(),
         _ => String::new(),
     }

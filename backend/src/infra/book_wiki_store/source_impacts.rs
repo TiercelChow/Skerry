@@ -3,10 +3,10 @@
 use chrono::Utc;
 use rusqlite::{params, Connection};
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::models::book_wiki::KnowledgeSourceImpact;
 
-pub(crate) fn backfill_source_impacts(conn: &Connection) -> Result<(), BrainError> {
+pub(crate) fn backfill_source_impacts(conn: &Connection) -> Result<(), SkerryError> {
     let bases = {
         let mut stmt = conn.prepare("SELECT id FROM knowledge_bases")?;
         let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
@@ -24,7 +24,7 @@ pub(super) fn refresh_source_impacts(
     conn: &Connection,
     base: &str,
     now: &str,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     // UNION (not UNION ALL) makes dependency cycles finite. Only explicit
     // dependency edges propagate; a comparison/support link is not a dependency.
     conn.execute("WITH RECURSIVE affected(entry_id,source_document_id,previous_version_id,current_version_id,root_entry_id,reason) AS (
@@ -88,7 +88,7 @@ pub(super) fn refresh_source_impacts(
 pub(super) fn affected_entries(
     conn: &Connection,
     base: &str,
-) -> Result<(i64, Vec<String>), BrainError> {
+) -> Result<(i64, Vec<String>), SkerryError> {
     let count = conn.query_row("SELECT COUNT(DISTINCT i.entry_id) FROM knowledge_source_impacts i
         JOIN knowledge_entries ke ON ke.id=i.entry_id WHERE i.knowledge_base_id=?1 AND i.resolved_at IS NULL AND ke.status<>'archived'",[base],|row|row.get(0))?;
     let mut stmt = conn.prepare("SELECT DISTINCT i.entry_id FROM knowledge_source_impacts i
@@ -97,7 +97,7 @@ pub(super) fn affected_entries(
     Ok((count, rows.collect::<Result<Vec<_>, _>>()?))
 }
 
-pub(super) fn entry_impact_count(conn: &Connection, entry: &str) -> Result<i64, BrainError> {
+pub(super) fn entry_impact_count(conn: &Connection, entry: &str) -> Result<i64, SkerryError> {
     Ok(conn.query_row(
         "SELECT COUNT(*) FROM knowledge_source_impacts WHERE entry_id=?1 AND resolved_at IS NULL",
         [entry],
@@ -108,7 +108,7 @@ pub(super) fn entry_impact_count(conn: &Connection, entry: &str) -> Result<i64, 
 pub(super) fn entry_impacts(
     conn: &Connection,
     entry: &str,
-) -> Result<Vec<KnowledgeSourceImpact>, BrainError> {
+) -> Result<Vec<KnowledgeSourceImpact>, SkerryError> {
     let mut stmt = conn.prepare("SELECT i.source_document_id,sd.relative_path,i.previous_version_id,i.current_version_id,i.reason,
         CASE WHEN i.root_entry_id<>i.entry_id THEN i.root_entry_id END,
         CASE WHEN i.root_entry_id<>i.entry_id THEN substr(root.title,1,240) END,i.detected_at

@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::models::timeline::{
     BrowseTimelineRequest, GetTimelineRequest, MemoCreateRequest, MemoQuery,
 };
@@ -30,18 +30,18 @@ impl ToolHandler for GetTimelineHandler {
         "timeline"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let start_date = args
             .get("start_date")
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| BrainError::Internal("缺少必需参数 'start_date'".to_string()))?
+            .ok_or_else(|| SkerryError::Internal("缺少必需参数 'start_date'".to_string()))?
             .to_string();
         let end_date = args
             .get("end_date")
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| BrainError::Internal("缺少必需参数 'end_date'".to_string()))?
+            .ok_or_else(|| SkerryError::Internal("缺少必需参数 'end_date'".to_string()))?
             .to_string();
 
         let request = GetTimelineRequest {
@@ -116,11 +116,11 @@ impl ToolHandler for CreateMemoHandler {
         "timeline"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let content = args
             .get("content")
             .and_then(|v| v.as_str())
-            .ok_or_else(|| BrainError::MemoValidation("缺少 content".into()))?
+            .ok_or_else(|| SkerryError::MemoValidation("缺少 content".into()))?
             .to_string();
 
         let images: Vec<String> = args
@@ -179,7 +179,7 @@ impl ToolHandler for BrowseTimelineHandler {
         "timeline"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let start_date = args
             .get("start_date")
             .and_then(|v| v.as_str())
@@ -242,12 +242,12 @@ impl ToolHandler for SearchMemosHandler {
         "timeline"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let query = args
             .get("query")
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| BrainError::Internal("缺少必需参数 'query'".to_string()))?
+            .ok_or_else(|| SkerryError::Internal("缺少必需参数 'query'".to_string()))?
             .to_string();
 
         let start_date = args
@@ -318,7 +318,7 @@ impl ToolHandler for GetMemoStatsHandler {
         "timeline"
     }
 
-    async fn handle(&self, _args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, _args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let total = ctx.memo_manager.count_memos()?;
         Ok(json!({
             "total_memos": total,
@@ -345,7 +345,7 @@ impl ToolHandler for UpdateMemoHandler {
         schema["required"] = json!(["memo_id", "expected_revision", "content", "images", "tags"]);
         schema
     }
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let request = MemoCreateRequest {
             content: args["content"].as_str().unwrap_or_default().into(),
             images: strings(&args["images"])?,
@@ -359,7 +359,7 @@ impl ToolHandler for UpdateMemoHandler {
                 request,
             )
             .await?;
-        serde_json::to_value(memo).map_err(|e| BrainError::Internal(e.to_string()))
+        serde_json::to_value(memo).map_err(|e| SkerryError::Internal(e.to_string()))
     }
 }
 
@@ -378,7 +378,7 @@ impl ToolHandler for DeleteMemoHandler {
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{"memo_id":{"type":"string","minLength":1},"expected_revision":{"type":"integer","minimum":1}},"required":["memo_id","expected_revision"],"additionalProperties":false})
     }
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let pending = ctx
             .memo_manager
             .delete_memo(
@@ -405,9 +405,9 @@ impl ToolHandler for TimelineStorageHandler {
     fn input_schema(&self) -> Value {
         definitions::get_memo_stats_schema()
     }
-    async fn handle(&self, _args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, _args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let mut value = serde_json::to_value(ctx.memo_manager.images.stats().await?)
-            .map_err(|e| BrainError::Internal(e.to_string()))?;
+            .map_err(|e| SkerryError::Internal(e.to_string()))?;
         value["legacy_directory"] = json!(ctx
             .db
             .get_state("timeline_legacy_directory")?
@@ -431,11 +431,11 @@ impl ToolHandler for ImportTimelineImagesHandler {
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{"directory":{"type":"string","minLength":1}},"required":["directory"],"additionalProperties":false})
     }
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let directory =
             std::path::Path::new(args["directory"].as_str().unwrap_or_default()).canonicalize()?;
         if !directory.is_dir() {
-            return Err(BrainError::MemoValidation("请选择旧库根目录".into()));
+            return Err(SkerryError::MemoValidation("请选择旧库根目录".into()));
         }
         ctx.db.set_state(
             "timeline_legacy_directory",
@@ -446,7 +446,7 @@ impl ToolHandler for ImportTimelineImagesHandler {
             .images
             .import_referenced(&directory)
             .await?;
-        serde_json::to_value(report).map_err(|e| BrainError::Internal(e.to_string()))
+        serde_json::to_value(report).map_err(|e| SkerryError::Internal(e.to_string()))
     }
 }
 
@@ -465,7 +465,7 @@ impl ToolHandler for DiscardMemoImagesHandler {
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{"paths":{"type":"array","maxItems":9,"items":{"type":"string"}}},"required":["paths"],"additionalProperties":false})
     }
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         Ok(
             json!({"pending_cleanup":ctx.memo_manager.images.discard(&strings(&args["paths"])?).await?}),
         )
@@ -487,12 +487,12 @@ impl ToolHandler for ClearTimelineImageCacheHandler {
     fn input_schema(&self) -> Value {
         definitions::get_memo_stats_schema()
     }
-    async fn handle(&self, _args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, _args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         ctx.memo_manager.images.clear_cache().await?;
         Ok(json!({"cleared":true}))
     }
 }
 
-fn strings(value: &Value) -> Result<Vec<String>, BrainError> {
-    serde_json::from_value(value.clone()).map_err(|e| BrainError::MemoValidation(e.to_string()))
+fn strings(value: &Value) -> Result<Vec<String>, SkerryError> {
+    serde_json::from_value(value.clone()).map_err(|e| SkerryError::MemoValidation(e.to_string()))
 }

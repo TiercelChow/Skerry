@@ -232,8 +232,8 @@ pub(super) fn output_contract(phase: &str) -> Option<Value> {
     })
 }
 
-fn validation(message: &str) -> BrainError {
-    BrainError::KnowledgeValidation(format!("报告写作：{message}"))
+fn validation(message: &str) -> SkerryError {
+    SkerryError::KnowledgeValidation(format!("报告写作：{message}"))
 }
 
 fn chapter_body_capacity(profile: &RuntimeProfile) -> u32 {
@@ -242,7 +242,7 @@ fn chapter_body_capacity(profile: &RuntimeProfile) -> u32 {
 }
 
 impl WritingOutline {
-    fn validate_total_budget(&self, planned_body: u32) -> Result<(), BrainError> {
+    fn validate_total_budget(&self, planned_body: u32) -> Result<(), SkerryError> {
         let allocated = self
             .chapters
             .iter()
@@ -255,7 +255,7 @@ impl WritingOutline {
         Ok(())
     }
 
-    fn validate(&self, plan: &ResearchPlan, body_capacity: u32) -> Result<(), BrainError> {
+    fn validate(&self, plan: &ResearchPlan, body_capacity: u32) -> Result<(), SkerryError> {
         if !(1..=MAX_CHAPTERS).contains(&self.chapters.len()) {
             return Err(validation(&format!(
                 "chapters 需要 1 至 {MAX_CHAPTERS} 个有阅读职责的章节，当前 {} 个",
@@ -409,7 +409,7 @@ fn manuscript_body_budget(
     outline: &WritingOutline,
     chapters: &[(String, String, ResearchChapter)],
     rewritten: &HashSet<String>,
-) -> Result<ManuscriptBodyBudget, BrainError> {
+) -> Result<ManuscriptBodyBudget, SkerryError> {
     let mut budgets = Vec::with_capacity(chapters.len());
     for (id, _, chapter) in chapters {
         let brief = outline
@@ -551,7 +551,7 @@ fn editorial_fingerprint(
     hash_text(&json!({"outline":outline,"chapters":chapters,"body_budget":budget,"reader_contract":reader,"editorial_policy":policy}).to_string())
 }
 
-fn validate_internal_text(path: &str, value: &str, limit: usize) -> Result<(), BrainError> {
+fn validate_internal_text(path: &str, value: &str, limit: usize) -> Result<(), SkerryError> {
     let actual = value.chars().count();
     if value.trim().is_empty() || actual > limit || value.contains('\0') {
         return Err(validation(&format!(
@@ -573,7 +573,7 @@ fn outline_field_constraints() -> Value {
 }
 
 impl EditorialReview {
-    fn validate(&self, chapters: &[(String, String, ResearchChapter)]) -> Result<(), BrainError> {
+    fn validate(&self, chapters: &[(String, String, ResearchChapter)]) -> Result<(), SkerryError> {
         let checks = [
             &self.checks.goal_alignment,
             &self.checks.argument_flow,
@@ -647,7 +647,7 @@ fn prose(value: &str, limit: usize) -> bool {
 fn validate_chapter_edits(
     edits: &[ChapterEdit],
     chapters: &[(String, String, ResearchChapter)],
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     if edits.len() != chapters.len() {
         return Err(validation("全文编辑必须保留每个已经成稿的章节"));
     }
@@ -669,7 +669,7 @@ fn validate_chapter_edits(
 fn edited_chapters(
     edits: &[ChapterEdit],
     chapters: &[(String, String, ResearchChapter)],
-) -> Result<Vec<(String, ResearchChapter)>, BrainError> {
+) -> Result<Vec<(String, ResearchChapter)>, SkerryError> {
     validate_chapter_edits(edits, chapters)?;
     if edits.iter().any(ChapterEdit::needs_rewrite) {
         return Err(validation(
@@ -709,7 +709,7 @@ fn editorial_reader_scope(
     outline: &WritingOutline,
     chapters: &[(String, String, ResearchChapter)],
     manifest: &Value,
-) -> Result<Value, BrainError> {
+) -> Result<Value, SkerryError> {
     let notes = manifest["sections"]
         .as_array()
         .ok_or_else(|| validation("全篇编辑缺少取证身份与版本目录"))?;
@@ -739,12 +739,12 @@ fn editorial_manuscript(chapters: &[(String, String, ResearchChapter)]) -> Value
     })).collect::<Vec<_>>())
 }
 
-fn editorial_capacity_error(error: &BrainError) -> BrainError {
+fn editorial_capacity_error(error: &SkerryError) -> SkerryError {
     match error {
-        BrainError::KnowledgeValidation(_) => validation(&format!(
+        SkerryError::KnowledgeValidation(_) => validation(&format!(
             "(research_editorial_input_limit) 完整正文无法放入当前模型的全篇编辑输入；未用摘要冒充全文检查。大纲和已写章节已保存，请提高实际上下文容量后恢复。原原因：{error}"
         )),
-        _ => BrainError::Internal(format!("准备全篇编辑输入失败：{error}")),
+        _ => SkerryError::Internal(format!("准备全篇编辑输入失败：{error}")),
     }
 }
 
@@ -807,7 +807,7 @@ pub(super) fn chapter_was_wholly_rewritten(
     generation: &str,
     chapter_id: &str,
     run: &str,
-) -> Result<bool, BrainError> {
+) -> Result<bool, SkerryError> {
     let base = store.get_task(task)?.knowledge_base_id;
     let original_slot = format!("chapter:{chapter_id}");
     let edited_slot = format!("{original_slot}:edit:");
@@ -815,7 +815,7 @@ pub(super) fn chapter_was_wholly_rewritten(
     let mut visited = HashSet::new();
     for _ in 0..256 {
         if !visited.insert(next.clone()) {
-            return Err(BrainError::KnowledgeConflict(
+            return Err(SkerryError::KnowledgeConflict(
                 "章节修订来源出现循环，原稿保留".into(),
             ));
         }
@@ -826,7 +826,7 @@ pub(super) fn chapter_was_wholly_rewritten(
             || current.input["knowledge_task_id"].as_str() != Some(task)
             || checkpoint["generation"].as_str() != Some(generation)
         {
-            return Err(BrainError::KnowledgeConflict(
+            return Err(SkerryError::KnowledgeConflict(
                 "章节修订来源的任务、代次或状态不一致，原稿保留".into(),
             ));
         }
@@ -841,13 +841,13 @@ pub(super) fn chapter_was_wholly_rewritten(
             None if slot == original_slot => return Ok(false),
             None if slot.starts_with(&edited_slot) => return Ok(true),
             _ => {
-                return Err(BrainError::KnowledgeConflict(
+                return Err(SkerryError::KnowledgeConflict(
                     "章节修订来源缺少完整的写作身份，原稿保留".into(),
                 ))
             }
         }
     }
-    Err(BrainError::KnowledgeConflict(
+    Err(SkerryError::KnowledgeConflict(
         "章节修订来源过长，无法安全确认篇幅状态，原稿保留".into(),
     ))
 }
@@ -866,7 +866,7 @@ impl ReportAuthor<'_> {
         checkpoint: &ResearchAuthorCheckpoint,
         body_tokens: u32,
         mut payload: Value,
-    ) -> Result<ResearchPhase<'_>, BrainError> {
+    ) -> Result<ResearchPhase<'_>, SkerryError> {
         let profile = if matches!(
             phase,
             "report_argument_review" | "report_editorial_review" | "report_patch"
@@ -945,7 +945,7 @@ impl ReportAuthor<'_> {
         })
     }
 
-    fn extra_input(&self, phase: &ResearchPhase<'_>) -> Result<u64, BrainError> {
+    fn extra_input(&self, phase: &ResearchPhase<'_>) -> Result<u64, SkerryError> {
         let (prompt, _) = self.service.research_phase_prompt(phase)?;
         Ok(phase
             .resources
@@ -954,7 +954,7 @@ impl ReportAuthor<'_> {
             .saturating_sub(EDIT_INPUT_RESERVE))
     }
 
-    async fn outline(&self) -> Result<ApprovedWritingOutline, BrainError> {
+    async fn outline(&self) -> Result<ApprovedWritingOutline, SkerryError> {
         if let Some((outline, review)) = self
             .service
             .store
@@ -1000,7 +1000,7 @@ impl ReportAuthor<'_> {
                     json!({"candidate_outline":outline}),
                 )?;
                 self.extra_input(&phase).map_err(|error|match error {
-                    BrainError::KnowledgeValidation(_)=>validation(&format!("(research_outline_review_input_limit) 候选大纲无法放入当前审查容量；取证与候选已保存，尚未开始正文，请调整实际模型容量后恢复。原原因：{error}")),
+                    SkerryError::KnowledgeValidation(_)=>validation(&format!("(research_outline_review_input_limit) 候选大纲无法放入当前审查容量；取证与候选已保存，尚未开始正文，请调整实际模型容量后恢复。原原因：{error}")),
                     other=>other,
                 })?;
                 self.service
@@ -1040,7 +1040,7 @@ impl ReportAuthor<'_> {
     async fn outline_candidate(
         &self,
         revision: Option<(&str, &WritingOutline, &OutlineReview)>,
-    ) -> Result<WritingOutline, BrainError> {
+    ) -> Result<WritingOutline, SkerryError> {
         let checkpoint = self.checkpoint(revision.map_or_else(
             || "outline".to_owned(),
             |(hash, _, _)| format!("outline:edit:{hash}"),
@@ -1099,7 +1099,7 @@ impl ReportAuthor<'_> {
         index: usize,
         previous: Option<&ResearchChapter>,
         revision: Option<(&str, &ChapterEdit, &str, &ResearchChapter)>,
-    ) -> Result<(String, ResearchChapter), BrainError> {
+    ) -> Result<(String, ResearchChapter), SkerryError> {
         let chapter = &outline.chapters[index];
         let checkpoint = self.checkpoint(match revision {
             Some((review_hash, _, _, _)) => format!("chapter:{}:edit:{review_hash}", chapter.id),
@@ -1225,7 +1225,7 @@ impl ReportAuthor<'_> {
         source_run: &str,
         current: &ResearchChapter,
         edit: &ChapterEdit,
-    ) -> Result<(String, ResearchChapter), BrainError> {
+    ) -> Result<(String, ResearchChapter), SkerryError> {
         let instructions = edit.rewrite_instructions();
         let tokens = (1000 + instructions.len() as u32 * 240)
             .min(8192)
@@ -1288,7 +1288,7 @@ impl ReportAuthor<'_> {
     async fn review_arguments(
         &self,
         chapters: &[(String, String, ResearchChapter)],
-    ) -> Result<ArgumentReview, BrainError> {
+    ) -> Result<ArgumentReview, SkerryError> {
         use argument_review::ReviewScope;
         if chapters.len() == 1 {
             return self
@@ -1319,7 +1319,7 @@ impl ReportAuthor<'_> {
         &self,
         chapters: &[(String, String, ResearchChapter)],
         kind: argument_review::ReviewScope,
-    ) -> Result<ArgumentReview, BrainError> {
+    ) -> Result<ArgumentReview, SkerryError> {
         let mut scope = kind.input(chapters);
         let fingerprint = hash_text(
             &json!({
@@ -1380,7 +1380,7 @@ impl ReportAuthor<'_> {
         &self,
         chapters: &[(String, String, ResearchChapter)],
         outline: &WritingOutline,
-    ) -> Result<Option<(String, EditorialDecision)>, BrainError> {
+    ) -> Result<Option<(String, EditorialDecision)>, SkerryError> {
         let manuscript_hash =
             hash_text(&json!({"outline":outline,"chapters":chapters}).to_string());
         let mut rewritten = HashSet::new();
@@ -1495,7 +1495,7 @@ impl BookWikiService {
         profile: &RuntimeProfile,
         plan: &ResearchPlan,
         requested_body: u32,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         if chapter_body_capacity(profile) < MIN_CHAPTER_BODY {
             return Err(validation("(research_author_output_limit) 当前模型的单次正文容量不足以完成最小报告章节；已完成取证保留，请提高输出容量后恢复"));
         }

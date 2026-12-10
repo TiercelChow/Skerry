@@ -9,7 +9,7 @@ use serde_json::json;
 
 use super::topic_pages::{citation_numbers, topic_output_budget};
 use super::{estimated_tokens, model_json, BookWikiService};
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::infra::book_wiki_store::{
     knowledge_search_terms, topic_review_snapshot, AgentRunCitation,
 };
@@ -70,7 +70,7 @@ struct SuggestedLocation {
 }
 
 impl BookWikiService {
-    pub fn topic_review_status(&self, base_id: &str) -> Result<TopicReviewStatus, BrainError> {
+    pub fn topic_review_status(&self, base_id: &str) -> Result<TopicReviewStatus, SkerryError> {
         self.store.get_base(base_id)?;
         let pages = self.store.topic_review_pages(base_id)?;
         let snapshot = topic_review_snapshot(&pages);
@@ -84,7 +84,10 @@ impl BookWikiService {
         Ok(TopicReviewStatus { suspected, latest })
     }
 
-    pub async fn review_wiki_topics(&self, base_id: &str) -> Result<TopicReviewReport, BrainError> {
+    pub async fn review_wiki_topics(
+        &self,
+        base_id: &str,
+    ) -> Result<TopicReviewReport, SkerryError> {
         let base = self.store.get_active_base(base_id)?;
         let pages = self.store.topic_review_pages(base_id)?;
         let snapshot = topic_review_snapshot(&pages);
@@ -152,7 +155,7 @@ impl BookWikiService {
             }
         }
         if selected.is_empty() {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "当前没有可核对的已发布主题正文".into(),
             ));
         }
@@ -186,7 +189,7 @@ impl BookWikiService {
     fn topic_review_material<'a>(
         &self,
         pages: &'a [TopicReviewPage],
-    ) -> Result<Vec<PageMaterial<'a>>, BrainError> {
+    ) -> Result<Vec<PageMaterial<'a>>, SkerryError> {
         pages
             .iter()
             .filter(|page| !page.stale)
@@ -426,12 +429,14 @@ pub(super) fn review_excerpt(claim: &str, evidence: &str) -> String {
 fn parse_review(
     raw: &str,
     passages: &[(&Passage<'_>, String)],
-) -> Result<Vec<TopicReviewIssue>, BrainError> {
+) -> Result<Vec<TopicReviewIssue>, SkerryError> {
     let (value, _) = model_json::single_json_object(raw)?;
-    let result: ReviewOutput = serde_json::from_value(value)
-        .map_err(|error| BrainError::KnowledgeValidation(format!("体检结果格式不正确：{error}")))?;
-    let invalid =
-        || BrainError::KnowledgeValidation("体检结果使用了不对应的正文编号、引文或问题类型".into());
+    let result: ReviewOutput = serde_json::from_value(value).map_err(|error| {
+        SkerryError::KnowledgeValidation(format!("体检结果格式不正确：{error}"))
+    })?;
+    let invalid = || {
+        SkerryError::KnowledgeValidation("体检结果使用了不对应的正文编号、引文或问题类型".into())
+    };
     if result.issues.len() > 12 {
         return Err(invalid());
     }

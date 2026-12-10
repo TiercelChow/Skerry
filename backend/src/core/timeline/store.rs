@@ -4,7 +4,7 @@ use chrono::{NaiveDate, Utc};
 use std::sync::Arc;
 use uuid::Uuid;
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::infra::sqlite_store::SqliteStore;
 use crate::models::timeline::*;
 
@@ -20,11 +20,11 @@ impl TimelineStore {
     }
 
     /// 插入事件
-    pub fn insert_event(&self, event: &TimelineEvent) -> Result<(), BrainError> {
+    pub fn insert_event(&self, event: &TimelineEvent) -> Result<(), SkerryError> {
         let tags_json = serde_json::to_string(&event.tags)
-            .map_err(|e| BrainError::Internal(format!("序列化 tags 失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("序列化 tags 失败: {e}")))?;
         let paths_json = serde_json::to_string(&event.related_paths)
-            .map_err(|e| BrainError::Internal(format!("序列化 paths 失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("序列化 paths 失败: {e}")))?;
 
         self.db.insert_timeline_event(
             &event.id.to_string(),
@@ -40,7 +40,7 @@ impl TimelineStore {
     }
 
     /// 批量插入事件
-    pub fn insert_events(&self, events: &[TimelineEvent]) -> Result<usize, BrainError> {
+    pub fn insert_events(&self, events: &[TimelineEvent]) -> Result<usize, SkerryError> {
         let mut count = 0;
         for event in events {
             self.insert_event(event)?;
@@ -54,7 +54,7 @@ impl TimelineStore {
         &self,
         start_date: &str,
         end_date: &str,
-    ) -> Result<Vec<TimelineEvent>, BrainError> {
+    ) -> Result<Vec<TimelineEvent>, SkerryError> {
         let rows = self.db.get_timeline_events(start_date, end_date)?;
         let mut events = Vec::new();
 
@@ -85,7 +85,7 @@ impl TimelineStore {
         &self,
         start_date: &str,
         end_date: &str,
-    ) -> Result<Vec<DailyEvents>, BrainError> {
+    ) -> Result<Vec<DailyEvents>, SkerryError> {
         let events = self.get_events(start_date, end_date)?;
         let mut daily_map: std::collections::BTreeMap<String, Vec<TimelineEvent>> =
             std::collections::BTreeMap::new();
@@ -112,7 +112,7 @@ impl TimelineStore {
     }
 
     /// 删除指定日期之前的事件
-    pub fn delete_before(&self, before_date: &str) -> Result<usize, BrainError> {
+    pub fn delete_before(&self, before_date: &str) -> Result<usize, SkerryError> {
         self.db.delete_timeline_events_before(before_date)
     }
 
@@ -121,7 +121,7 @@ impl TimelineStore {
         &self,
         start_date: &str,
         end_date: &str,
-    ) -> Result<TimelineStatistics, BrainError> {
+    ) -> Result<TimelineStatistics, SkerryError> {
         let events = self.get_events(start_date, end_date)?;
         let total_events = events.len();
 

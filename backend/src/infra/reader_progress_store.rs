@@ -1,6 +1,6 @@
 //! Atomic single-book reading updates. No filesystem access or book-list replacement.
 use crate::{
-    error::BrainError,
+    error::SkerryError,
     infra::sqlite_store::SqliteStore,
     models::book_wiki::{BookProgress, ReaderFileKind, ReaderFileProgress, ReaderProgressState},
 };
@@ -14,13 +14,13 @@ pub struct ReaderProgressStore {
     db: Arc<SqliteStore>,
 }
 
-fn invalid(detail: &str) -> BrainError {
-    BrainError::KnowledgeValidation(format!("阅读状态：{detail}"))
+fn invalid(detail: &str) -> SkerryError {
+    SkerryError::KnowledgeValidation(format!("阅读状态：{detail}"))
 }
 
 // Lexical paths: readers also store Windows paths when the service runs on Windows.
 // Never resolve symlinks or touch the source to save a reading position.
-fn normalized(path: &str) -> Result<String, BrainError> {
+fn normalized(path: &str) -> Result<String, SkerryError> {
     if path.is_empty() || path.len() > 8192 || path.contains('\0') {
         return Err(invalid("文件路径不合法"));
     }
@@ -36,7 +36,7 @@ fn normalized(path: &str) -> Result<String, BrainError> {
     })
 }
 
-pub(crate) fn belongs(path: &str, book_path: &str, kind: &str) -> Result<bool, BrainError> {
+pub(crate) fn belongs(path: &str, book_path: &str, kind: &str) -> Result<bool, SkerryError> {
     let file = normalized(path)?;
     let root = normalized(book_path)?;
     Ok(if kind == "pdf" || kind == "epub" {
@@ -55,7 +55,7 @@ impl ReaderProgressStore {
         &self,
         id: &str,
         incoming: ReaderProgressState,
-    ) -> Result<ReaderProgressState, BrainError> {
+    ) -> Result<ReaderProgressState, SkerryError> {
         if id.is_empty()
             || id.len() > 200
             || incoming.by_file.is_empty()
@@ -77,7 +77,7 @@ impl ReaderProgressStore {
                 )
                 .optional()?;
             let (book_path, book_kind, json) =
-                stored.ok_or_else(|| BrainError::KnowledgeNotFound(id.into()))?;
+                stored.ok_or_else(|| SkerryError::KnowledgeNotFound(id.into()))?;
             for (file, progress) in &incoming.by_file {
                 if !belongs(file, &book_path, &book_kind)? {
                     return Err(invalid("文件不属于这本书"));
@@ -119,7 +119,7 @@ impl ReaderProgressStore {
                 .filter(|value| *value != "null")
                 .map(serde_json::from_str)
                 .transpose()
-                .map_err(|e| BrainError::Internal(format!("已有阅读状态无法解析，未覆盖: {e}")))?;
+                .map_err(|e| SkerryError::Internal(format!("已有阅读状态无法解析，未覆盖: {e}")))?;
             let mut state = ReaderProgressState {
                 last_file: String::new(),
                 last_read_at: 0,
@@ -177,7 +177,7 @@ impl ReaderProgressStore {
                 by_file: state.by_file.clone(),
             };
             let encoded = serde_json::to_string(&progress)
-                .map_err(|e| BrainError::Internal(e.to_string()))?;
+                .map_err(|e| SkerryError::Internal(e.to_string()))?;
             if encoded.len() > MAX_BYTES {
                 return Err(invalid("阅读状态超过 2 MiB，旧记录未删除"));
             }

@@ -4,7 +4,7 @@ use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 use rusqlite::{params, Connection, OptionalExtension};
 
 use super::BookWikiStore;
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::models::wiki_topics::{
     TopicBookBuild, TopicWikiBuildEvent, TopicWikiIndex, TopicWikiIndexPage, TopicWikiIssue,
     TopicWikiPublication,
@@ -14,12 +14,12 @@ impl BookWikiStore {
     pub(crate) fn topic_index_pages(
         &self,
         base_id: &str,
-    ) -> Result<Vec<TopicWikiIndexPage>, BrainError> {
+    ) -> Result<Vec<TopicWikiIndexPage>, SkerryError> {
         self.db
             .with_connection(|conn| read_topic_index_pages(conn, base_id))
     }
 
-    pub fn topic_wiki_index(&self, base_id: &str) -> Result<TopicWikiIndex, BrainError> {
+    pub fn topic_wiki_index(&self, base_id: &str) -> Result<TopicWikiIndex, SkerryError> {
         self.get_base(base_id)?;
         self.db
             .with_connection(|conn| read_topic_wiki_index(conn, base_id))
@@ -29,7 +29,7 @@ impl BookWikiStore {
 fn read_topic_index_pages(
     conn: &Connection,
     base_id: &str,
-) -> Result<Vec<TopicWikiIndexPage>, BrainError> {
+) -> Result<Vec<TopicWikiIndexPage>, SkerryError> {
     let mut query = conn.prepare(
         "WITH plan AS (
             SELECT p.key AS ordinal, json_extract(p.value,'$.page_id') AS page_id,
@@ -61,7 +61,7 @@ fn read_topic_index_pages(
 pub(crate) fn read_topic_wiki_index(
     conn: &Connection,
     base_id: &str,
-) -> Result<TopicWikiIndex, BrainError> {
+) -> Result<TopicWikiIndex, SkerryError> {
     let pages = read_topic_index_pages(conn, base_id)?;
     let overview = conn
         .query_row(
@@ -138,13 +138,13 @@ pub(super) fn record_topic_book_build(
     base_id: &str,
     build: &TopicBookBuild,
     at: &str,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     let maintenance = build
         .maintenance
         .as_ref()
         .map(serde_json::to_string)
         .transpose()
-        .map_err(|error| BrainError::Internal(format!("Wiki 维护记录保存失败: {error}")))?;
+        .map_err(|error| SkerryError::Internal(format!("Wiki 维护记录保存失败: {error}")))?;
     let ready = build
         .pages
         .iter()
@@ -175,7 +175,7 @@ fn structural_issues(
     conn: &Connection,
     base_id: &str,
     pages: &[TopicWikiIndexPage],
-) -> Result<Vec<TopicWikiIssue>, BrainError> {
+) -> Result<Vec<TopicWikiIssue>, SkerryError> {
     let ids = pages
         .iter()
         .map(|page| page.page_id.as_str())

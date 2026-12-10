@@ -1,5 +1,5 @@
 use crate::{
-    error::BrainError,
+    error::SkerryError,
     infra::{epub, reader_progress_store::belongs},
     AppContext,
 };
@@ -28,8 +28,8 @@ fn err(e: impl std::fmt::Display) -> Response {
     )
         .into_response()
 }
-fn authorized(ctx: &AppContext, id: &str, path: &str) -> Result<PathBuf, BrainError> {
-    let invalid = || BrainError::KnowledgeValidation("EPUB 路径无效或不属于书架中的书籍".into());
+fn authorized(ctx: &AppContext, id: &str, path: &str) -> Result<PathBuf, SkerryError> {
+    let invalid = || SkerryError::KnowledgeValidation("EPUB 路径无效或不属于书架中的书籍".into());
     let (root, kind) = ctx.db.with_connection(|c| {
         c.query_row(
             "SELECT path,kind FROM reader_books WHERE id=?1 AND shelf_state='active'",
@@ -66,7 +66,7 @@ pub async fn metadata(
             urlencoding::encode(&id),
             hex::encode(query.path.as_bytes())
         );
-        Ok::<_, BrainError>(serde_json::json!({"book":book,"resource_base":resource_base}))
+        Ok::<_, SkerryError>(serde_json::json!({"book":book,"resource_base":resource_base}))
     })
     .await;
     match task {
@@ -81,12 +81,12 @@ pub async fn resource(
 ) -> Response {
     let task = tokio::task::spawn_blocking(move || {
         if token.len() > 16384 {
-            return Err(BrainError::KnowledgeValidation("EPUB 路径过长".into()));
+            return Err(SkerryError::KnowledgeValidation("EPUB 路径过长".into()));
         }
         let decoded =
-            hex::decode(token).map_err(|e| BrainError::KnowledgeValidation(e.to_string()))?;
+            hex::decode(token).map_err(|e| SkerryError::KnowledgeValidation(e.to_string()))?;
         let path = String::from_utf8(decoded)
-            .map_err(|e| BrainError::KnowledgeValidation(e.to_string()))?;
+            .map_err(|e| SkerryError::KnowledgeValidation(e.to_string()))?;
         let path = authorized(&ctx, &id, &path)?;
         epub::resource(&path, &entry)
     })

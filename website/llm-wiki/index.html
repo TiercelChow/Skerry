@@ -2,13 +2,15 @@
 <html lang="zh-CN" class="manual-document" data-theme="light">
   <head>
     <meta charset="UTF-8" />
+    <link rel="apple-touch-icon" sizes="180x180" href="../skerry-icon-180.png" />
+    <link rel="manifest" href="../site.webmanifest" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#f0f0f3" />
-    <meta name="description" content="ObsidianBrain 书籍知识工作流：将 Markdown 文集编译为可浏览的主题 Wiki，支持带来源的连续问答、按用途组织的研究报告和 PPTX 下载。介绍建库、审核、Skill、模型配置与失败恢复；数据保存在本机，不依赖 Obsidian。" />
+    <meta name="description" content="Skerry 书籍知识工作流：将 Markdown 文集编译为可浏览的主题 Wiki，支持带来源的连续问答、按用途组织的研究报告和 PPTX 下载。介绍建库、审核、Skill、模型配置与失败恢复；数据保存在本机，不依赖 Obsidian。" />
     <meta name="keywords" content="Book Wiki, LLM, 自适应检索, 证据账本, ACP, DeepSeek Harness, SQLite FTS5, 变更集审核, 可恢复研究, PPTX" />
-    <link rel="canonical" href="https://tiercelchow.github.io/ObsidianBrain/llm-wiki/" />
-    <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
-    <title>LLM Wiki · 书籍知识工作流 · ObsidianBrain</title>
+    <link rel="canonical" href="https://tiercelchow.github.io/Skerry/llm-wiki/" />
+    <link rel="icon" href="../skerry-icon-64.png" type="image/png" />
+    <title>LLM Wiki · 书籍知识工作流 · Skerry</title>
     <script>document.documentElement.classList.add('js')</script>
   </head>
   <body class="manual-page llmwiki-page">
@@ -24,13 +26,13 @@
     </svg>
     <header class="site-header">
       <div class="header-inner" data-glass="floating" data-glass-rim>
-        <a class="brand" href="../" aria-label="ObsidianBrain 首页"><img class="brand-mark" src="../favicon.svg" alt="" width="32" height="32" /><span>ObsidianBrain</span></a>
+        <a class="brand" href="../" aria-label="Skerry 首页"><img class="brand-mark" src="../skerry-icon-64.png" alt="" width="32" height="32" /><span>Skerry</span></a>
         <nav class="site-nav" id="site-navigation" aria-label="主要导航" data-navigation>
           <a href="../#features">功能一览</a><a href="../#tour">功能演示</a><a href="../#quick-start">开始使用</a><a href="../manual/">使用手册</a><a href="./" aria-current="page">LLM Wiki</a><a href="../#privacy">本地与隐私</a>
         </nav>
         <div class="header-actions">
           <button class="theme-toggle" type="button" data-theme-toggle><svg aria-hidden="true"><use href="#icon-theme" /></svg><span data-theme-label>浅色</span></button>
-          <a class="github-button" href="https://github.com/TiercelChow/ObsidianBrain" target="_blank" rel="noreferrer"><svg aria-hidden="true"><use href="#icon-github" /></svg><span>GitHub</span></a>
+          <a class="github-button" href="https://github.com/TiercelChow/Skerry" target="_blank" rel="noreferrer"><svg aria-hidden="true"><use href="#icon-github" /></svg><span>GitHub</span></a>
           <button class="menu-toggle" type="button" aria-label="打开导航" aria-controls="site-navigation" aria-expanded="false" data-menu-toggle><svg aria-hidden="true"><use href="#icon-menu" /></svg></button>
         </div>
       </div>
@@ -38,7 +40,7 @@
     <main id="main-content" class="section-shell docs-shell">
       <header class="docs-intro" id="top">
         <a class="docs-back" href="../">← 产品首页</a>
-        <div class="docs-title-row"><div><span class="section-label">OBSIDIANBRAIN / BOOK KNOWLEDGE WORKFLOW</span><h1>LLM Wiki：书籍知识工作流</h1></div><img src="../favicon.svg" width="72" height="72" alt="" /></div>
+        <div class="docs-title-row"><div><span class="section-label">SKERRY / BOOK KNOWLEDGE WORKFLOW</span><h1>LLM Wiki：书籍知识工作流</h1></div><img src="../skerry-icon-192.png" width="72" height="72" alt="" /></div>
         <p class="docs-lead">将 Markdown 书籍整理为可浏览、可核对的主题知识，围绕同一本书连续提问、开展研究，并交付研究报告与 PPTX。<strong>原书只读，知识与运行记录保存在本机，不依赖 Obsidian。</strong></p>
         <div class="version-notice"><span class="version-badge">当前实现</span><p>内容核实于 <time datetime="2026-10-09">2026-10-09</time>。本篇说明功能、工作流和架构；安装、配置与具体操作请查阅<a href="../manual/#wiki">书籍 Wiki 使用手册</a>。</p></div>
       </header>
@@ -272,9 +274,10 @@ source_spans_fts：来源标题 / 章节标题 / 原文 / cjk_terms
                 <tr><td>原子论断 <code>claims</code></td><td>有条件的知识陈述及各自来源</td><td>核验、冲突检查、增量保留与审计</td></tr>
               </tbody>
             </table>
-            <h3 class="how">模型收到什么 — 完整合同与本批材料</h3>
+            <h3 class="how">历史协议示例 — 结构化抽取阶段的材料</h3>
+            <p>以下 Prompt 和 JSON 展示的是旧版结构化抽取协议，供理解历史条目与审计记录使用。相关 <code>compile.md</code> 与 Schema 已随重构退役；当前编译按主题规划与逐页编辑执行，不再使用这份返回合同。</p>
             <pre class="command-block"><code>{compile.md：主题选择、条件保留、new / update / disputed 与序列化规则}
-&lt;output_schema&gt;{semantic-output.schema.json：与服务端同一份 Schema}&lt;/output_schema&gt;
+&lt;output_schema&gt;{旧版结构化条目 Schema，现已退役}&lt;/output_schema&gt;
 &lt;compile_skills&gt;{实际启用的 ingest Skill；无自定义时用 book-ingest}&lt;/compile_skills&gt;
 &lt;source_spans&gt;{本批完整结构片段、真实 span_id、标题与位置}&lt;/source_spans&gt;
 &lt;existing_wiki&gt;{从全书轻量身份目录选出的相关标题 / 别名 / slug}&lt;/existing_wiki&gt;
@@ -284,8 +287,8 @@ source_spans_fts：来源标题 / 章节标题 / 原文 / cjk_terms
 没有固定“前若干条实体”截断；全目录能放入本批预算时全部发送，否则按相关词与 token 预算选择完整身份行。
 原文、规则、配置不能静默删尾；无法容纳则报告容量问题。
 后续归并另接收有效基线的完整正文与全部有效原子，不把过期正文当新证据。</code></pre>
-            <h3 class="how">生成什么 — 当前编译合同</h3>
-            <p>协议 <code>semantic-contract-v5-knowledge-body</code> 要求一个完整 JSON 对象。以下是数据形状示例，引用 ID 仅作说明，真实运行必须来自本批来源：</p>
+            <h3 class="how">历史产物 — 结构化条目</h3>
+            <p>旧协议 <code>semantic-contract-v5-knowledge-body</code> 曾要求一个完整 JSON 对象。以下是历史数据形状示例，引用 ID 仅作说明：</p>
             <pre class="command-block"><code id="compile-example">{
   "entries": [{
     "_classification": "new",
@@ -307,7 +310,7 @@ source_spans_fts：来源标题 / 章节标题 / 原文 / cjk_terms
     "relations": []
   }]
 }</code></pre>
-            <p>Schema 的存储安全边界包括每批最多 12 个主题、摘要最多 1,000 字符、正文最多 30,000 字符、每主题最多 8 条原子论断；这些是<strong>安全信封，不是统一篇幅目标</strong>。关系使用 <code>to_slug / relation_type / evidence</code>，只能连接本批候选或已提供的真实主题；引用必须属于本批，论断引用必须包含于条目引用。</p>
+            <p>旧 Schema 曾限制每批最多 12 个主题、摘要最多 1,000 字符、正文最多 30,000 字符、每主题最多 8 条原子论断；这些历史限制不代表当前主题页面的容量。旧关系字段为 <code>to_slug / relation_type / evidence</code>；引用需属于本批，论断引用需包含于条目引用。</p>
             <pre class="command-block compact"><code>完整响应 → 单对象解析 → JSON Schema → 引用 / 身份 / 关系校验
   失败 → repair_context（精确字段路径 + 有界失败摘录）→ 完整重写一次
   再失败 → 明确停止，不写成功检查点
@@ -805,7 +808,7 @@ error / cancelled        → 保留已收到的部分内容，明确原因</code
               </tbody>
             </table>
             <h3>真实隔离验收 — 已观察到什么</h3>
-            <p><a href="https://github.com/TiercelChow/ObsidianBrain/blob/main/docs/development/2026-10-03-wiki-acceptance-closeout-results.md" target="_blank" rel="noreferrer">2026-10-03 真实隔离验收</a>使用独立实例、八篇虚构资料及一个真实供应商模型，核对编译、六轮问答、研究、恢复与两份 PPT。它补充了 Mock 与自动回归，但不是所有供应商、所有书籍的质量保证，也不是严格受控的质量前后对比。</p>
+            <p><a href="https://github.com/TiercelChow/Skerry/blob/main/docs/development/2026-10-03-wiki-acceptance-closeout-results.md" target="_blank" rel="noreferrer">2026-10-03 真实隔离验收</a>使用独立实例、八篇虚构资料及一个真实供应商模型，核对编译、六轮问答、研究、恢复与两份 PPT。它补充了 Mock 与自动回归，但不是所有供应商、所有书籍的质量保证，也不是严格受控的质量前后对比。</p>
             <table class="info-table">
               <thead><tr><th>已验证的流程</th><th>观察结果</th><th>仍需改进或验证</th></tr></thead>
               <tbody>
@@ -825,13 +828,13 @@ error / cancelled        → 保留已收到的部分内容，明确原因</code
             </ul>
             <div class="callout subtle"><span class="callout-icon">ⓘ</span><span><strong>使用边界：</strong>安全与容量上限依然存在，应在配置中填写模型真实能力。Book Wiki 不支持 PDF / OCR；PPTX 作为下载交付物。检查器能解释公开流程与材料范围，不展示模型隐藏思维链。</span></div>
             <h3>继续阅读</h3>
-            <p>本篇按当前源码与已执行的验收更新。具体操作见<a href="../manual/#wiki">书籍 Wiki 使用手册</a>；架构细节可对照<a href="https://github.com/TiercelChow/ObsidianBrain/blob/main/docs/development/2026-09-26-wiki-adaptive-quality-plan.md" target="_blank" rel="noreferrer">自适应工作流实施计划</a>和<a href="https://github.com/TiercelChow/ObsidianBrain/blob/main/docs/development/08-llm-wiki.md" target="_blank" rel="noreferrer">开发设计</a>。核心服务位于 <code>backend/src/core/book_wiki.rs</code>，研究编排位于 <code>backend/src/core/book_wiki/research_workflow.rs</code>，强制合同位于 <code>backend/prompts/wiki/</code>。</p>
+            <p>本篇按当前源码与已执行的验收更新。具体操作见<a href="../manual/#wiki">书籍 Wiki 使用手册</a>；架构细节可对照<a href="https://github.com/TiercelChow/Skerry/blob/main/docs/development/2026-09-26-wiki-adaptive-quality-plan.md" target="_blank" rel="noreferrer">自适应工作流实施计划</a>和<a href="https://github.com/TiercelChow/Skerry/blob/main/docs/development/08-llm-wiki.md" target="_blank" rel="noreferrer">开发设计</a>。核心服务位于 <code>backend/src/core/book_wiki.rs</code>，研究编排位于 <code>backend/src/core/book_wiki/research_workflow.rs</code>，强制合同位于 <code>backend/prompts/wiki/</code>。</p>
           </section>
           <div class="docs-end"><span>了解架构，开始使用</span><p>从资料整理到问答、研究与演示交付：本地应用管理数据与证据，Harness 执行多轮取证，正式知识经过审核发布。</p><a class="button button-secondary" href="../manual/#wiki">阅读书籍 Wiki 使用手册 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a></div>
         </div>
       </div>
     </main>
-    <footer class="site-footer"><div class="section-shell docs-footer"><a class="brand" href="../"><img class="brand-mark small" src="../favicon.svg" alt="" width="24" height="24" />ObsidianBrain</a><span>你的知识，你的工作空间。</span><a href="https://github.com/TiercelChow/ObsidianBrain" target="_blank" rel="noreferrer">GitHub ↗</a></div></footer>
+    <footer class="site-footer"><div class="section-shell docs-footer"><a class="brand" href="../"><img class="brand-mark small" src="../skerry-icon-64.png" alt="" width="24" height="24" />Skerry</a><span>你的知识，你的工作空间。</span><a href="https://github.com/TiercelChow/Skerry" target="_blank" rel="noreferrer">GitHub ↗</a></div></footer>
     <script type="module" src="../src/main.js"></script>
     <script type="module" src="../src/manual.js"></script>
     <script type="module" src="../src/llm-wiki.js"></script>

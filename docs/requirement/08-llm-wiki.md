@@ -96,7 +96,7 @@ Agent Harness 负责分析、问答和研究任务的执行
 2. 每个回答都能回到原书的具体文件、标题、行号或文本片段。
 3. 知识以数据库实体管理，支持筛选、合并、版本、图谱和结构化检索。
 4. 长时间摄入、研究和维护由成熟 Agent Harness 执行，不在业务层重复实现 Agent Loop。
-5. 知识内容、业务状态和安全边界由 ObsidianBrain 掌控，DeepSeek Harness 只负责执行 Agent 工作流。
+5. 知识内容、业务状态和安全边界由 Skerry 掌控，DeepSeek Harness 只负责执行 Agent 工作流。
 
 ### 1.5 与直接打开文档文件夹的通用 Agent 相比
 
@@ -562,9 +562,9 @@ Harness 是 Agent 执行环境，模型是推理提供方。配置和运行记�
 ### 9.2 DeepSeek Harness
 
 - 作为固定版本的 Node.js Sidecar 运行。
-- 使用专用 `obsidianbrain-wiki` Profile，只加载必要插件。
+- 使用专用 `skerry-wiki` Profile，只加载必要插件。
 - 通过 ACP/stdio 管理会话、提示、审批和取消。
-- 通过 ObsidianBrain 专用工具插件访问知识能力。
+- 通过 Skerry 专用工具插件访问知识能力。
 - 不使用 Harness 自身存储作为产品业务事实来源。
 
 ---

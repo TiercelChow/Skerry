@@ -11,7 +11,7 @@
 ## Global Constraints
 
 - Rust edition 2021；`cargo fmt --check && cargo clippy -- -D warnings && cargo test` 每个 commit 必须通过。
-- 生产代码禁止 `.unwrap()`/`.expect()`（测试除外）；错误统一 `BrainError` 或 `(StatusCode, String)`（axum handler）。
+- 生产代码禁止 `.unwrap()`/`.expect()`（测试除外）；错误统一 `SkerryError` 或 `(StatusCode, String)`（axum handler）。
 - 后端仅 `127.0.0.1`，无 auth（与现有 `serve_vault_image` 一致）。
 - 前端无单元测试框架（package.json 无 vitest）——前端任务以 `npm run build`（`vue-tsc` 类型检查 + vite 构建）+ 手动验证为"测试"；后端任务用真实 `cargo test`。
 - PDF 二进制端点不复用 `read_local_file`（其 UTF-8 文本返回会损坏二进制）。

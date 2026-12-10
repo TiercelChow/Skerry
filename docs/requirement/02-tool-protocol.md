@@ -12,7 +12,7 @@
 
 ### 1.1 定位
 
-Tool Protocol & API 层（以下简称"协议层"）是 ObsidianBrain 引擎的**统一对外接口层**，承担 LLM 前端（Claude Desktop、ChatGPT、自定义客户端）与后端核心服务之间的桥梁角色。
+Tool Protocol & API 层（以下简称"协议层"）是 Skerry 引擎的**统一对外接口层**，承担 LLM 前端（Claude Desktop、ChatGPT、自定义客户端）与后端核心服务之间的桥梁角色。
 
 ```
 ┌──────────────────────────────────────────────────────────┐
@@ -91,7 +91,7 @@ Tool Protocol & API 层（以下简称"协议层"）是 ObsidianBrain 引擎的*
 
 | 需求编号 | 需求描述 | 优先级 |
 |---|---|---|
-| FR-MCP-09 | 支持通过命令行参数 `obsidianbrain serve --protocol mcp` 启动 stdio 模式的 MCP Server | P0 |
+| FR-MCP-09 | 支持通过命令行参数 `skerry serve --protocol mcp` 启动 stdio 模式的 MCP Server | P0 |
 | FR-MCP-10 | Claude Desktop 配置示例可正常连接并发现所有工具 | P0 |
 
 ### 2.2 HTTP REST API 支持
@@ -204,7 +204,7 @@ Tool Protocol & API 层（以下简称"协议层"）是 ObsidianBrain 引擎的*
 ### 4.1 连接建立流程（stdio 模式）
 
 ```
-Claude Desktop                    ObsidianBrain (MCP Server)
+Claude Desktop                    Skerry (MCP Server)
      │                                       │
      │  ── 启动子进程 ──────────────────────→ │
      │                                       │ 初始化服务（加载配置、连接依赖）
@@ -228,7 +228,7 @@ Claude Desktop                    ObsidianBrain (MCP Server)
      │         }                             │
      │       },                              │
      │       "serverInfo": {                 │
-     │         "name": "obsidian-brain",     │
+     │         "name": "skerry",     │
      │         "version": "0.1.0"            │
      │       }                               │
      │     }                                 │
@@ -242,7 +242,7 @@ Claude Desktop                    ObsidianBrain (MCP Server)
 ### 4.2 工具发现流程
 
 ```
-Claude Desktop                    ObsidianBrain (MCP Server)
+Claude Desktop                    Skerry (MCP Server)
      │                                       │
      │  ── tools/list ─────────────────────→ │
      │     {                                 │ 从 ToolRegistry 获取所有工具
@@ -271,7 +271,7 @@ Claude Desktop                    ObsidianBrain (MCP Server)
 ### 4.3 工具调用流程
 
 ```
-Claude Desktop                    ObsidianBrain (MCP Server)
+Claude Desktop                    Skerry (MCP Server)
      │                                       │
      │  ── tools/call ─────────────────────→ │
      │     {                                 │
@@ -301,7 +301,7 @@ Claude Desktop                    ObsidianBrain (MCP Server)
 ### 4.4 错误处理流程
 
 ```
-Claude Desktop                    ObsidianBrain (MCP Server)
+Claude Desktop                    Skerry (MCP Server)
      │                                       │
      │  ── tools/call ─────────────────────→ │
      │     {                                 │
@@ -328,7 +328,7 @@ Claude Desktop                    ObsidianBrain (MCP Server)
 ### 4.5 工具变更通知流程（可选）
 
 ```
-Claude Desktop                    ObsidianBrain (MCP Server)
+Claude Desktop                    Skerry (MCP Server)
      │                                       │
      │                                       │ [运行时动态注册/注销了工具]
      │                                       │
@@ -349,7 +349,7 @@ Claude Desktop                    ObsidianBrain (MCP Server)
 ### 5.1 工具发现
 
 ```
-客户端                              ObsidianBrain (HTTP Server)
+客户端                              Skerry (HTTP Server)
   │                                          │
   │  ── GET /v1/tools ─────────────────────→ │
   │                                          │ 从 ToolRegistry 获取工具列表
@@ -371,7 +371,7 @@ Claude Desktop                    ObsidianBrain (MCP Server)
 ### 5.2 OpenAI 兼容格式获取
 
 ```
-客户端                              ObsidianBrain (HTTP Server)
+客户端                              Skerry (HTTP Server)
   │                                          │
   │  ── GET /v1/tools?format=openai ───────→ │
   │                                          │
@@ -399,7 +399,7 @@ Claude Desktop                    ObsidianBrain (MCP Server)
 ### 5.3 工具调用
 
 ```
-客户端                              ObsidianBrain (HTTP Server)
+客户端                              Skerry (HTTP Server)
   │                                          │
   │  ── POST /v1/tools/call ───────────────→ │
   │     Content-Type: application/json       │
@@ -426,7 +426,7 @@ Claude Desktop                    ObsidianBrain (MCP Server)
 ### 5.4 工具调用错误响应
 
 ```
-客户端                              ObsidianBrain (HTTP Server)
+客户端                              Skerry (HTTP Server)
   │                                          │
   │  ── POST /v1/tools/call ───────────────→ │
   │     {                                    │
@@ -454,7 +454,7 @@ Claude Desktop                    ObsidianBrain (MCP Server)
 ### 5.5 健康检查
 
 ```
-客户端                              ObsidianBrain (HTTP Server)
+客户端                              Skerry (HTTP Server)
   │                                          │
   │  ── GET /v1/health ────────────────────→ │
   │                                          │ 检查各组件状态
@@ -584,10 +584,10 @@ Claude Desktop                    ObsidianBrain (MCP Server)
 
 | 约定项 | 说明 |
 |---|---|
-| Handler 签名 | `async fn handle(args: serde_json::Value, ctx: &AppContext) -> Result<serde_json::Value, BrainError>` |
+| Handler 签名 | `async fn handle(args: serde_json::Value, ctx: &AppContext) -> Result<serde_json::Value, SkerryError>` |
 | 参数传递 | Handler 接收原始 JSON Value，自行反序列化为强类型参数结构体 |
 | 结果返回 | Handler 返回 `serde_json::Value`，协议层负责包装为标准响应信封 |
-| 错误传播 | Handler 返回 `BrainError`，协议层负责映射为标准错误码 |
+| 错误传播 | Handler 返回 `SkerryError`，协议层负责映射为标准错误码 |
 | 上下文 | `AppContext` 包含所有 Service 的引用（Arc 包装），Handler 通过它访问后端服务 |
 
 ### 8.2 与配置模块的接口
@@ -609,9 +609,9 @@ Claude Desktop                    ObsidianBrain (MCP Server)
 
 ### 8.4 与错误处理模块的接口
 
-协议层消费 `error.rs` 中定义的 `BrainError` 枚举，将其映射为标准化错误响应：
+协议层消费 `error.rs` 中定义的 `SkerryError` 枚举，将其映射为标准化错误响应：
 
-| BrainError 变体 | 映射错误码 |
+| SkerryError 变体 | 映射错误码 |
 |---|---|
 | `NoteNotFound` | `NOTE_NOT_FOUND` |
 | `RepoNotFound` | `REPO_NOT_FOUND` |
@@ -654,7 +654,7 @@ Claude Desktop                    ObsidianBrain (MCP Server)
 
 | 验收项 | 验收条件 | 优先级 |
 |---|---|---|
-| AC-MCP-01 | ObsidianBrain 可作为 MCP Server 被 Claude Desktop 成功连接（通过 `claude_desktop_config.json` 配置） | P0 |
+| AC-MCP-01 | Skerry 可作为 MCP Server 被 Claude Desktop 成功连接（通过 `claude_desktop_config.json` 配置） | P0 |
 | AC-MCP-02 | Claude Desktop 的 `tools/list` 能获取到所有已注册工具，且 Schema 格式正确 | P0 |
 | AC-MCP-03 | 在 Claude Desktop 中调用 `search_notes` 工具能返回正确的搜索结果 | P0 |
 | AC-MCP-04 | 在 Claude Desktop 中调用 `add_memory` 工具能成功写入记忆 | P0 |

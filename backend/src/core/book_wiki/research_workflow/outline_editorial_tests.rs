@@ -12,7 +12,7 @@ struct OutlineGateRuntime {
 
 #[async_trait]
 impl AgentRuntime for OutlineGateRuntime {
-    async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+    async fn prompt(&self, request: AgentPromptRequest) -> Result<String, SkerryError> {
         if request.prompt.contains("<report_review>") {
             return Ok(json!({"issues":[]}).to_string());
         }
@@ -52,7 +52,7 @@ impl AgentRuntime for OutlineGateRuntime {
         if phase == "report_outline_review" {
             assert!(scope.get("research_coverage").is_none());
             if std::mem::take(&mut *self.interrupt_once.lock().unwrap()) {
-                return Err(BrainError::Internal("模拟大纲审查中断".into()));
+                return Err(SkerryError::Internal("模拟大纲审查中断".into()));
             }
             let outline = &scope["candidate_outline"];
             let bad = self.never_approve.load(Ordering::Relaxed)
@@ -86,7 +86,7 @@ impl AgentRuntime for OutlineGateRuntime {
             });
         }
         if phase == "report_chapter" && scope["chapter"]["title"] == "PRIVATE_AUDIT_FRAME" {
-            return Err(BrainError::Internal("未审查的大纲不应进入正文".into()));
+            return Err(SkerryError::Internal("未审查的大纲不应进入正文".into()));
         }
         if phase == "report_chapter" {
             assert_eq!(

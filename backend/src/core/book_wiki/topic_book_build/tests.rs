@@ -155,10 +155,12 @@ async fn test_whole_book_starts_unwritten_topics_before_model_retry() {
         std::fs::write(fixture.book.join(file), text).unwrap();
     }
     fixture.runtime.reply(r#"{"independent_topics_reason":"分别记录实验、运行、清理和启用的边界。","topics":[{"title":"实验","focus":"时钟策略","sources":[1]},{"title":"运行","focus":"状态检查","sources":[2]},{"title":"清理","focus":"取消影响","sources":[3]},{"title":"启用","focus":"启动条件","sources":[4]}]}"#);
-    fixture.runtime.fail(crate::error::BrainError::LlmApiError {
-        provider: "deepseek_harness".into(),
-        detail: "DeepSeek Harness 在 110 秒内没有完成回答".into(),
-    });
+    fixture
+        .runtime
+        .fail(crate::error::SkerryError::LlmApiError {
+            provider: "deepseek_harness".into(),
+            detail: "DeepSeek Harness 在 110 秒内没有完成回答".into(),
+        });
     fixture.runtime.reply("## 状态\n\n就绪后触发。[S1]");
     fixture.runtime.reply("## 回收\n\n取消时回收。[S1]");
     fixture.runtime.reply("## 条件\n\n分配内存后读取。[S1]");
@@ -180,14 +182,14 @@ async fn test_whole_book_starts_unwritten_topics_before_model_retry() {
 
 #[tokio::test]
 async fn test_whole_book_timeout_retries_concisely_and_keeps_coalesced_text() {
-    use crate::error::BrainError;
+    use crate::error::SkerryError;
     use std::sync::atomic::Ordering;
 
     let f = Fixture::new();
     f.runtime.emit_fragments.store(true, Ordering::Relaxed);
     f.runtime
         .reply(r#"{"topics":[{"title":"时钟策略","focus":"替换开销","sources":[1]}]}"#);
-    f.runtime.fail(BrainError::LlmApiError {
+    f.runtime.fail(SkerryError::LlmApiError {
         provider: "deepseek_harness".into(),
         detail: "DeepSeek Harness 在 110 秒内没有完成回答".into(),
     });
@@ -227,7 +229,7 @@ async fn test_whole_book_timeout_retries_concisely_and_keeps_coalesced_text() {
 
 #[tokio::test]
 async fn test_whole_book_shares_one_credential_read_and_noop_build_skips_it() {
-    use crate::error::BrainError;
+    use crate::error::SkerryError;
     use crate::infra::credential_store::ProviderCredentialStore;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
@@ -236,16 +238,16 @@ async fn test_whole_book_shares_one_credential_read_and_noop_build_skips_it() {
     struct Credentials(AtomicUsize);
 
     impl ProviderCredentialStore for Credentials {
-        fn get(&self, _: &str) -> Result<Option<String>, BrainError> {
+        fn get(&self, _: &str) -> Result<Option<String>, SkerryError> {
             self.0.fetch_add(1, Ordering::Relaxed);
             Ok(Some("fixture-credential".into()))
         }
 
-        fn set(&self, _: &str, _: &str) -> Result<(), BrainError> {
+        fn set(&self, _: &str, _: &str) -> Result<(), SkerryError> {
             Ok(())
         }
 
-        fn delete(&self, _: &str) -> Result<(), BrainError> {
+        fn delete(&self, _: &str) -> Result<(), SkerryError> {
             Ok(())
         }
     }

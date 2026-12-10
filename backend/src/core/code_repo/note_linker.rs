@@ -3,7 +3,7 @@
 use chrono::Utc;
 use std::sync::Arc;
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::infra::sqlite_store::SqliteStore;
 use crate::models::repo::NoteRepoLink;
 
@@ -18,11 +18,11 @@ impl NoteLinker {
     }
 
     /// 关联笔记到仓库
-    pub fn link_note(&self, note_path: &str, repo_name: &str) -> Result<NoteRepoLink, BrainError> {
+    pub fn link_note(&self, note_path: &str, repo_name: &str) -> Result<NoteRepoLink, SkerryError> {
         // 验证仓库存在
         self.db
             .get_code_repo_by_name(repo_name)?
-            .ok_or_else(|| BrainError::Internal(format!("仓库 '{}' 不存在", repo_name)))?;
+            .ok_or_else(|| SkerryError::Internal(format!("仓库 '{}' 不存在", repo_name)))?;
 
         self.db.insert_note_repo_link(note_path, repo_name)?;
         Ok(NoteRepoLink {
@@ -33,12 +33,12 @@ impl NoteLinker {
     }
 
     /// 获取仓库关联的笔记
-    pub fn get_linked_notes(&self, repo_name: &str) -> Result<Vec<String>, BrainError> {
+    pub fn get_linked_notes(&self, repo_name: &str) -> Result<Vec<String>, SkerryError> {
         self.db.get_linked_notes(repo_name)
     }
 
     /// 获取笔记关联的仓库
-    pub fn get_note_repos(&self, note_path: &str) -> Result<Vec<String>, BrainError> {
+    pub fn get_note_repos(&self, note_path: &str) -> Result<Vec<String>, SkerryError> {
         let repos = self.db.list_code_repos()?;
         let mut linked = Vec::new();
         for (name, _, _) in repos {

@@ -1,5 +1,5 @@
 use super::{is_cancelled_agent_error, remove_run_cancellation, BookWikiService};
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::infra::book_wiki_store::{BookWikiStore, TopicCompileClaim};
 
 pub(super) struct AuditedRunGuard<'a> {
@@ -19,7 +19,7 @@ impl<'a> AuditedRunGuard<'a> {
         }
     }
 
-    pub fn finish(&mut self, error: Option<&BrainError>) {
+    pub fn finish(&mut self, error: Option<&SkerryError>) {
         if self.finished || self.run_id.is_empty() {
             return;
         }
@@ -64,7 +64,7 @@ impl<'a> AuditedRunGuard<'a> {
 impl Drop for AuditedRunGuard<'_> {
     fn drop(&mut self) {
         if !self.finished {
-            self.finish(Some(&BrainError::Internal(
+            self.finish(Some(&SkerryError::Internal(
                 "执行流程提前中断，已落盘的输出和来源记录保留，可重试未完成步骤".into(),
             )));
         }

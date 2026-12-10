@@ -154,7 +154,7 @@ src/
 │   ├── memory.rs
 │   └── repo.rs
 │
-├── error.rs                        # 统一错误类型 BrainError
+├── error.rs                        # 统一错误类型 SkerryError
 ├── config.rs                       # 配置加载
 └── main.rs                         # 入口
 ```
@@ -183,7 +183,7 @@ src/
 ```rust
 use async_trait::async_trait;
 use serde_json::Value;
-use crate::error::BrainError;
+use crate::error::SkerryError;
 
 /// 应用上下文，包含所有 Service 的引用
 pub struct AppContext {
@@ -235,7 +235,7 @@ pub trait ToolHandler: Send + Sync {
         &self,
         args: Value,
         ctx: &AppContext,
-    ) -> Result<Value, BrainError>;
+    ) -> Result<Value, SkerryError>;
 }
 ```
 
@@ -550,7 +550,7 @@ impl McpProtocolHandler {
                 }
             },
             "serverInfo": {
-                "name": "obsidian-brain",
+                "name": "skerry",
                 "version": env!("CARGO_PKG_VERSION")
             }
         });
@@ -1167,7 +1167,7 @@ fn add_memory_def() -> ToolDefinition {
 fn add_code_repo_def() -> ToolDefinition {
     ToolDefinition {
         name: "add_code_repo".to_string(),
-        description: "注册一个本地代码仓库到 ObsidianBrain。注册后将自动提取仓库元信息（分支、最近提交、语言统计），并建立与 Obsidian 笔记的关联能力。".to_string(),
+        description: "注册一个本地代码仓库到 Skerry。注册后将自动提取仓库元信息（分支、最近提交、语言统计），并建立与 Obsidian 笔记的关联能力。".to_string(),
         input_schema: json!({
             "type": "object",
             "properties": {
@@ -1373,7 +1373,7 @@ fn add_code_repo_def() -> ToolDefinition {
 
 ### 5.1 stdio 传输模式 (`api/mcp_stdio.rs`)
 
-stdio 模式是 Claude Desktop 的标准接入方式。ObsidianBrain 作为子进程运行，通过 stdin/stdout 交换 JSON-RPC 消息。
+stdio 模式是 Claude Desktop 的标准接入方式。Skerry 作为子进程运行，通过 stdin/stdout 交换 JSON-RPC 消息。
 
 ```rust
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -1456,8 +1456,8 @@ impl McpStdioTransport {
 ```json
 {
   "mcpServers": {
-    "obsidian-brain": {
-      "command": "/usr/local/bin/obsidianbrain",
+    "skerry": {
+      "command": "/usr/local/bin/skerry",
       "args": ["serve", "--protocol", "mcp"],
       "env": {
         "RUST_LOG": "info"
@@ -1792,9 +1792,9 @@ impl ToolHandler for SearchNotesHandler {
         &self,
         args: Value,
         ctx: &AppContext,
-    ) -> Result<Value, BrainError> {
+    ) -> Result<Value, SkerryError> {
         let params: SearchNotesArgs = serde_json::from_value(args)
-            .map_err(|e| BrainError::Internal(
+            .map_err(|e| SkerryError::Internal(
                 format!("参数反序列化失败: {}", e)
             ))?;
 
@@ -1926,40 +1926,40 @@ pub fn validate_arguments(
 ### 8.3 错误转换
 
 ```rust
-/// 将 BrainError 映射为标准 ToolError
-pub fn brain_error_to_tool_error(err: BrainError, tool_name: &str) -> ToolError {
+/// 将 SkerryError 映射为标准 ToolError
+pub fn brain_error_to_tool_error(err: SkerryError, tool_name: &str) -> ToolError {
     match err {
-        BrainError::NoteNotFound(path) => ToolError {
+        SkerryError::NoteNotFound(path) => ToolError {
             code: "NOTE_NOT_FOUND".to_string(),
             message: format!("笔记 '{}' 未找到", path.display()),
             suggestion: Some("请使用 search_notes 搜索笔记，或使用 list_recent_notes 查看最近笔记".to_string()),
         },
-        BrainError::RepoNotFound(path) => ToolError {
+        SkerryError::RepoNotFound(path) => ToolError {
             code: "REPO_NOT_FOUND".to_string(),
             message: format!("代码仓库 '{}' 未找到", path.display()),
             suggestion: Some("请先使用 add_code_repo 注册仓库，或使用 list_code_repos 查看已注册仓库".to_string()),
         },
-        BrainError::GitError { path, detail } => ToolError {
+        SkerryError::GitError { path, detail } => ToolError {
             code: "GIT_ERROR".to_string(),
             message: format!("Git 操作失败 ({}): {}", path.display(), detail),
             suggestion: Some("请检查仓库状态是否正常".to_string()),
         },
-        BrainError::SearchError(detail) => ToolError {
+        SkerryError::SearchError(detail) => ToolError {
             code: "SEARCH_ERROR".to_string(),
             message: format!("搜索执行失败: {}", detail),
             suggestion: Some("请稍后重试，或尝试简化搜索关键词".to_string()),
         },
-        BrainError::ObsidianApiError(detail) => ToolError {
+        SkerryError::ObsidianApiError(detail) => ToolError {
             code: "OBSIDIAN_API_ERROR".to_string(),
             message: format!("Obsidian API 调用失败: {}", detail),
             suggestion: Some("请检查 Obsidian 是否正在运行，以及 REST API 插件是否已启用".to_string()),
         },
-        BrainError::LlmApiError { provider, detail } => ToolError {
+        SkerryError::LlmApiError { provider, detail } => ToolError {
             code: "LLM_API_ERROR".to_string(),
             message: format!("LLM API 调用失败 ({}): {}", provider, detail),
             suggestion: Some("请稍后重试，或检查 LLM 配置".to_string()),
         },
-        BrainError::IoError(e) => ToolError {
+        SkerryError::IoError(e) => ToolError {
             code: "FILE_WRITE_ERROR".to_string(),
             message: format!("I/O 错误: {}", e),
             suggestion: Some("请检查 vault 路径权限和磁盘空间".to_string()),
@@ -1991,7 +1991,7 @@ async fn execute_with_span(
     ctx: &AppContext,
     request_id: Uuid,
     tool_name: &str,
-) -> Result<Value, BrainError> {
+) -> Result<Value, SkerryError> {
     let span = info_span!(
         "tool_call",
         request_id = %request_id,
@@ -2048,9 +2048,9 @@ async fn execute_with_span(
 ### 9.3 日志输出示例
 
 ```
-2026-05-29T10:23:45.123Z  INFO tool_call{request_id=550e8400 tool=search_notes}: obsidian_brain::api: 工具调用开始
-2026-05-29T10:23:45.245Z  INFO tool_call{request_id=550e8400 tool=search_notes}: obsidian_brain::api: 工具调用成功 duration_ms=122 status=success result_size=2340
-2026-05-29T10:23:46.100Z  WARN tool_call{request_id=6ba7b810 tool=get_note}: obsidian_brain::api: 工具调用失败 duration_ms=5 status=error error="笔记 'nonexistent.md' 未找到"
+2026-05-29T10:23:45.123Z  INFO tool_call{request_id=550e8400 tool=search_notes}: skerry::api: 工具调用开始
+2026-05-29T10:23:45.245Z  INFO tool_call{request_id=550e8400 tool=search_notes}: skerry::api: 工具调用成功 duration_ms=122 status=success result_size=2340
+2026-05-29T10:23:46.100Z  WARN tool_call{request_id=6ba7b810 tool=get_note}: skerry::api: 工具调用失败 duration_ms=5 status=error error="笔记 'nonexistent.md' 未找到"
 ```
 
 ---

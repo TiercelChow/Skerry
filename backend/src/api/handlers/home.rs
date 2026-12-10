@@ -1,4 +1,4 @@
-use crate::{core::home::overview_date, error::BrainError, infra::home_store, AppContext};
+use crate::{core::home::overview_date, error::SkerryError, infra::home_store, AppContext};
 use axum::{
     extract::{Query, State},
     Json,
@@ -15,18 +15,18 @@ pub struct HomeQuery {
 pub async fn home_overview(
     State(ctx): State<Arc<AppContext>>,
     Query(query): Query<HomeQuery>,
-) -> Result<Json<Value>, BrainError> {
+) -> Result<Json<Value>, SkerryError> {
     let day = overview_date(query.today.as_deref())?;
     let db = ctx.db.clone();
     let overview = tokio::task::spawn_blocking(move || home_store::overview(&db, day))
         .await
-        .map_err(|error| BrainError::Internal(format!("首页读取任务失败: {error}")))??;
+        .map_err(|error| SkerryError::Internal(format!("首页读取任务失败: {error}")))??;
     let components = ctx
         .components
         .lock()
-        .map_err(|_| BrainError::Internal("系统状态暂不可用".into()))?;
+        .map_err(|_| SkerryError::Internal("系统状态暂不可用".into()))?;
     let mut value =
-        serde_json::to_value(overview).map_err(|e| BrainError::Internal(e.to_string()))?;
+        serde_json::to_value(overview).map_err(|e| SkerryError::Internal(e.to_string()))?;
     value["system"] = json!({"version":env!("CARGO_PKG_VERSION"),"uptime_seconds":(chrono::Utc::now()-ctx.start_time).num_seconds().max(0),"components":{"server":components.server,"sqlite":components.sqlite}});
     Ok(Json(value))
 }
@@ -35,14 +35,14 @@ pub async fn home_overview(
 pub async fn home_memo(
     State(ctx): State<Arc<AppContext>>,
     axum::extract::Path(id): axum::extract::Path<String>,
-) -> Result<Json<crate::models::timeline::Memo>, BrainError> {
+) -> Result<Json<crate::models::timeline::Memo>, SkerryError> {
     if id.len() > 200 {
-        return Err(BrainError::MemoValidation("小记 ID 过长".into()));
+        return Err(SkerryError::MemoValidation("小记 ID 过长".into()));
     }
     let manager = ctx.memo_manager.clone();
     tokio::task::spawn_blocking(move || manager.get_memo(&id))
         .await
-        .map_err(|e| BrainError::Internal(e.to_string()))?
+        .map_err(|e| SkerryError::Internal(e.to_string()))?
         .map(Json)
 }
 

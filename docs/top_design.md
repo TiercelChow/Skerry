@@ -1,4 +1,4 @@
-# ObsidianBrain — 顶层设计文档
+# Skerry — 顶层设计文档
 
 > **版本**: v1.5 | **最后更新**: 2026-10-04 | **状态**: 持续演进
 
@@ -18,7 +18,7 @@
 
 ### 1.1 定位
 
-ObsidianBrain 是一个运行在本地的 **Rust 知识引擎与个人工作台**，对外提供标准化的 LLM Tool API（兼容 MCP 协议与 OpenAI function calling 格式）。它围绕用户的 **阅境轩书架**和**本地代码仓库**，提供每书独立知识库、代码仓概览、时光机小记和个人任务管理等能力，不依赖外部笔记应用。
+Skerry 是一个运行在本地的 **Rust 知识引擎与个人工作台**，对外提供标准化的 LLM Tool API（兼容 MCP 协议与 OpenAI function calling 格式）。它围绕用户的 **阅境轩书架**和**本地代码仓库**，提供每书独立知识库、代码仓概览、时光机小记和个人任务管理等能力，不依赖外部笔记应用。
 
 **核心原则**：对话由 Claude / ChatGPT 等 LLM 前端完成，本引擎是 LLM 的 **"手"和"眼"**——负责感知（读取 vault、代码仓、外部信息）和执行（写入笔记、打开编辑器、保存文章）。
 
@@ -28,7 +28,7 @@ ObsidianBrain 是一个运行在本地的 **Rust 知识引擎与个人工作台*
 
 ### 1.3 核心价值
 
-| 痛点 | ObsidianBrain 的解决方式 |
+| 痛点 | Skerry 的解决方式 |
 |---|---|
 | 笔记写了就忘，难以跨笔记关联 | 通过 Obsidian API 快速检索笔记，支持全文搜索和标签过滤 |
 | 代码仓库与知识笔记割裂 | 代码仓 Hub 打通笔记 ↔ 仓库双向链接 |
@@ -58,7 +58,7 @@ ObsidianBrain 是一个运行在本地的 **Rust 知识引擎与个人工作台*
                            │  HTTP (127.0.0.1:9876)
                            ▼
 ┌─────────────────────────────────────────────────────────────┐
-│                    ObsidianBrain Engine                       │
+│                    Skerry Engine                       │
 │  ┌───────────┐ ┌───────────┐                                │
 │  │ API 网关   │ │ 工具注册表 │                                │
 │  │ (Axum)    │ │ (Tool     │                                │
@@ -117,7 +117,7 @@ LLM 整合结果，生成自然语言回复给用户
 ### 2.3 目录结构（实际实现）
 
 ```
-ObsidianBrain/
+Skerry/
 ├── Cargo.toml
 ├── docker-compose.yml          # Qdrant（可选，当前未使用）
 ├── config/
@@ -208,10 +208,10 @@ Agent 通过短时、单书、工具白名单能力令牌读取来源和提交�
 
 ```
 ┌──────────────────────────────────────┐
-│         ObsidianBrain                │
+│         Skerry                │
 │                                      │
 │  ┌──────────────┐                    │
-│  │obsidianbrain │                    │
+│  │skerry │                    │
 │  │  (Rust bin)  │                    │
 │  │  127.0.0.1   │                    │
 │  │  :9876       │                    │
@@ -486,8 +486,8 @@ steps:
 // Claude Desktop 配置
 {
   "mcpServers": {
-    "obsidian-brain": {
-      "command": "/path/to/obsidianbrain",
+    "skerry": {
+      "command": "/path/to/skerry",
       "args": ["serve", "--protocol", "mcp"]
     }
   }
@@ -718,7 +718,7 @@ exclude_patterns = [".obsidian/", "templates/", ".trash/"]
 
 [qdrant]
 url = "http://127.0.0.1:6333"
-collection_name = "obsidian_brain"
+collection_name = "skerry"
 vector_size = 1536            # OpenAI text-embedding-3-small 维度
 
 [embedding]
@@ -753,12 +753,12 @@ default_page_size = 50
 calendar_max_range_days = 366
 
 [storage]
-db_path = "./data/brain.db"
+db_path = "./data/skerry.db"
 index_path = "./data/tantivy_index"
 
 [logging]
 level = "info"                # "trace" | "debug" | "info" | "warn" | "error"
-file = "./data/obsidianbrain.log"
+file = "./data/skerry.log"
 ```
 
 ---
@@ -768,7 +768,7 @@ file = "./data/obsidianbrain.log"
 ### 7.1 统一错误类型
 
 ```rust
-enum BrainError {
+enum SkerryError {
     // 配置与启动
     ConfigError(String),
 

@@ -11,14 +11,14 @@ use crate::core::agent_tool_gateway::{
     agent_knowledge_tool_schemas, call_agent_knowledge_tool, AGENT_EXTERNAL_RESEARCH_TOOL,
 };
 use crate::core::external_research::fetch_external_source;
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::AppContext;
 
 pub async fn agent_mcp(
     State(ctx): State<Arc<AppContext>>,
     headers: HeaderMap,
     Json(request): Json<Value>,
-) -> Result<Response, BrainError> {
+) -> Result<Response, SkerryError> {
     let token = bearer_token(&headers)?;
     let grant = ctx
         .book_wiki_service
@@ -36,7 +36,7 @@ pub async fn agent_mcp(
         "initialize" => Ok(json!({
             "protocolVersion": "2025-03-26",
             "capabilities": { "tools": { "listChanged": false } },
-            "serverInfo": { "name": "obsidianbrain-book-wiki", "version": "0.1.0" }
+            "serverInfo": { "name": "skerry-book-wiki", "version": "0.1.0" }
         })),
         "ping" => Ok(json!({})),
         "tools/list" => {
@@ -123,7 +123,7 @@ async fn call_tool(
         if name == "knowledge_get_research_manifest" {
             let returned_chars = value["content_json"]
                 .as_str()
-                .ok_or_else(|| BrainError::Internal("综合矩阵分页结果缺少正文".into()))?
+                .ok_or_else(|| SkerryError::Internal("综合矩阵分页结果缺少正文".into()))?
                 .chars()
                 .count();
             store.append_agent_run_event(
@@ -190,13 +190,13 @@ fn record_tool_evidence(
     token: &str,
     tool: &str,
     result: &mut Value,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     let (kind, object, version, snapshot) = match tool {
         "knowledge_get_entry" => {
             let id = result.get("id").and_then(Value::as_str);
             let revision = result.get("revision").and_then(Value::as_i64);
             let (Some(id), Some(revision)) = (id, revision) else {
-                return Err(BrainError::Internal(
+                return Err(SkerryError::Internal(
                     "知识条目工具结果缺少证据版本".to_string(),
                 ));
             };
@@ -222,7 +222,7 @@ fn record_tool_evidence(
                 .and_then(|value| value.get("source_version_id"))
                 .and_then(Value::as_str);
             let (Some(id), Some(version)) = (id, version) else {
-                return Err(BrainError::Internal(
+                return Err(SkerryError::Internal(
                     "来源片段工具结果缺少证据版本".to_string(),
                 ));
             };
@@ -246,7 +246,7 @@ fn record_tool_evidence(
             let url = result.get("url").and_then(Value::as_str);
             let text = result.get("text").and_then(Value::as_str);
             let (Some(url), Some(text)) = (url, text) else {
-                return Err(BrainError::Internal(
+                return Err(SkerryError::Internal(
                     "外部资料工具结果缺少地址或正文".to_string(),
                 ));
             };
@@ -277,14 +277,14 @@ fn record_tool_evidence(
     Ok(())
 }
 
-fn bearer_token(headers: &HeaderMap) -> Result<&str, BrainError> {
+fn bearer_token(headers: &HeaderMap) -> Result<&str, SkerryError> {
     headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.strip_prefix("Bearer "))
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .ok_or_else(|| BrainError::KnowledgeValidation("缺少 Agent 能力令牌".to_string()))
+        .ok_or_else(|| SkerryError::KnowledgeValidation("缺少 Agent 能力令牌".to_string()))
 }
 
 #[cfg(test)]

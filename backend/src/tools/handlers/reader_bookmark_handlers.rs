@@ -1,5 +1,5 @@
 use crate::{
-    error::BrainError, infra::reader_bookmark_store::ReaderBookmarkStore,
+    error::SkerryError, infra::reader_bookmark_store::ReaderBookmarkStore,
     models::reader_bookmark::BookmarkWrite, tools::traits::ToolHandler, AppContext,
 };
 use async_trait::async_trait;
@@ -10,12 +10,12 @@ pub struct ListReaderBookmarksHandler;
 pub struct SaveReaderBookmarkHandler;
 pub struct DeleteReaderBookmarkHandler;
 
-fn string_arg(args: &Value, key: &str) -> Result<String, BrainError> {
+fn string_arg(args: &Value, key: &str) -> Result<String, SkerryError> {
     args.get(key)
         .and_then(Value::as_str)
         .filter(|v| !v.is_empty() && v.len() <= 200)
         .map(str::to_owned)
-        .ok_or_else(|| BrainError::KnowledgeValidation(format!("书签参数 {key} 不合法")))
+        .ok_or_else(|| SkerryError::KnowledgeValidation(format!("书签参数 {key} 不合法")))
 }
 
 #[async_trait]
@@ -32,13 +32,13 @@ impl ToolHandler for ListReaderBookmarksHandler {
     fn input_schema(&self) -> Value {
         json!({"type":"object","additionalProperties":false,"properties":{"book_id":{"type":"string","minLength":1,"maxLength":200}},"required":["book_id"]})
     }
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let book_id = string_arg(&args, "book_id")?;
         let db = ctx.db.clone();
         let bookmarks =
             tokio::task::spawn_blocking(move || ReaderBookmarkStore::new(db).list(&book_id))
                 .await
-                .map_err(|e| BrainError::Internal(e.to_string()))??;
+                .map_err(|e| SkerryError::Internal(e.to_string()))??;
         Ok(json!({"bookmarks":bookmarks}))
     }
 }
@@ -67,14 +67,14 @@ impl ToolHandler for SaveReaderBookmarkHandler {
             ]}
         },"required":["book_id","file_path","title","note_md","location"]})
     }
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let draft: BookmarkWrite = serde_json::from_value(args)
-            .map_err(|e| BrainError::KnowledgeValidation(format!("书签格式错误: {e}")))?;
+            .map_err(|e| SkerryError::KnowledgeValidation(format!("书签格式错误: {e}")))?;
         let db = ctx.db.clone();
         let bookmark =
             tokio::task::spawn_blocking(move || ReaderBookmarkStore::new(db).save(draft))
                 .await
-                .map_err(|e| BrainError::Internal(e.to_string()))??;
+                .map_err(|e| SkerryError::Internal(e.to_string()))??;
         Ok(json!({"bookmark":bookmark}))
     }
 }
@@ -93,20 +93,20 @@ impl ToolHandler for DeleteReaderBookmarkHandler {
     fn input_schema(&self) -> Value {
         json!({"type":"object","additionalProperties":false,"properties":{"book_id":{"type":"string","minLength":1,"maxLength":200},"id":{"type":"string","minLength":1,"maxLength":200},"revision":{"type":"integer","minimum":1}},"required":["book_id","id","revision"]})
     }
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let book_id = string_arg(&args, "book_id")?;
         let id = string_arg(&args, "id")?;
         let revision = args
             .get("revision")
             .and_then(Value::as_i64)
             .filter(|v| *v > 0)
-            .ok_or_else(|| BrainError::KnowledgeValidation("缺少书签版本".into()))?;
+            .ok_or_else(|| SkerryError::KnowledgeValidation("缺少书签版本".into()))?;
         let db = ctx.db.clone();
         tokio::task::spawn_blocking(move || {
             ReaderBookmarkStore::new(db).delete(&book_id, &id, revision)
         })
         .await
-        .map_err(|e| BrainError::Internal(e.to_string()))??;
+        .map_err(|e| SkerryError::Internal(e.to_string()))??;
         Ok(json!({"deleted":true}))
     }
 }

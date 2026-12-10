@@ -8,7 +8,7 @@ use super::{
     citation_markers, citation_numbers, source_structure, split_topic_sections,
     validate_topic_output, BookWikiService, PAGE_CHARS,
 };
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::models::wiki_topics::{
     TopicDraftCitation, TopicPage, TopicWritebackKind, TopicWritebackMaterial,
     TopicWritebackPassage, TopicWritebackRequest,
@@ -22,7 +22,7 @@ impl BookWikiService {
         &self,
         base_id: &str,
         run_id: &str,
-    ) -> Result<TopicWritebackMaterial, BrainError> {
+    ) -> Result<TopicWritebackMaterial, SkerryError> {
         Ok(self.read_writeback_material(base_id, run_id)?.0)
     }
 
@@ -31,9 +31,9 @@ impl BookWikiService {
         base_id: &str,
         page_id: &str,
         mut request: TopicWritebackRequest,
-    ) -> Result<TopicPage, BrainError> {
+    ) -> Result<TopicPage, SkerryError> {
         if !(1..=MAX_PASSAGES).contains(&request.passages.len()) {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "请选择要整理的片段（最多 16 段）".into(),
             ));
         }
@@ -57,7 +57,7 @@ impl BookWikiService {
                 .iter()
                 .find(|passage| &passage.index == index)
                 .ok_or_else(|| {
-                    BrainError::KnowledgeValidation("所选片段没有可核对的原文引用".into())
+                    SkerryError::KnowledgeValidation("所选片段没有可核对的原文引用".into())
                 })?;
             let body = citations.remap(&passage.markdown, &request.run_id, &source_citations)?;
             markdown.push_str("\n\n");
@@ -86,7 +86,7 @@ impl BookWikiService {
             markdown.push_str(&body);
         }
         if markdown.chars().count() > PAGE_CHARS {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "整理后的主题页超过 12000 字，请减少选中的片段".into(),
             ));
         }
@@ -96,7 +96,7 @@ impl BookWikiService {
             .map(|(_, index)| index)
             .eq(citations.occurrences.iter())
         {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "合并后的 Markdown 改变了引用，请换一个片段".into(),
             ));
         }
@@ -113,7 +113,7 @@ impl BookWikiService {
         &self,
         base_id: &str,
         run_id: &str,
-    ) -> Result<(TopicWritebackMaterial, CitationKeys), BrainError> {
+    ) -> Result<(TopicWritebackMaterial, CitationKeys), SkerryError> {
         let (kind, title) = self.store.topic_writeback_origin(base_id, run_id)?;
         let run = self.store.get_agent_run(run_id)?;
         let body = run
@@ -123,7 +123,7 @@ impl BookWikiService {
             .and_then(Value::as_str)
             .unwrap_or_default();
         if body.trim().is_empty() {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "没有找到已完整保存的正文".into(),
             ));
         }
@@ -156,7 +156,7 @@ impl BookWikiService {
         &self,
         base_id: &str,
         run_id: &str,
-    ) -> Result<(usize, CitationKeys), BrainError> {
+    ) -> Result<(usize, CitationKeys), SkerryError> {
         let citations = self.store.list_agent_run_citations(run_id)?;
         let count = citations.len();
         let keys = citations
@@ -190,12 +190,12 @@ impl DraftCitations {
         markdown: &str,
         run_id: &str,
         keys: &CitationKeys,
-    ) -> Result<String, BrainError> {
+    ) -> Result<String, SkerryError> {
         let mut output = String::with_capacity(markdown.len());
         let mut cursor = 0;
         for (range, old) in citation_ranges(markdown) {
             let key = keys.get(&old).ok_or_else(|| {
-                BrainError::KnowledgeValidation(format!("引用 [S{old}] 缺少本书的原文阅读记录"))
+                SkerryError::KnowledgeValidation(format!("引用 [S{old}] 缺少本书的原文阅读记录"))
             })?;
             let next = self.numbers.len() + 1;
             let index = *self.numbers.entry(key.clone()).or_insert(next);

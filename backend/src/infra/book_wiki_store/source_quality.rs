@@ -1,7 +1,7 @@
 //! Bounded, hit-centered source candidates and exact Unicode source pages.
 
 use super::{knowledge_query_candidates, source_locator_from_row, BookWikiStore};
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 
@@ -12,7 +12,7 @@ impl BookWikiStore {
         span_id: &str,
         offset: usize,
         max_chars: usize,
-    ) -> Result<Value, BrainError> {
+    ) -> Result<Value, SkerryError> {
         self.get_base(base_id)?;
         let offset = offset.min(i64::MAX as usize) as i64;
         let length = max_chars.clamp(1, 4000) as i64;
@@ -41,7 +41,7 @@ impl BookWikiStore {
                         "content":content,"locator":source_locator_from_row(row,9)?,"offset_chars":offset,"total_chars":total,"has_more":offset.saturating_add(length)<total,
                     }}))
                 }).optional().map_err(Into::into)
-        })?.ok_or_else(||BrainError::KnowledgeNotFound(span_id.into()))
+        })?.ok_or_else(||SkerryError::KnowledgeNotFound(span_id.into()))
     }
 
     pub fn search_source_span_previews(
@@ -49,7 +49,7 @@ impl BookWikiStore {
         base_id: &str,
         query: &str,
         limit: usize,
-    ) -> Result<Vec<Value>, BrainError> {
+    ) -> Result<Vec<Value>, SkerryError> {
         // Rank using the existing FTS/CJK index, but never load every candidate
         // chapter's full body into memory merely to display a short preview.
         let headers = self.search_source_spans_inner(base_id, query, limit, false)?;
@@ -66,7 +66,7 @@ impl BookWikiStore {
         terms.retain(|term| seen.insert(term.clone()));
         terms.truncate(32);
         let terms = serde_json::to_string(&terms)
-            .map_err(|error| BrainError::Internal(format!("检索词序列化失败:{error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("检索词序列化失败:{error}")))?;
         let mut result = Vec::with_capacity(headers.len());
         for span in headers {
             let preview=self.db.with_connection(|conn|{

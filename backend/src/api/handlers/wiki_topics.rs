@@ -5,7 +5,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::models::book_wiki::SourceDocumentSummary;
 use crate::models::wiki_topics::{
     TopicBookBuild, TopicCompileRequest, TopicPage, TopicPageSummary, TopicRevision,
@@ -44,7 +44,7 @@ pub fn routes() -> Router<Arc<AppContext>> {
 async fn read_index(
     State(ctx): State<Arc<AppContext>>,
     Path(base_id): Path<String>,
-) -> Result<Json<TopicWikiIndex>, BrainError> {
+) -> Result<Json<TopicWikiIndex>, SkerryError> {
     Ok(Json(
         ctx.book_wiki_service.store().topic_wiki_index(&base_id)?,
     ))
@@ -53,7 +53,7 @@ async fn read_index(
 async fn read_build(
     State(ctx): State<Arc<AppContext>>,
     Path(base_id): Path<String>,
-) -> Result<Json<Option<TopicBookBuild>>, BrainError> {
+) -> Result<Json<Option<TopicBookBuild>>, SkerryError> {
     Ok(Json(
         ctx.book_wiki_service.store().topic_book_build(&base_id)?,
     ))
@@ -62,7 +62,7 @@ async fn read_build(
 async fn start_build(
     State(ctx): State<Arc<AppContext>>,
     Path(base_id): Path<String>,
-) -> Result<(axum::http::StatusCode, Json<TopicBookBuild>), BrainError> {
+) -> Result<(axum::http::StatusCode, Json<TopicBookBuild>), SkerryError> {
     Ok((
         axum::http::StatusCode::ACCEPTED,
         Json(ctx.book_wiki_service.enqueue_topic_book_build(&base_id)?),
@@ -72,7 +72,7 @@ async fn start_build(
 async fn stop_build(
     State(ctx): State<Arc<AppContext>>,
     Path((base_id, attempt_id)): Path<(String, String)>,
-) -> Result<Json<TopicBookBuild>, BrainError> {
+) -> Result<Json<TopicBookBuild>, SkerryError> {
     Ok(Json(
         ctx.book_wiki_service
             .store()
@@ -83,7 +83,7 @@ async fn stop_build(
 async fn publish_build(
     State(ctx): State<Arc<AppContext>>,
     Path((base_id, attempt_id)): Path<(String, String)>,
-) -> Result<Json<usize>, BrainError> {
+) -> Result<Json<usize>, SkerryError> {
     Ok(Json(
         ctx.book_wiki_service
             .publish_topic_build(&base_id, &attempt_id)?,
@@ -93,7 +93,7 @@ async fn publish_build(
 async fn list_pages(
     State(ctx): State<Arc<AppContext>>,
     Path(base_id): Path<String>,
-) -> Result<Json<Vec<TopicPageSummary>>, BrainError> {
+) -> Result<Json<Vec<TopicPageSummary>>, SkerryError> {
     Ok(Json(
         ctx.book_wiki_service.store().list_topic_pages(&base_id)?,
     ))
@@ -103,19 +103,19 @@ async fn compile(
     State(ctx): State<Arc<AppContext>>,
     Path(base_id): Path<String>,
     Json(request): Json<TopicCompileRequest>,
-) -> Result<Json<TopicPage>, BrainError> {
+) -> Result<Json<TopicPage>, SkerryError> {
     let service = ctx.book_wiki_service.clone();
     // A page draft can finish after the client navigates away.
     let page = tokio::spawn(async move { service.compile_topic(&base_id, request).await })
         .await
-        .map_err(|error| BrainError::Internal(format!("主题编译执行中断: {error}")))??;
+        .map_err(|error| SkerryError::Internal(format!("主题编译执行中断: {error}")))??;
     Ok(Json(page))
 }
 
 async fn list_sources(
     State(ctx): State<Arc<AppContext>>,
     Path(base_id): Path<String>,
-) -> Result<Json<Vec<SourceDocumentSummary>>, BrainError> {
+) -> Result<Json<Vec<SourceDocumentSummary>>, SkerryError> {
     Ok(Json(
         ctx.book_wiki_service
             .store()
@@ -133,7 +133,7 @@ async fn list_source_sections(
     State(ctx): State<Arc<AppContext>>,
     Path((base_id, document_id)): Path<(String, String)>,
     Query(query): Query<SourceSectionQuery>,
-) -> Result<Json<Vec<TopicSourceSection>>, BrainError> {
+) -> Result<Json<Vec<TopicSourceSection>>, SkerryError> {
     Ok(Json(
         ctx.book_wiki_service.store().list_topic_source_sections(
             &base_id,
@@ -147,7 +147,7 @@ async fn list_source_sections(
 async fn read_page(
     State(ctx): State<Arc<AppContext>>,
     Path((base_id, page_id)): Path<(String, String)>,
-) -> Result<Json<TopicPage>, BrainError> {
+) -> Result<Json<TopicPage>, SkerryError> {
     Ok(Json(
         ctx.book_wiki_service
             .store()
@@ -158,7 +158,7 @@ async fn read_page(
 async fn read_revision(
     State(ctx): State<Arc<AppContext>>,
     Path((base_id, page_id, revision_id)): Path<(String, String, String)>,
-) -> Result<Json<TopicRevision>, BrainError> {
+) -> Result<Json<TopicRevision>, SkerryError> {
     Ok(Json(ctx.book_wiki_service.store().topic_revision(
         &base_id,
         &page_id,
@@ -169,7 +169,7 @@ async fn read_revision(
 async fn publish(
     State(ctx): State<Arc<AppContext>>,
     Path((base_id, page_id, revision_id)): Path<(String, String, String)>,
-) -> Result<Json<TopicPage>, BrainError> {
+) -> Result<Json<TopicPage>, SkerryError> {
     Ok(Json(ctx.book_wiki_service.publish_topic(
         &base_id,
         &page_id,
@@ -187,7 +187,7 @@ async fn edit_draft(
     State(ctx): State<Arc<AppContext>>,
     Path((base_id, page_id, revision_id)): Path<(String, String, String)>,
     Json(request): Json<DraftEditRequest>,
-) -> Result<Json<TopicPage>, BrainError> {
+) -> Result<Json<TopicPage>, SkerryError> {
     Ok(Json(ctx.book_wiki_service.edit_topic_draft(
         &base_id,
         &page_id,
@@ -206,7 +206,7 @@ async fn save_question(
     State(ctx): State<Arc<AppContext>>,
     Path((base_id, page_id)): Path<(String, String)>,
     Json(request): Json<SaveQuestionRequest>,
-) -> Result<Json<TopicPage>, BrainError> {
+) -> Result<Json<TopicPage>, SkerryError> {
     Ok(Json(ctx.book_wiki_service.store().save_topic_question(
         &base_id,
         &page_id,
@@ -217,7 +217,7 @@ async fn save_question(
 async fn read_writeback_material(
     State(ctx): State<Arc<AppContext>>,
     Path((base_id, run_id)): Path<(String, String)>,
-) -> Result<Json<TopicWritebackMaterial>, BrainError> {
+) -> Result<Json<TopicWritebackMaterial>, SkerryError> {
     Ok(Json(
         ctx.book_wiki_service
             .topic_writeback_material(&base_id, &run_id)?,
@@ -228,7 +228,7 @@ async fn draft_from_material(
     State(ctx): State<Arc<AppContext>>,
     Path((base_id, page_id)): Path<(String, String)>,
     Json(request): Json<TopicWritebackRequest>,
-) -> Result<Json<TopicPage>, BrainError> {
+) -> Result<Json<TopicPage>, SkerryError> {
     Ok(Json(
         ctx.book_wiki_service
             .draft_topic_from_material(&base_id, &page_id, request)?,
@@ -238,7 +238,7 @@ async fn draft_from_material(
 async fn resolve_question(
     State(ctx): State<Arc<AppContext>>,
     Path((base_id, page_id, question_id)): Path<(String, String, String)>,
-) -> Result<Json<TopicPage>, BrainError> {
+) -> Result<Json<TopicPage>, SkerryError> {
     Ok(Json(ctx.book_wiki_service.store().resolve_topic_question(
         &base_id,
         &page_id,

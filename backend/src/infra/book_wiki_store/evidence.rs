@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use std::collections::HashSet;
 
 use super::BookWikiStore;
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::models::book_wiki::{KnowledgeCitation, KnowledgeEntrySummary};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -56,23 +56,23 @@ impl BookWikiStore {
         object_id: &str,
         version_id: &str,
         visible: &Value,
-    ) -> Result<usize, BrainError> {
+    ) -> Result<usize, SkerryError> {
         let run = self.get_agent_run(run_id)?;
         if run.status != "running" {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "只能记录运行中的已读证据".into(),
             ));
         }
         let base_id = run
             .knowledge_base_id
             .as_deref()
-            .ok_or_else(|| BrainError::KnowledgeValidation("证据运行缺少知识库".into()))?;
+            .ok_or_else(|| SkerryError::KnowledgeValidation("证据运行缺少知识库".into()))?;
         let content = visible
             .get("content_md")
             .and_then(Value::as_str)
-            .ok_or_else(|| BrainError::KnowledgeValidation("证据缺少实际可见正文".into()))?;
+            .ok_or_else(|| SkerryError::KnowledgeValidation("证据缺少实际可见正文".into()))?;
         if content.trim().is_empty() {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "本次未返回有效正文，不能登记为已读证据".into(),
             ));
         }
@@ -81,7 +81,7 @@ impl BookWikiStore {
             .and_then(Value::as_u64)
             .unwrap_or(0) as usize;
         if kind != "external" && content.chars().count() > 12_000 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "单次已读证据超过分页长度".into(),
             ));
         }
@@ -94,7 +94,7 @@ impl BookWikiStore {
                     || matches!(detail.entry.status.as_str(), "stale" | "archived")
                     || detail.source_impact_count > 0
                 {
-                    return Err(BrainError::KnowledgeValidation(
+                    return Err(SkerryError::KnowledgeValidation(
                         "证据条目不属于当前书籍、版本不匹配或来源需要复核".into(),
                     ));
                 }
@@ -108,12 +108,14 @@ impl BookWikiStore {
             "source_span" => {
                 let span = self.get_current_source_span(base_id, object_id)?;
                 if span.source_version_id != version_id {
-                    return Err(BrainError::KnowledgeValidation("证据来源版本不匹配".into()));
+                    return Err(SkerryError::KnowledgeValidation(
+                        "证据来源版本不匹配".into(),
+                    ));
                 }
                 let entry = self
                     .source_section_for_span(base_id, object_id)?
                     .ok_or_else(|| {
-                        BrainError::KnowledgeValidation("来源片段缺少对应章节索引".into())
+                        SkerryError::KnowledgeValidation("来源片段缺少对应章节索引".into())
                     })?;
                 let citations = vec![KnowledgeCitation {
                     id: object_id.into(),
@@ -141,7 +143,7 @@ impl BookWikiStore {
                 };
                 (entry, Vec::new(), Vec::new(), content.into())
             }
-            _ => return Err(BrainError::KnowledgeValidation("未知证据类型".into())),
+            _ => return Err(SkerryError::KnowledgeValidation("未知证据类型".into())),
         };
         let expected: String = actual
             .chars()
@@ -149,13 +151,13 @@ impl BookWikiStore {
             .take(content.chars().count())
             .collect();
         if expected != content || (kind == "external" && offset != 0) {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "证据正文与所读版本或范围不匹配".into(),
             ));
         }
         let index = self.db.transaction(|conn| {
             let running: bool = conn.query_row("SELECT status = 'running' FROM agent_runs WHERE id = ?1", [run_id], |row| row.get(0))?;
-            if !running { return Err(BrainError::KnowledgeValidation("Agent 已结束，拒绝追加证据".into())); }
+            if !running { return Err(SkerryError::KnowledgeValidation("Agent 已结束，拒绝追加证据".into())); }
             // Recheck the live revision inside the write transaction. Source
             // versions are immutable; changed current pointers also reject.
             let valid = match kind {
@@ -163,10 +165,10 @@ impl BookWikiStore {
                 "source_span" => conn.query_row("SELECT EXISTS(SELECT 1 FROM source_spans ss JOIN source_versions sv ON sv.id=ss.source_version_id JOIN source_documents sd ON sd.id=sv.source_document_id WHERE ss.id=?1 AND ss.knowledge_base_id=?2 AND ss.source_version_id=?3 AND sd.current_version_id=sv.id AND sd.sync_status='current')",params![object_id,base_id,version_id], |row| row.get::<_,bool>(0))?,
                 _ => true,
             };
-            if !valid { return Err(BrainError::KnowledgeValidation("记录证据时来源版本已变化".into())); }
+            if !valid { return Err(SkerryError::KnowledgeValidation("记录证据时来源版本已变化".into())); }
             let old = conn.query_row("SELECT citation_index,snapshot_json FROM agent_run_citations WHERE run_id=?1 AND kind=?2 AND object_id=?3 AND version_id=?4", params![run_id,kind,object_id,version_id], |row| Ok((row.get::<_,usize>(0)?, row.get::<_,String>(1)?))).optional()?;
             let (index, mut snapshot) = if let Some((index, raw)) = old {
-                (index, serde_json::from_str::<CitationSnapshot>(&raw).map_err(|e| BrainError::Internal(format!("证据快照解析失败: {e}")))?)
+                (index, serde_json::from_str::<CitationSnapshot>(&raw).map_err(|e| SkerryError::Internal(format!("证据快照解析失败: {e}")))?)
             } else {
                 let index = conn.query_row("SELECT COALESCE(MAX(citation_index),0)+1 FROM agent_run_citations WHERE run_id=?1", [run_id], |row| row.get::<_,usize>(0))?;
                 (index, CitationSnapshot { entry, citations, source_span_ids, segments: Vec::new() })
@@ -175,8 +177,8 @@ impl BookWikiStore {
                 snapshot.segments.push(VisibleSegment { offset_chars: offset, content: content.into() });
                 snapshot.segments.sort_by_key(|segment| segment.offset_chars);
             }
-            let raw = serde_json::to_string(&snapshot).map_err(|e| BrainError::Internal(format!("证据快照序列化失败: {e}")))?;
-            if raw.len() > 8 * 1024 * 1024 { return Err(BrainError::KnowledgeValidation("证据快照超过存储上限".into())); }
+            let raw = serde_json::to_string(&snapshot).map_err(|e| SkerryError::Internal(format!("证据快照序列化失败: {e}")))?;
+            if raw.len() > 8 * 1024 * 1024 { return Err(SkerryError::KnowledgeValidation("证据快照超过存储上限".into())); }
             conn.execute("INSERT INTO agent_run_citations(run_id,citation_index,kind,object_id,version_id,snapshot_json,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(run_id,citation_index) DO UPDATE SET snapshot_json=excluded.snapshot_json", params![run_id,index,kind,object_id,version_id,raw,now])?;
             let metadata = json!({"citation_index":index,"title":snapshot.entry.title,"source_path":snapshot.entry.source_path,"offset_chars":offset,"returned_chars":content.chars().count(),"origin":visible.get("origin")});
             conn.execute("INSERT INTO agent_run_evidence(run_id,kind,object_id,version_id,snapshot_json,created_at) VALUES(?1,?2,?3,?4,?5,?6)",params![run_id,kind,object_id,version_id,metadata.to_string(),now])?;
@@ -188,7 +190,7 @@ impl BookWikiStore {
     pub fn list_agent_run_citations(
         &self,
         run_id: &str,
-    ) -> Result<Vec<AgentRunCitation>, BrainError> {
+    ) -> Result<Vec<AgentRunCitation>, SkerryError> {
         self.get_agent_run(run_id)?;
         self.db.with_connection(|conn| {
             let mut stmt = conn.prepare("SELECT citation_index,kind,object_id,version_id,snapshot_json FROM agent_run_citations WHERE run_id=?1 ORDER BY citation_index")?;
@@ -201,12 +203,12 @@ impl BookWikiStore {
     pub fn list_agent_run_citation_entries(
         &self,
         run_id: &str,
-    ) -> Result<Vec<KnowledgeEntrySummary>, BrainError> {
+    ) -> Result<Vec<KnowledgeEntrySummary>, SkerryError> {
         self.get_agent_run(run_id)?;
         self.db.with_connection(|conn| {
             let mut stmt = conn.prepare("SELECT json_extract(snapshot_json,'$.entry') FROM agent_run_citations WHERE run_id=?1 ORDER BY citation_index")?;
             let rows = stmt.query_map([run_id], |row| row.get::<_, String>(0))?;
-            rows.map(|row| serde_json::from_str(&row?).map_err(|e|BrainError::Internal(format!("证据来源快照解析失败: {e}")))).collect()
+            rows.map(|row| serde_json::from_str(&row?).map_err(|e|SkerryError::Internal(format!("证据来源快照解析失败: {e}")))).collect()
         })
     }
 
@@ -214,16 +216,16 @@ impl BookWikiStore {
         &self,
         run_id: &str,
         source_index: usize,
-    ) -> Result<AgentRunCitation, BrainError> {
+    ) -> Result<AgentRunCitation, SkerryError> {
         self.get_agent_run(run_id)?;
         let index = source_index
             .checked_add(1)
             .and_then(|value| i64::try_from(value).ok())
-            .ok_or_else(|| BrainError::KnowledgeValidation("引用编号超出范围".into()))?;
+            .ok_or_else(|| SkerryError::KnowledgeValidation("引用编号超出范围".into()))?;
         let raw = self.db.with_connection(|conn| {
             conn.query_row("SELECT citation_index,kind,object_id,version_id,snapshot_json FROM agent_run_citations WHERE run_id=?1 AND citation_index=?2",params![run_id,index],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?))).optional().map_err(Into::into)
         })?.ok_or_else(|| {
-                BrainError::KnowledgeValidation(
+                SkerryError::KnowledgeValidation(
                     "历史运行未记录编号证据快照，请在 Wiki 工作台查看当前版本".into(),
                 )
             })?;
@@ -232,12 +234,12 @@ impl BookWikiStore {
 
     /// Read-only validation before proposing saved knowledge. Never substitute
     /// a newer entry revision or source version into an old answer's citations.
-    pub fn current_run_citation_span_ids(&self, run_id: &str) -> Result<Vec<String>, BrainError> {
+    pub fn current_run_citation_span_ids(&self, run_id: &str) -> Result<Vec<String>, SkerryError> {
         let run = self.get_agent_run(run_id)?;
         let base_id = run
             .knowledge_base_id
             .as_deref()
-            .ok_or_else(|| BrainError::KnowledgeValidation("证据缺少知识库".into()))?;
+            .ok_or_else(|| SkerryError::KnowledgeValidation("证据缺少知识库".into()))?;
         let citations = self.list_agent_run_citations(run_id)?;
         let answer = run
             .output
@@ -257,14 +259,16 @@ impl BookWikiStore {
                 if detail.entry.knowledge_base_id != base_id
                     || detail.revision.to_string() != citation.version_id
                 {
-                    return Err(BrainError::KnowledgeValidation(
+                    return Err(SkerryError::KnowledgeValidation(
                         "回答引用的实体版本已变化，请重新核验后保存".into(),
                     ));
                 }
             }
             for id in citation.source_span_ids {
                 self.get_current_source_span(base_id, &id).map_err(|_| {
-                    BrainError::KnowledgeValidation("回答引用的原文已变化，请重新核验后保存".into())
+                    SkerryError::KnowledgeValidation(
+                        "回答引用的原文已变化，请重新核验后保存".into(),
+                    )
                 })?;
                 if seen.insert(id.clone()) {
                     spans.push(id);
@@ -277,10 +281,10 @@ impl BookWikiStore {
 
 type CitationRow = (usize, String, String, String, String);
 
-fn decode_citation(run_id: &str, row: CitationRow) -> Result<AgentRunCitation, BrainError> {
+fn decode_citation(run_id: &str, row: CitationRow) -> Result<AgentRunCitation, SkerryError> {
     let (citation_index, kind, object_id, version_id, raw) = row;
     let snapshot: CitationSnapshot = serde_json::from_str(&raw)
-        .map_err(|e| BrainError::Internal(format!("证据快照解析失败: {e}")))?;
+        .map_err(|e| SkerryError::Internal(format!("证据快照解析失败: {e}")))?;
     let read_ranges = snapshot
         .segments
         .iter()

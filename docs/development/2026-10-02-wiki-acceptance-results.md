@@ -10,7 +10,7 @@
 ## 1. 实际执行
 
 - 独立实例：`http://127.0.0.1:19988`，仅监听本机。
-- 临时数据：`/private/tmp/obsidianbrain-wiki-acceptance.Y13fGt/data/brain.db`。
+- 临时数据：`/private/tmp/skerry-wiki-acceptance.Y13fGt/data/skerry.db`。
 - 独立 Vault 和来源副本；Obsidian 连接、Vault 监控禁用。
 - 全新数据库 v1–v57 迁移成功，未恢复或改写正式数据库。
 - [虚构测试材料](../superpowers/fixtures/wiki-acceptance/README.md)：8 篇来源同步成功，核对表在模型输出前冻结。
@@ -55,7 +55,7 @@ KNOWLEDGE_VALIDATION_ERROR
 
 在 [隔离配置页](http://127.0.0.1:19988/knowledge/settings) 编辑“阿里云百炼 · 隔离验收”，选择页面管理凭据并填写 API Key，或为隔离进程正确提供 `OPENAI_API_KEY` 后重启。不要把密钥发送到聊天中。
 
-若使用环境变量重启，必须保留本次 `OBRAIN_DATA_DIR`、数据库路径、Vault 路径和 `19988` 端口，不停止正式 `9876` 服务。仅在父终端新增环境变量不会自动更新已运行的子进程。
+若使用环境变量重启，必须保留本次 `SKERRY_DATA_DIR`、数据库路径、Vault 路径和 `19988` 端口，不停止正式 `9876` 服务。仅在父终端新增环境变量不会自动更新已运行的子进程。
 
 凭据可用后：
 
@@ -68,12 +68,12 @@ KNOWLEDGE_VALIDATION_ERROR
 可复用入口：
 
 ```bash
-node backend/scripts/wiki-acceptance.mjs status --workspace /tmp/obsidianbrain-wiki-acceptance.Y13fGt
-node backend/scripts/wiki-acceptance.mjs qa --workspace /tmp/obsidianbrain-wiki-acceptance.Y13fGt --case Q1
+node backend/scripts/wiki-acceptance.mjs status --workspace /tmp/skerry-wiki-acceptance.Y13fGt
+node backend/scripts/wiki-acceptance.mjs qa --workspace /tmp/skerry-wiki-acceptance.Y13fGt --case Q1
 node --test backend/scripts/wiki-acceptance.test.mjs
 ```
 
-本次测试结果目录是 `/private/tmp/obsidianbrain-wiki-acceptance.Y13fGt/results/`。正式书架、个人配置及现有 `CLAUDE.md` 改动保留不变；本次新增文件尚未提交。
+本次测试结果目录是 `/private/tmp/skerry-wiki-acceptance.Y13fGt/results/`。正式书架、个人配置及现有 `CLAUDE.md` 改动保留不变；本次新增文件尚未提交。
 
 ## 5. 真实编译：失败证据与修复后结果
 

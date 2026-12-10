@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::models::book_wiki::{
     PresentationPagination, ResearchBrief, ResearchFinding, MAX_PRESENTATION_SLIDES,
     MIN_PRESENTATION_SLIDES,
@@ -75,7 +75,7 @@ impl PresentationPagingPlan {
         plan
     }
 
-    pub fn bind_storyboard(mut self, total: usize) -> Result<Self, BrainError> {
+    pub fn bind_storyboard(mut self, total: usize) -> Result<Self, SkerryError> {
         if !(self.min_total..=self.max_total).contains(&total) {
             return Err(validation_error("故事板页数超出用户分页要求或生成安全上限"));
         }
@@ -85,7 +85,7 @@ impl PresentationPagingPlan {
         Ok(self)
     }
 
-    pub fn validate(&self, spec: &PresentationSpec) -> Result<(), BrainError> {
+    pub fn validate(&self, spec: &PresentationSpec) -> Result<(), SkerryError> {
         if spec.schema_version != "2.0" {
             return Err(validation_error(
                 "新演示必须提供 2.0 规格中的逐页职责和讲述时长",
@@ -316,7 +316,7 @@ pub struct PresentationQualityReport {
 pub fn parse_presentation_spec(
     answer: &str,
     evidence_count: usize,
-) -> Result<PresentationSpec, BrainError> {
+) -> Result<PresentationSpec, SkerryError> {
     parse_presentation_spec_with_fit(answer, evidence_count, TextFitScope::All)
 }
 
@@ -325,7 +325,7 @@ pub fn parse_presentation_spec(
 pub(super) fn parse_saved_presentation_spec(
     answer: &str,
     evidence_count: usize,
-) -> Result<PresentationSpec, BrainError> {
+) -> Result<PresentationSpec, SkerryError> {
     parse_presentation_spec_with_fit(answer, evidence_count, TextFitScope::None)
 }
 
@@ -340,7 +340,7 @@ fn parse_presentation_spec_with_fit(
     answer: &str,
     evidence_count: usize,
     fit: TextFitScope,
-) -> Result<PresentationSpec, BrainError> {
+) -> Result<PresentationSpec, SkerryError> {
     let trimmed = answer.trim();
     if trimmed.is_empty() {
         return Err(validation_error("演示策划返回了空结果"));
@@ -406,7 +406,7 @@ fn normalize_presentation_payloads(answer: &str) -> Option<PresentationSpec> {
 pub fn validate_presentation_spec(
     spec: &PresentationSpec,
     evidence_count: usize,
-) -> Result<PresentationPlanValidation, BrainError> {
+) -> Result<PresentationPlanValidation, SkerryError> {
     validate_presentation_spec_with_fit(spec, evidence_count, TextFitScope::All)
 }
 
@@ -414,14 +414,14 @@ pub(super) fn validate_edited_presentation_spec(
     spec: &PresentationSpec,
     evidence_count: usize,
     page: usize,
-) -> Result<PresentationPlanValidation, BrainError> {
+) -> Result<PresentationPlanValidation, SkerryError> {
     validate_presentation_spec_with_fit(spec, evidence_count, TextFitScope::Page(page))
 }
 
 pub(super) fn validate_saved_presentation_spec(
     spec: &PresentationSpec,
     evidence_count: usize,
-) -> Result<PresentationPlanValidation, BrainError> {
+) -> Result<PresentationPlanValidation, SkerryError> {
     validate_presentation_spec_with_fit(spec, evidence_count, TextFitScope::None)
 }
 
@@ -429,7 +429,7 @@ fn validate_presentation_spec_with_fit(
     spec: &PresentationSpec,
     evidence_count: usize,
     fit: TextFitScope,
-) -> Result<PresentationPlanValidation, BrainError> {
+) -> Result<PresentationPlanValidation, SkerryError> {
     let legacy = match spec.schema_version.as_str() {
         "1.0" => true,
         "2.0" => false,
@@ -574,7 +574,7 @@ fn validate_presentation_role(
     slide: &PresentationSlide,
     index: usize,
     closing_index: Option<usize>,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     let role = slide
         .role
         .ok_or_else(|| validation_error(&format!("{field}.role 须交代页面职责")))?;
@@ -626,7 +626,7 @@ pub(super) fn heading_identity(value: &str) -> String {
         .to_lowercase()
 }
 
-fn validate_layout_payload(field: &str, slide: &PresentationSlide) -> Result<(), BrainError> {
+fn validate_layout_payload(field: &str, slide: &PresentationSlide) -> Result<(), SkerryError> {
     if !matches!(
         slide.layout,
         PresentationLayout::Statement
@@ -853,7 +853,7 @@ fn validate_layout_payload(field: &str, slide: &PresentationSlide) -> Result<(),
     Ok(())
 }
 
-fn validate_panel(field: &str, side: &str, panel: &PresentationPanel) -> Result<(), BrainError> {
+fn validate_panel(field: &str, side: &str, panel: &PresentationPanel) -> Result<(), SkerryError> {
     validate_text(&format!("{field}.{side}.label"), &panel.label, 24, false)?;
     validate_text(&format!("{field}.{side}.title"), &panel.title, 50, false)?;
     if panel.points.is_empty() || panel.points.len() > 4 {
@@ -877,7 +877,7 @@ fn validate_text(
     value: &str,
     maximum: usize,
     allow_empty: bool,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     let length = value.trim().chars().count();
     if !allow_empty && length == 0 {
         return Err(validation_error(&format!("{field} 不能为空")));
@@ -890,7 +890,7 @@ fn validate_text(
     Ok(())
 }
 
-fn normalize_citation(value: &str) -> Result<String, BrainError> {
+fn normalize_citation(value: &str) -> Result<String, SkerryError> {
     let normalized = value
         .trim()
         .trim_start_matches('[')
@@ -962,11 +962,11 @@ fn slide_text_fields(slide: &PresentationSlide) -> Vec<&str> {
     values
 }
 
-fn validation_error(message: &str) -> BrainError {
-    BrainError::KnowledgeValidation(format!("演示文稿校验失败: {message}"))
+fn validation_error(message: &str) -> SkerryError {
+    SkerryError::KnowledgeValidation(format!("演示文稿校验失败: {message}"))
 }
 
-pub fn render_pptx(spec: &PresentationSpec, output: &Path) -> Result<(), BrainError> {
+pub fn render_pptx(spec: &PresentationSpec, output: &Path) -> Result<(), SkerryError> {
     // Rendering does not have the source list. A citation-free plan may be valid when
     // the planning stage had no external evidence; cited plans still enforce coverage.
     let citation_limit = if spec.slides.iter().all(|slide| slide.citations.is_empty()) {
@@ -1077,16 +1077,16 @@ pub fn render_pptx(spec: &PresentationSpec, output: &Path) -> Result<(), BrainEr
     }
     archive
         .finish()
-        .map_err(|error| BrainError::Internal(format!("PPTX 归档完成失败: {error}")))?;
+        .map_err(|error| SkerryError::Internal(format!("PPTX 归档完成失败: {error}")))?;
     std::fs::rename(staging, output)?;
     tracing::debug!(slides = slide_count, layouts = plan.layout_count, theme = ?spec.theme, "已渲染结构化演示文稿");
     Ok(())
 }
 
-pub fn validate_pptx(path: &Path) -> Result<PresentationValidation, BrainError> {
+pub fn validate_pptx(path: &Path) -> Result<PresentationValidation, SkerryError> {
     let file = File::open(path)?;
     let mut archive = ZipArchive::new(file)
-        .map_err(|error| BrainError::Internal(format!("PPTX 文件结构无效: {error}")))?;
+        .map_err(|error| SkerryError::Internal(format!("PPTX 文件结构无效: {error}")))?;
     for required in [
         "[Content_Types].xml",
         "_rels/.rels",
@@ -1098,14 +1098,14 @@ pub fn validate_pptx(path: &Path) -> Result<PresentationValidation, BrainError> 
     ] {
         archive
             .by_name(required)
-            .map_err(|_| BrainError::Internal(format!("PPTX 缺少必要部件: {required}")))?;
+            .map_err(|_| SkerryError::Internal(format!("PPTX 缺少必要部件: {required}")))?;
     }
     let mut slide_count = 0;
     let mut layouts = HashSet::new();
     for index in 0..archive.len() {
         let mut file = archive
             .by_index(index)
-            .map_err(|error| BrainError::Internal(format!("PPTX 部件读取失败: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("PPTX 部件读取失败: {error}")))?;
         let name = file.name().to_string();
         if name.starts_with("ppt/slides/slide") && name.ends_with(".xml") {
             slide_count += 1;
@@ -1132,7 +1132,7 @@ pub fn validate_pptx(path: &Path) -> Result<PresentationValidation, BrainError> 
         }
     }
     if slide_count < MIN_PRESENTATION_SLIDES {
-        return Err(BrainError::Internal(format!(
+        return Err(SkerryError::Internal(format!(
             "PPTX 可显示页面不足：{slide_count} 页"
         )));
     }
@@ -1234,7 +1234,7 @@ struct SlideShape {
     overflowing_field: Option<String>,
 }
 
-fn validate_slide_text_fit(spec: &PresentationSpec) -> Result<(), BrainError> {
+fn validate_slide_text_fit(spec: &PresentationSpec) -> Result<(), SkerryError> {
     let palette = Palette::for_theme(spec.theme);
     let slides = std::iter::once(cover_slide_shapes(spec, &palette)).chain(
         spec.slides
@@ -1247,7 +1247,7 @@ fn validate_slide_text_fit(spec: &PresentationSpec) -> Result<(), BrainError> {
     Ok(())
 }
 
-fn validate_page_text_fit(spec: &PresentationSpec, page: usize) -> Result<(), BrainError> {
+fn validate_page_text_fit(spec: &PresentationSpec, page: usize) -> Result<(), SkerryError> {
     let slide = page
         .checked_sub(2)
         .and_then(|index| spec.slides.get(index))
@@ -1256,7 +1256,7 @@ fn validate_page_text_fit(spec: &PresentationSpec, page: usize) -> Result<(), Br
     validate_shapes_text_fit(content_slide_shapes(slide, &palette), page)
 }
 
-fn validate_shapes_text_fit(shapes: Vec<SlideShape>, page: usize) -> Result<(), BrainError> {
+fn validate_shapes_text_fit(shapes: Vec<SlideShape>, page: usize) -> Result<(), SkerryError> {
     if let Some(field) = shapes.into_iter().find_map(|shape| shape.overflowing_field) {
         return Err(validation_error(&format!(
             "第 {page} 页的「{field}」超过所选版式在可读字号下的容量，请缩短或拆页"
@@ -1319,7 +1319,7 @@ fn cover_slide_shapes(spec: &PresentationSpec, palette: &Palette) -> Vec<SlideSh
             600_000,
             6_900_000,
             360_000,
-            "OBSIDIANBRAIN · BOOK WIKI",
+            "SKERRY · BOOK WIKI",
             1_300,
             palette.accent,
             true,
@@ -2250,10 +2250,10 @@ fn write_part(
     options: SimpleFileOptions,
     name: &str,
     content: &str,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     archive
         .start_file(name, options)
-        .map_err(|error| BrainError::Internal(format!("PPTX 部件创建失败: {error}")))?;
+        .map_err(|error| SkerryError::Internal(format!("PPTX 部件创建失败: {error}")))?;
     archive.write_all(content.as_bytes())?;
     Ok(())
 }
@@ -2290,13 +2290,13 @@ fn presentation_relationships(slide_count: usize) -> String {
 
 fn app_properties(slide_count: usize) -> String {
     format!(
-        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application>ObsidianBrain</Application><PresentationFormat>宽屏</PresentationFormat><Slides>{slide_count}</Slides><Notes>0</Notes><HiddenSlides>0</HiddenSlides><MMClips>0</MMClips><ScaleCrop>false</ScaleCrop><AppVersion>2.0</AppVersion></Properties>"#
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application>Skerry</Application><PresentationFormat>宽屏</PresentationFormat><Slides>{slide_count}</Slides><Notes>0</Notes><HiddenSlides>0</HiddenSlides><MMClips>0</MMClips><ScaleCrop>false</ScaleCrop><AppVersion>2.0</AppVersion></Properties>"#
     )
 }
 
 fn core_properties(title: &str) -> String {
     format!(
-        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>{}</dc:title><dc:creator>ObsidianBrain</dc:creator><cp:lastModifiedBy>ObsidianBrain</cp:lastModifiedBy></cp:coreProperties>"#,
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>{}</dc:title><dc:creator>Skerry</dc:creator><cp:lastModifiedBy>Skerry</cp:lastModifiedBy></cp:coreProperties>"#,
         xml_escape(title)
     )
 }
@@ -2316,7 +2316,7 @@ const MASTER_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="ye
 const LAYOUT_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster1.xml"/></Relationships>"#;
 const LAYOUT_XML: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" type="blank" preserve="1"><p:cSld name="结构化演示文稿"><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>"#;
 const MASTER_XML: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sldMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:spTree></p:cSld><p:clrMap accent1="5A4AE3" accent2="D85C41" accent3="2C6B4F" accent4="C9822D" accent5="AF52DE" accent6="FF375F" bg1="F4F0E8" bg2="FFFCF6" folHlink="AF52DE" hlink="007AFF" tx1="1D1D1F" tx2="68645F"/><p:sldLayoutIdLst><p:sldLayoutId id="1" r:id="rId1"/></p:sldLayoutIdLst><p:txStyles><p:titleStyle/><p:bodyStyle/><p:otherStyle/></p:txStyles></p:sldMaster>"#;
-const THEME_XML: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="ObsidianBrain Editorial"><a:themeElements><a:clrScheme name="ObsidianBrain"><a:dk1><a:srgbClr val="1D1D1F"/></a:dk1><a:lt1><a:srgbClr val="F4F0E8"/></a:lt1><a:dk2><a:srgbClr val="3A3A3C"/></a:dk2><a:lt2><a:srgbClr val="FFFCF6"/></a:lt2><a:accent1><a:srgbClr val="5A4AE3"/></a:accent1><a:accent2><a:srgbClr val="D85C41"/></a:accent2><a:accent3><a:srgbClr val="2C6B4F"/></a:accent3><a:accent4><a:srgbClr val="C9822D"/></a:accent4><a:accent5><a:srgbClr val="AF52DE"/></a:accent5><a:accent6><a:srgbClr val="FF375F"/></a:accent6><a:hlink><a:srgbClr val="007AFF"/></a:hlink><a:folHlink><a:srgbClr val="AF52DE"/></a:folHlink></a:clrScheme><a:fontScheme name="ObsidianBrain"><a:majorFont><a:latin typeface="Aptos Display"/><a:ea typeface="PingFang SC"/><a:cs typeface="Arial"/></a:majorFont><a:minorFont><a:latin typeface="Aptos"/><a:ea typeface="PingFang SC"/><a:cs typeface="Arial"/></a:minorFont></a:fontScheme><a:fmtScheme name="ObsidianBrain"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst><a:lnStyleLst><a:ln w="6350"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>"#;
+const THEME_XML: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Skerry Editorial"><a:themeElements><a:clrScheme name="Skerry"><a:dk1><a:srgbClr val="1D1D1F"/></a:dk1><a:lt1><a:srgbClr val="F4F0E8"/></a:lt1><a:dk2><a:srgbClr val="3A3A3C"/></a:dk2><a:lt2><a:srgbClr val="FFFCF6"/></a:lt2><a:accent1><a:srgbClr val="5A4AE3"/></a:accent1><a:accent2><a:srgbClr val="D85C41"/></a:accent2><a:accent3><a:srgbClr val="2C6B4F"/></a:accent3><a:accent4><a:srgbClr val="C9822D"/></a:accent4><a:accent5><a:srgbClr val="AF52DE"/></a:accent5><a:accent6><a:srgbClr val="FF375F"/></a:accent6><a:hlink><a:srgbClr val="007AFF"/></a:hlink><a:folHlink><a:srgbClr val="AF52DE"/></a:folHlink></a:clrScheme><a:fontScheme name="Skerry"><a:majorFont><a:latin typeface="Aptos Display"/><a:ea typeface="PingFang SC"/><a:cs typeface="Arial"/></a:majorFont><a:minorFont><a:latin typeface="Aptos"/><a:ea typeface="PingFang SC"/><a:cs typeface="Arial"/></a:minorFont></a:fontScheme><a:fmtScheme name="Skerry"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst><a:lnStyleLst><a:ln w="6350"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>"#;
 
 #[cfg(test)]
 mod tests {
@@ -2379,7 +2379,7 @@ mod tests {
         let output = dir.path().join("three-slides.pptx");
         render_pptx(&spec, &output).unwrap();
         assert_eq!(validate_pptx(&output).unwrap().slide_count, 3);
-        if let Some(path) = std::env::var_os("OBRAIN_KEEP_SHORT_TEST_PPTX") {
+        if let Some(path) = std::env::var_os("SKERRY_KEEP_SHORT_TEST_PPTX") {
             std::fs::copy(output, path).unwrap();
         }
     }
@@ -2614,7 +2614,7 @@ mod tests {
         let validation = validate_pptx(&output).expect("validate rich layouts");
         assert_eq!(validation.slide_count, 5);
         assert_eq!(validation.layout_count, 5);
-        if let Ok(keep_path) = std::env::var("OBRAIN_KEEP_RICH_TEST_PPTX") {
+        if let Ok(keep_path) = std::env::var("SKERRY_KEEP_RICH_TEST_PPTX") {
             std::fs::copy(output, keep_path).unwrap();
         }
     }
@@ -2698,7 +2698,7 @@ mod tests {
         assert!(validation.layout_count >= 4);
         assert!(validation.message.contains("可编辑"));
         assert!(std::fs::metadata(&output).unwrap().len() > 4_000);
-        if let Ok(keep_path) = std::env::var("OBRAIN_KEEP_TEST_PPTX") {
+        if let Ok(keep_path) = std::env::var("SKERRY_KEEP_TEST_PPTX") {
             std::fs::copy(output, keep_path).unwrap();
         }
     }

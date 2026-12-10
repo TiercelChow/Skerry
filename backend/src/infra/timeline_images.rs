@@ -1,6 +1,6 @@
 //! Managed originals and byte-bounded, persistent LRU thumbnails.
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::infra::sqlite_store::SqliteStore;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
@@ -41,7 +41,7 @@ pub struct ImageImportReport {
 }
 
 impl TimelineImages {
-    pub fn new(db: Arc<SqliteStore>, root: PathBuf, budget: u64) -> Result<Self, BrainError> {
+    pub fn new(db: Arc<SqliteStore>, root: PathBuf, budget: u64) -> Result<Self, SkerryError> {
         std::fs::create_dir_all(root.join("images"))?;
         std::fs::create_dir_all(root.join("cache"))?;
         for directory in ["images", "cache"] {
@@ -49,7 +49,7 @@ impl TimelineImages {
                 .file_type()
                 .is_symlink()
             {
-                return Err(BrainError::ConfigError(
+                return Err(SkerryError::ConfigError(
                     "图片存储子目录不能为符号链接".into(),
                 ));
             }
@@ -63,7 +63,7 @@ impl TimelineImages {
         })
     }
 
-    pub async fn upload(&self, bytes: &[u8]) -> Result<String, BrainError> {
+    pub async fn upload(&self, bytes: &[u8]) -> Result<String, SkerryError> {
         let _guard = self.mutation.lock().await;
         let mime = validate_image(bytes.to_vec()).await?;
         let filename = format!("{}.{}", uuid::Uuid::new_v4(), extension(&mime));
@@ -79,7 +79,7 @@ impl TimelineImages {
         bytes: &[u8],
         mime: &str,
         pending: bool,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let dest = self.root.join("images").join(filename);
         let mut temporary = tempfile::NamedTempFile::new_in(self.root.join("images"))?;
         use std::io::Write;
@@ -88,7 +88,7 @@ impl TimelineImages {
         // Never overwrite an existing original, including one left by a crashed publication.
         temporary
             .persist_noclobber(&dest)
-            .map_err(|e| BrainError::IoError(e.error))?;
+            .map_err(|e| SkerryError::IoError(e.error))?;
         let result = self.db.with_connection(|conn| {
             let mut sql = "INSERT INTO timeline_images(path,filename,content_type,size_bytes,created_at,pending) VALUES(?1,?2,?3,?4,?5,?6)".to_string();
             if !pending {
@@ -104,7 +104,7 @@ impl TimelineImages {
         result
     }
 
-    pub(crate) fn asset(&self, path: &str) -> Result<(PathBuf, String), BrainError> {
+    pub(crate) fn asset(&self, path: &str) -> Result<(PathBuf, String), SkerryError> {
         safe_relative(path)?;
         self.db.with_connection(|conn| {
             let result = conn
@@ -115,34 +115,34 @@ impl TimelineImages {
                 )
                 .optional()?;
             let (filename, mime) =
-                result.ok_or_else(|| BrainError::NoteNotFound(PathBuf::from(path)))?;
+                result.ok_or_else(|| SkerryError::NoteNotFound(PathBuf::from(path)))?;
             if Path::new(&filename).components().count() != 1
                 || !matches!(
                     Path::new(&filename).components().next(),
                     Some(Component::Normal(_))
                 )
             {
-                return Err(BrainError::ConfigError("图片元数据路径非法".into()));
+                return Err(SkerryError::ConfigError("图片元数据路径非法".into()));
             }
             let file = self.root.join("images").join(filename);
             if std::fs::symlink_metadata(&file)?.file_type().is_symlink() {
-                return Err(BrainError::ConfigError("不支持符号链接图片".into()));
+                return Err(SkerryError::ConfigError("不支持符号链接图片".into()));
             }
             Ok((file, mime))
         })
     }
 
-    pub async fn original(&self, path: &str) -> Result<(Vec<u8>, String), BrainError> {
+    pub async fn original(&self, path: &str) -> Result<(Vec<u8>, String), SkerryError> {
         let _guard = self.mutation.lock().await;
         let (file, mime) = self.asset(path)?;
         Ok((tokio::fs::read(file).await?, mime))
     }
 
-    pub async fn thumbnail(&self, path: &str) -> Result<(Vec<u8>, String), BrainError> {
+    pub async fn thumbnail(&self, path: &str) -> Result<(Vec<u8>, String), SkerryError> {
         self.thumbnail_with_fallback(path, true).await
     }
 
-    pub async fn offline_thumbnail(&self, path: &str) -> Result<(Vec<u8>, String), BrainError> {
+    pub async fn offline_thumbnail(&self, path: &str) -> Result<(Vec<u8>, String), SkerryError> {
         self.thumbnail_with_fallback(path, false).await
     }
 
@@ -150,7 +150,7 @@ impl TimelineImages {
         &self,
         path: &str,
         allow_original: bool,
-    ) -> Result<(Vec<u8>, String), BrainError> {
+    ) -> Result<(Vec<u8>, String), SkerryError> {
         let _guard = self.mutation.lock().await;
         let (file, mime) = self.asset(path)?;
         match self.cache_get(path, allow_original).await {
@@ -159,7 +159,7 @@ impl TimelineImages {
             Err(error) => tracing::warn!(%error, "缓存不可用，从原图生成缩略图"),
         }
         let bytes = tokio::fs::read(file).await?;
-        let generated = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, BrainError> {
+        let generated = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, SkerryError> {
             let img = decode_image(&bytes)?;
             let thumbnail = img
                 .resize(400, 400, image::imageops::FilterType::Triangle)
@@ -167,11 +167,11 @@ impl TimelineImages {
             let mut output = std::io::Cursor::new(Vec::new());
             image::DynamicImage::ImageRgb8(thumbnail)
                 .write_to(&mut output, image::ImageFormat::Jpeg)
-                .map_err(|e| BrainError::Internal(format!("缩略图生成失败: {e}")))?;
+                .map_err(|e| SkerryError::Internal(format!("缩略图生成失败: {e}")))?;
             Ok(output.into_inner())
         })
         .await
-        .map_err(|e| BrainError::Internal(e.to_string()))?;
+        .map_err(|e| SkerryError::Internal(e.to_string()))?;
         match generated {
             Ok(bytes) => {
                 // Offline export already has a frozen cache; do not mutate the
@@ -197,7 +197,7 @@ impl TimelineImages {
             .join(hex::encode(Sha256::digest(key.as_bytes())))
     }
 
-    async fn cache_get(&self, key: &str, touch: bool) -> Result<Option<Vec<u8>>, BrainError> {
+    async fn cache_get(&self, key: &str, touch: bool) -> Result<Option<Vec<u8>>, SkerryError> {
         let _guard = self.cache_lock.lock().await;
         let file = self.cache_file(key);
         let expected = self.db.with_connection(|conn| {
@@ -252,7 +252,7 @@ impl TimelineImages {
         }
     }
 
-    async fn cache_put(&self, key: &str, bytes: &[u8]) -> Result<(), BrainError> {
+    async fn cache_put(&self, key: &str, bytes: &[u8]) -> Result<(), SkerryError> {
         let _guard = self.cache_lock.lock().await;
         if bytes.len() as u64 > self.budget.load(Ordering::Relaxed) {
             return Ok(());
@@ -264,7 +264,7 @@ impl TimelineImages {
         temporary.write_all(bytes)?;
         temporary
             .persist(self.cache_file(key))
-            .map_err(|e| BrainError::IoError(e.error))?;
+            .map_err(|e| SkerryError::IoError(e.error))?;
         let result = self.db.with_connection(|conn| {
             conn.execute("INSERT INTO timeline_image_cache(key,size_bytes,last_used) VALUES(?1,?2,(SELECT COALESCE(MAX(last_used),0)+1 FROM timeline_image_cache)) ON CONFLICT(key) DO UPDATE SET size_bytes=excluded.size_bytes,last_used=excluded.last_used",params![key,bytes.len() as u64])?;
             Ok(())
@@ -276,7 +276,7 @@ impl TimelineImages {
         self.evict_locked(0).await
     }
 
-    async fn evict_locked(&self, reserve: u64) -> Result<(), BrainError> {
+    async fn evict_locked(&self, reserve: u64) -> Result<(), SkerryError> {
         let entries = self.db.with_connection(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT key,size_bytes FROM timeline_image_cache ORDER BY last_used ASC,key ASC",
@@ -301,13 +301,13 @@ impl TimelineImages {
         Ok(())
     }
 
-    pub async fn set_budget(&self, bytes: u64) -> Result<(), BrainError> {
+    pub async fn set_budget(&self, bytes: u64) -> Result<(), SkerryError> {
         let _guard = self.cache_lock.lock().await;
         self.budget.store(bytes, Ordering::Relaxed);
         self.evict_locked(0).await
     }
 
-    pub async fn clear_cache(&self) -> Result<(), BrainError> {
+    pub async fn clear_cache(&self) -> Result<(), SkerryError> {
         let budget = self.budget.load(Ordering::Relaxed);
         let _guard = self.cache_lock.lock().await;
         self.budget.store(0, Ordering::Relaxed);
@@ -316,7 +316,7 @@ impl TimelineImages {
         result
     }
 
-    pub async fn import_one(&self, legacy: &Path, path: &str) -> Result<(), BrainError> {
+    pub async fn import_one(&self, legacy: &Path, path: &str) -> Result<(), SkerryError> {
         let _guard = self.mutation.lock().await;
         if self.asset(path).is_ok() {
             return Ok(());
@@ -325,10 +325,10 @@ impl TimelineImages {
         let root = legacy.canonicalize()?;
         let source = root.join(path).canonicalize()?;
         if !source.starts_with(&root) || !source.is_file() {
-            return Err(BrainError::ConfigError("旧图片路径超出所选目录".into()));
+            return Err(SkerryError::ConfigError("旧图片路径超出所选目录".into()));
         }
         if tokio::fs::metadata(&source).await?.len() > MAX_UPLOAD_BYTES as u64 {
-            return Err(BrainError::ConfigError(
+            return Err(SkerryError::ConfigError(
                 "旧图片超过 20 MB，未改动原图".into(),
             ));
         }
@@ -347,7 +347,7 @@ impl TimelineImages {
     pub async fn import_referenced(
         &self,
         directory: &Path,
-    ) -> Result<ImageImportReport, BrainError> {
+    ) -> Result<ImageImportReport, SkerryError> {
         let paths = self.referenced_paths()?;
         let mut report = ImageImportReport::default();
         for path in paths {
@@ -380,7 +380,7 @@ impl TimelineImages {
         Ok(report)
     }
 
-    fn referenced_paths(&self) -> Result<Vec<String>, BrainError> {
+    fn referenced_paths(&self) -> Result<Vec<String>, SkerryError> {
         self.db.with_connection(|conn| {
             let mut stmt = conn.prepare("SELECT DISTINCT value FROM memos,json_each(CASE WHEN json_valid(images) THEN images ELSE '[]' END) WHERE json_each.type='text'")?;
             let mut paths = stmt.query_map([], |r| r.get::<_,String>(0))?.collect::<Result<std::collections::BTreeSet<_>,_>>()?;
@@ -404,16 +404,16 @@ impl TimelineImages {
         })
     }
 
-    pub(crate) fn referenced(conn: &Connection, path: &str) -> Result<bool, BrainError> {
+    pub(crate) fn referenced(conn: &Connection, path: &str) -> Result<bool, SkerryError> {
         Ok(conn.query_row("SELECT EXISTS(SELECT 1 FROM memos WHERE EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(images) THEN images ELSE '[]' END) WHERE value=?1) OR instr(content,?1)>0 OR (NOT json_valid(images) AND instr(images,?1)>0))",[path],|r| r.get(0))?)
     }
 
-    pub async fn collect(&self) -> Result<u64, BrainError> {
+    pub async fn collect(&self) -> Result<u64, SkerryError> {
         let _guard = self.mutation.lock().await;
         self.collect_locked().await
     }
 
-    pub(crate) async fn collect_locked(&self) -> Result<u64, BrainError> {
+    pub(crate) async fn collect_locked(&self) -> Result<u64, SkerryError> {
         self.db.with_connection(|conn| {
             conn.execute("INSERT OR IGNORE INTO timeline_image_gc(path) SELECT path FROM timeline_images WHERE pending=1 AND created_at<?1", [chrono::Utc::now().timestamp()-86400])?;
             Ok(())
@@ -480,7 +480,7 @@ impl TimelineImages {
         self.pending_cleanup()
     }
 
-    pub async fn discard(&self, paths: &[String]) -> Result<u64, BrainError> {
+    pub async fn discard(&self, paths: &[String]) -> Result<u64, SkerryError> {
         let _guard = self.mutation.lock().await;
         self.db.transaction(|conn| {
             for path in paths {
@@ -492,13 +492,13 @@ impl TimelineImages {
         self.collect_locked().await
     }
 
-    fn pending_cleanup(&self) -> Result<u64, BrainError> {
+    fn pending_cleanup(&self) -> Result<u64, SkerryError> {
         self.db.with_connection(|conn| {
             Ok(conn.query_row("SELECT COUNT(*) FROM timeline_image_gc", [], |r| r.get(0))?)
         })
     }
 
-    pub async fn stats(&self) -> Result<ImageStorageStats, BrainError> {
+    pub async fn stats(&self) -> Result<ImageStorageStats, SkerryError> {
         let missing_images = self
             .referenced_paths()?
             .into_iter()
@@ -529,7 +529,7 @@ impl TimelineImages {
     }
 
     /// Reconcile files left by a crash, enforce a changed limit, and retry durable deletions.
-    pub async fn maintain(&self) -> Result<(), BrainError> {
+    pub async fn maintain(&self) -> Result<(), SkerryError> {
         let _guard = self.mutation.lock().await;
         self.collect_locked().await?;
         let _cache_guard = self.cache_lock.lock().await;
@@ -569,7 +569,7 @@ impl TimelineImages {
     }
 }
 
-fn safe_relative(path: &str) -> Result<(), BrainError> {
+fn safe_relative(path: &str) -> Result<(), SkerryError> {
     if path.is_empty()
         || path.contains('\\')
         || path.contains(':')
@@ -578,12 +578,14 @@ fn safe_relative(path: &str) -> Result<(), BrainError> {
             .components()
             .any(|c| !matches!(c, Component::Normal(_)))
     {
-        return Err(BrainError::ConfigError("图片路径必须为安全相对路径".into()));
+        return Err(SkerryError::ConfigError(
+            "图片路径必须为安全相对路径".into(),
+        ));
     }
     Ok(())
 }
 
-async fn remove_if_present(path: &Path) -> Result<(), BrainError> {
+async fn remove_if_present(path: &Path) -> Result<(), SkerryError> {
     match tokio::fs::remove_file(path).await {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -591,7 +593,7 @@ async fn remove_if_present(path: &Path) -> Result<(), BrainError> {
     }
 }
 
-fn decode_image(bytes: &[u8]) -> Result<image::DynamicImage, BrainError> {
+fn decode_image(bytes: &[u8]) -> Result<image::DynamicImage, SkerryError> {
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(16000);
@@ -600,12 +602,12 @@ fn decode_image(bytes: &[u8]) -> Result<image::DynamicImage, BrainError> {
     reader.limits(limits);
     reader
         .decode()
-        .map_err(|e| BrainError::ConfigError(format!("图片格式或尺寸不支持: {e}")))
+        .map_err(|e| SkerryError::ConfigError(format!("图片格式或尺寸不支持: {e}")))
 }
 
-async fn validate_image(bytes: Vec<u8>) -> Result<String, BrainError> {
+async fn validate_image(bytes: Vec<u8>) -> Result<String, SkerryError> {
     if bytes.is_empty() || bytes.len() > MAX_UPLOAD_BYTES {
-        return Err(BrainError::ConfigError("每张图片需在 20 MB 以内".into()));
+        return Err(SkerryError::ConfigError("每张图片需在 20 MB 以内".into()));
     }
     tokio::task::spawn_blocking(move || {
         let mime = match image::guess_format(&bytes) {
@@ -614,7 +616,7 @@ async fn validate_image(bytes: Vec<u8>) -> Result<String, BrainError> {
             Ok(image::ImageFormat::Gif) => "image/gif",
             Ok(image::ImageFormat::WebP) => "image/webp",
             _ => {
-                return Err(BrainError::ConfigError(
+                return Err(SkerryError::ConfigError(
                     "仅支持 PNG、JPEG、GIF、WebP 图片".into(),
                 ))
             }
@@ -623,7 +625,7 @@ async fn validate_image(bytes: Vec<u8>) -> Result<String, BrainError> {
         Ok(mime.to_string())
     })
     .await
-    .map_err(|e| BrainError::Internal(e.to_string()))?
+    .map_err(|e| SkerryError::Internal(e.to_string()))?
 }
 
 fn extension(mime: &str) -> &str {
@@ -642,7 +644,7 @@ mod tests {
     fn store(limit: u64) -> (TimelineImages, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let db = std::sync::Arc::new(
-            crate::infra::sqlite_store::SqliteStore::new(&dir.path().join("brain.db")).unwrap(),
+            crate::infra::sqlite_store::SqliteStore::new(&dir.path().join("skerry.db")).unwrap(),
         );
         (
             TimelineImages::new(db, dir.path().join("timeline"), limit).unwrap(),
@@ -665,7 +667,7 @@ mod tests {
         let b = store.upload(&png()).await.unwrap();
         assert_ne!(a, b);
         assert_eq!(store.original(&a).await.unwrap().0, png());
-        assert!(store.original("../../brain.db").await.is_err());
+        assert!(store.original("../../skerry.db").await.is_err());
         assert!(store.upload(b"not an image").await.is_err());
     }
 
@@ -705,7 +707,7 @@ mod tests {
         store.import_one(&legacy, path).await.unwrap();
         assert!(legacy.join(path).exists());
         assert_eq!(store.original(path).await.unwrap().0, png());
-        assert!(store.import_one(&legacy, "../brain.db").await.is_err());
+        assert!(store.import_one(&legacy, "../skerry.db").await.is_err());
         assert!(store.import_one(&legacy, "missing.png").await.is_err());
     }
 
@@ -771,7 +773,7 @@ mod tests {
     #[test]
     fn test_storage_rejects_directory_symlinks_without_touching_target() {
         let dir = tempfile::tempdir().unwrap();
-        let db = Arc::new(SqliteStore::new(&dir.path().join("brain.db")).unwrap());
+        let db = Arc::new(SqliteStore::new(&dir.path().join("skerry.db")).unwrap());
         let external = dir.path().join("external");
         std::fs::create_dir(&external).unwrap();
         std::fs::write(external.join("kept.txt"), "keep").unwrap();

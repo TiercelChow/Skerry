@@ -49,7 +49,10 @@ pub enum TimelineBlockKind {
     Wait,
 }
 
-pub(super) fn validate_mechanism(field: &str, slide: &PresentationSlide) -> Result<(), BrainError> {
+pub(super) fn validate_mechanism(
+    field: &str,
+    slide: &PresentationSlide,
+) -> Result<(), SkerryError> {
     if slide.layout == PresentationLayout::StateChange {
         let change = slide
             .state_change

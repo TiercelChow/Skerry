@@ -6,7 +6,7 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 
 use crate::config::LlmConfig;
-use crate::error::BrainError;
+use crate::error::SkerryError;
 
 /// A single chat message.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -48,15 +48,15 @@ pub struct StreamChunk {
 /// Unified LLM interface.
 #[async_trait]
 pub trait LlmProvider: Send + Sync {
-    async fn chat(&self, messages: &[ChatMessage]) -> Result<ChatResponse, BrainError>;
+    async fn chat(&self, messages: &[ChatMessage]) -> Result<ChatResponse, SkerryError>;
 
     async fn chat_stream(
         &self,
         messages: &[ChatMessage],
-    ) -> Result<mpsc::Receiver<StreamChunk>, BrainError>;
+    ) -> Result<mpsc::Receiver<StreamChunk>, SkerryError>;
 
     /// Convenience: single user message → text.
-    async fn generate(&self, prompt: &str) -> Result<String, BrainError> {
+    async fn generate(&self, prompt: &str) -> Result<String, SkerryError> {
         let messages = vec![ChatMessage {
             role: MessageRole::User,
             content: prompt.to_string(),
@@ -144,7 +144,7 @@ fn role_to_string(role: &MessageRole) -> String {
 }
 
 impl OpenAiProvider {
-    pub fn new(config: &LlmConfig) -> Result<Self, BrainError> {
+    pub fn new(config: &LlmConfig) -> Result<Self, SkerryError> {
         // Priority: direct api_key > env var
         let api_key = config
             .api_key
@@ -162,7 +162,7 @@ impl OpenAiProvider {
         let client = Client::builder()
             .timeout(Duration::from_secs(120))
             .build()
-            .map_err(|e| BrainError::LlmApiError {
+            .map_err(|e| SkerryError::LlmApiError {
                 provider: "openai".to_string(),
                 detail: format!("HTTP 客户端创建失败: {e}"),
             })?;
@@ -183,7 +183,7 @@ impl OpenAiProvider {
 
 #[async_trait]
 impl LlmProvider for OpenAiProvider {
-    async fn chat(&self, messages: &[ChatMessage]) -> Result<ChatResponse, BrainError> {
+    async fn chat(&self, messages: &[ChatMessage]) -> Result<ChatResponse, SkerryError> {
         let request = OpenAiChatRequest {
             model: self.model.clone(),
             messages: messages
@@ -205,7 +205,7 @@ impl LlmProvider for OpenAiProvider {
             .json(&request)
             .send()
             .await
-            .map_err(|e| BrainError::LlmApiError {
+            .map_err(|e| SkerryError::LlmApiError {
                 provider: "openai".to_string(),
                 detail: format!("请求失败: {e}"),
             })?;
@@ -213,23 +213,26 @@ impl LlmProvider for OpenAiProvider {
         if !response.status().is_success() {
             let status = response.status();
             let body = response.text().await.unwrap_or_default();
-            return Err(BrainError::LlmApiError {
+            return Err(SkerryError::LlmApiError {
                 provider: "openai".to_string(),
                 detail: format!("API 错误 {status}: {body}"),
             });
         }
 
         let resp: OpenAiChatResponse =
-            response.json().await.map_err(|e| BrainError::LlmApiError {
-                provider: "openai".to_string(),
-                detail: format!("响应解析失败: {e}"),
-            })?;
+            response
+                .json()
+                .await
+                .map_err(|e| SkerryError::LlmApiError {
+                    provider: "openai".to_string(),
+                    detail: format!("响应解析失败: {e}"),
+                })?;
 
         let choice = resp
             .choices
             .into_iter()
             .next()
-            .ok_or_else(|| BrainError::LlmApiError {
+            .ok_or_else(|| SkerryError::LlmApiError {
                 provider: "openai".to_string(),
                 detail: "空响应".to_string(),
             })?;
@@ -248,7 +251,7 @@ impl LlmProvider for OpenAiProvider {
     async fn chat_stream(
         &self,
         messages: &[ChatMessage],
-    ) -> Result<mpsc::Receiver<StreamChunk>, BrainError> {
+    ) -> Result<mpsc::Receiver<StreamChunk>, SkerryError> {
         let (tx, rx) = mpsc::channel(64);
 
         let request = OpenAiChatRequest {
@@ -343,11 +346,11 @@ pub struct OllamaProvider {
 }
 
 impl OllamaProvider {
-    pub fn new(config: &LlmConfig) -> Result<Self, BrainError> {
+    pub fn new(config: &LlmConfig) -> Result<Self, SkerryError> {
         let client = Client::builder()
             .timeout(Duration::from_secs(120))
             .build()
-            .map_err(|e| BrainError::LlmApiError {
+            .map_err(|e| SkerryError::LlmApiError {
                 provider: "ollama".to_string(),
                 detail: format!("HTTP 客户端创建失败: {e}"),
             })?;
@@ -365,7 +368,7 @@ impl OllamaProvider {
 
 #[async_trait]
 impl LlmProvider for OllamaProvider {
-    async fn chat(&self, messages: &[ChatMessage]) -> Result<ChatResponse, BrainError> {
+    async fn chat(&self, messages: &[ChatMessage]) -> Result<ChatResponse, SkerryError> {
         #[derive(Serialize)]
         struct Req {
             model: String,
@@ -391,7 +394,7 @@ impl LlmProvider for OllamaProvider {
             .json(&request)
             .send()
             .await
-            .map_err(|e| BrainError::LlmApiError {
+            .map_err(|e| SkerryError::LlmApiError {
                 provider: "ollama".to_string(),
                 detail: format!("请求失败: {e}"),
             })?;
@@ -402,10 +405,13 @@ impl LlmProvider for OllamaProvider {
             model: String,
         }
 
-        let resp: Resp = response.json().await.map_err(|e| BrainError::LlmApiError {
-            provider: "ollama".to_string(),
-            detail: format!("响应解析失败: {e}"),
-        })?;
+        let resp: Resp = response
+            .json()
+            .await
+            .map_err(|e| SkerryError::LlmApiError {
+                provider: "ollama".to_string(),
+                detail: format!("响应解析失败: {e}"),
+            })?;
 
         Ok(ChatResponse {
             content: resp.message.content,
@@ -421,7 +427,7 @@ impl LlmProvider for OllamaProvider {
     async fn chat_stream(
         &self,
         messages: &[ChatMessage],
-    ) -> Result<mpsc::Receiver<StreamChunk>, BrainError> {
+    ) -> Result<mpsc::Receiver<StreamChunk>, SkerryError> {
         let (tx, rx) = mpsc::channel(4);
         let response = self.chat(messages).await?;
         let _ = tx
@@ -439,11 +445,11 @@ impl LlmProvider for OllamaProvider {
 pub struct LlmClientFactory;
 
 impl LlmClientFactory {
-    pub fn create(config: &LlmConfig) -> Result<Box<dyn LlmProvider>, BrainError> {
+    pub fn create(config: &LlmConfig) -> Result<Box<dyn LlmProvider>, SkerryError> {
         match config.provider.as_str() {
             "openai" => Ok(Box::new(OpenAiProvider::new(config)?)),
             "ollama" => Ok(Box::new(OllamaProvider::new(config)?)),
-            other => Err(BrainError::ConfigError(format!(
+            other => Err(SkerryError::ConfigError(format!(
                 "未知的 LLM provider: {other}"
             ))),
         }

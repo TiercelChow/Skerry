@@ -7,7 +7,7 @@ use serde_json::json;
 use std::collections::HashSet;
 
 use super::{insert_agent_run_event, BookWikiStore};
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::models::agent_budget::context_capacity;
 
 const MANAGEMENT_CALL_LIMIT: u32 = 128;
@@ -65,7 +65,7 @@ impl BookWikiStore {
         run_id: &str,
         tool: &str,
         reason: &str,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         self.db.transaction(|conn|{
             ensure_running(conn,run_id)?;
             let count:i64=conn.query_row("SELECT COUNT(*) FROM agent_run_events WHERE run_id=?1 AND event_type='run.budget_limited'",[run_id],|row|row.get(0))?;
@@ -82,7 +82,7 @@ impl BookWikiStore {
         &self,
         run_id: &str,
         policy: &AdaptiveBudgetPolicy,
-    ) -> Result<AdaptiveRunBudget, BrainError> {
+    ) -> Result<AdaptiveRunBudget, SkerryError> {
         validate_policy(policy)?;
         let now = Utc::now();
         let state = AdaptiveRunBudget {
@@ -138,7 +138,7 @@ impl BookWikiStore {
     pub fn get_adaptive_run_budget(
         &self,
         run_id: &str,
-    ) -> Result<Option<AdaptiveRunBudget>, BrainError> {
+    ) -> Result<Option<AdaptiveRunBudget>, SkerryError> {
         self.get_agent_run(run_id)?;
         self.db.with_connection(|conn| load_budget(conn, run_id))
     }
@@ -148,7 +148,7 @@ impl BookWikiStore {
         run_id: &str,
         reason: &str,
         missing_question_indices: &[usize],
-    ) -> Result<AdaptiveRunBudget, BrainError> {
+    ) -> Result<AdaptiveRunBudget, SkerryError> {
         let reason = reason.trim();
         if reason.is_empty() || reason.chars().count() > 2000 {
             return Err(validation("预算扩展需填写不超过2000字的具体证据缺口"));
@@ -181,7 +181,7 @@ impl BookWikiStore {
         &self,
         run_id: &str,
         estimated_tokens: u64,
-    ) -> Result<AdaptiveRunBudget, BrainError> {
+    ) -> Result<AdaptiveRunBudget, SkerryError> {
         self.record_adaptive_payload(run_id, estimated_tokens, false)
     }
 
@@ -191,7 +191,7 @@ impl BookWikiStore {
         &self,
         run_id: &str,
         estimated_tokens: u64,
-    ) -> Result<AdaptiveRunBudget, BrainError> {
+    ) -> Result<AdaptiveRunBudget, SkerryError> {
         self.record_adaptive_payload(run_id, estimated_tokens, true)
     }
 
@@ -200,7 +200,7 @@ impl BookWikiStore {
         run_id: &str,
         estimated_tokens: u64,
         management: bool,
-    ) -> Result<AdaptiveRunBudget, BrainError> {
+    ) -> Result<AdaptiveRunBudget, SkerryError> {
         self.db.transaction(|conn| {
             let mut state = require_live_budget(conn, run_id)?;
             let total = state
@@ -234,7 +234,7 @@ impl BookWikiStore {
         run_id: &str,
         used: u64,
         size: u64,
-    ) -> Result<AdaptiveRunBudget, BrainError> {
+    ) -> Result<AdaptiveRunBudget, SkerryError> {
         if size == 0 || size > i64::MAX as u64 || used > size {
             return Err(validation("Runtime上下文占用必须在真实容量范围内"));
         }
@@ -255,7 +255,7 @@ impl BookWikiStore {
         status: &str,
         citation_indices: &[usize],
         finding: &str,
-    ) -> Result<AdaptiveRunBudget, BrainError> {
+    ) -> Result<AdaptiveRunBudget, SkerryError> {
         if !matches!(status, "supported" | "partial" | "missing" | "conflict")
             || finding.trim().is_empty()
             || finding.chars().count() > 4000
@@ -290,7 +290,7 @@ pub(super) fn consume_call_in_transaction(
     conn: &Connection,
     run_id: &str,
     tool: &str,
-) -> Result<bool, BrainError> {
+) -> Result<bool, SkerryError> {
     let Some(mut state) = load_budget(conn, run_id)? else {
         return Ok(false);
     };
@@ -328,7 +328,7 @@ pub(super) fn consume_call_in_transaction(
     Ok(true)
 }
 
-fn validate_policy(policy: &AdaptiveBudgetPolicy) -> Result<(), BrainError> {
+fn validate_policy(policy: &AdaptiveBudgetPolicy) -> Result<(), SkerryError> {
     if policy.soft_tool_calls == 0
         || policy.soft_tool_calls > policy.hard_tool_calls
         || policy.hard_tool_calls > 4096
@@ -362,7 +362,7 @@ fn validate_policy(policy: &AdaptiveBudgetPolicy) -> Result<(), BrainError> {
     Ok(())
 }
 
-fn check_context(state: &AdaptiveRunBudget, extra: u64) -> Result<(), BrainError> {
+fn check_context(state: &AdaptiveRunBudget, extra: u64) -> Result<(), SkerryError> {
     let capacity = match (
         state.policy.context_window.map(u64::from),
         state.observed_context_window,
@@ -400,7 +400,7 @@ fn check_context(state: &AdaptiveRunBudget, extra: u64) -> Result<(), BrainError
     Ok(())
 }
 
-fn ensure_running(conn: &Connection, run_id: &str) -> Result<(), BrainError> {
+fn ensure_running(conn: &Connection, run_id: &str) -> Result<(), SkerryError> {
     let status = conn
         .query_row(
             "SELECT status FROM agent_runs WHERE id=?1",
@@ -408,34 +408,34 @@ fn ensure_running(conn: &Connection, run_id: &str) -> Result<(), BrainError> {
             |row| row.get::<_, String>(0),
         )
         .optional()?
-        .ok_or_else(|| BrainError::KnowledgeNotFound(run_id.into()))?;
+        .ok_or_else(|| SkerryError::KnowledgeNotFound(run_id.into()))?;
     if status != "running" {
         return Err(validation("Agent运行已结束，拒绝修改预算或覆盖"));
     }
     Ok(())
 }
 
-fn check_live(conn: &Connection, state: &AdaptiveRunBudget) -> Result<(), BrainError> {
+fn check_live(conn: &Connection, state: &AdaptiveRunBudget) -> Result<(), SkerryError> {
     ensure_running(conn, &state.run_id)?;
     let deadline = DateTime::parse_from_rfc3339(&state.deadline)
-        .map_err(|e| BrainError::Internal(format!("预算截止时间损坏:{e}")))?;
+        .map_err(|e| SkerryError::Internal(format!("预算截止时间损坏:{e}")))?;
     if deadline <= Utc::now() {
         return Err(validation("本次运行已达到总执行时间上限"));
     }
     Ok(())
 }
 
-fn require_live_budget(conn: &Connection, run_id: &str) -> Result<AdaptiveRunBudget, BrainError> {
+fn require_live_budget(conn: &Connection, run_id: &str) -> Result<AdaptiveRunBudget, SkerryError> {
     let state = load_budget(conn, run_id)?.ok_or_else(|| validation("本次运行没有自适应预算"))?;
     check_live(conn, &state)?;
     Ok(state)
 }
 
-fn evidence_segment_count(conn: &Connection, run_id: &str) -> Result<u64, BrainError> {
+fn evidence_segment_count(conn: &Connection, run_id: &str) -> Result<u64, SkerryError> {
     Ok(conn.query_row("SELECT COALESCE(SUM(json_array_length(snapshot_json,'$.segments')),0) FROM agent_run_citations WHERE run_id=?1",[run_id],|row|row.get(0))?)
 }
 
-fn load_budget(conn: &Connection, run_id: &str) -> Result<Option<AdaptiveRunBudget>, BrainError> {
+fn load_budget(conn: &Connection, run_id: &str) -> Result<Option<AdaptiveRunBudget>, SkerryError> {
     let values=conn.query_row("SELECT policy_json,soft_tool_calls,soft_retrieval_tokens,used_tool_calls,used_management_calls,
         estimated_tool_payload_tokens,estimated_data_payload_tokens,observed_context_tokens,observed_context_window,
         context_payload_tokens_at_observation,extension_count,last_extension_evidence_segments,coverage_json,deadline,revision
@@ -464,7 +464,7 @@ fn load_budget(conn: &Connection, run_id: &str) -> Result<Option<AdaptiveRunBudg
                 Ok(AdaptiveRunBudget {
                     run_id: run_id.into(),
                     policy: serde_json::from_str(&policy)
-                        .map_err(|e| BrainError::Internal(format!("预算策略损坏:{e}")))?,
+                        .map_err(|e| SkerryError::Internal(format!("预算策略损坏:{e}")))?,
                     soft_tool_calls,
                     soft_retrieval_tokens,
                     used_tool_calls,
@@ -478,7 +478,7 @@ fn load_budget(conn: &Connection, run_id: &str) -> Result<Option<AdaptiveRunBudg
                     extension_count,
                     last_extension_evidence_segments,
                     coverage: serde_json::from_str(&coverage)
-                        .map_err(|e| BrainError::Internal(format!("证据覆盖损坏:{e}")))?,
+                        .map_err(|e| SkerryError::Internal(format!("证据覆盖损坏:{e}")))?,
                     deadline,
                     revision,
                 })
@@ -487,7 +487,7 @@ fn load_budget(conn: &Connection, run_id: &str) -> Result<Option<AdaptiveRunBudg
         .transpose()
 }
 
-fn save_budget(conn: &Connection, state: &mut AdaptiveRunBudget) -> Result<(), BrainError> {
+fn save_budget(conn: &Connection, state: &mut AdaptiveRunBudget) -> Result<(), SkerryError> {
     state.revision += 1;
     conn.execute("UPDATE agent_run_adaptive_budgets SET soft_tool_calls=?2,soft_retrieval_tokens=?3,used_tool_calls=?4,used_management_calls=?5,
         estimated_tool_payload_tokens=?6,estimated_data_payload_tokens=?7,observed_context_tokens=?8,observed_context_window=?9,
@@ -496,11 +496,11 @@ fn save_budget(conn: &Connection, state: &mut AdaptiveRunBudget) -> Result<(), B
     Ok(())
 }
 
-fn to_json(value: &impl Serialize) -> Result<String, BrainError> {
-    serde_json::to_string(value).map_err(|e| BrainError::Internal(format!("预算序列化失败:{e}")))
+fn to_json(value: &impl Serialize) -> Result<String, SkerryError> {
+    serde_json::to_string(value).map_err(|e| SkerryError::Internal(format!("预算序列化失败:{e}")))
 }
-fn validation(message: &str) -> BrainError {
-    BrainError::KnowledgeValidation(message.into())
+fn validation(message: &str) -> SkerryError {
+    SkerryError::KnowledgeValidation(message.into())
 }
 
 #[cfg(test)]

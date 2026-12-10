@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::infra::book_wiki_store::{read_topic_links, read_topic_wiki_index};
 use crate::infra::sqlite_store::SqliteStore;
 
@@ -20,11 +20,11 @@ pub enum BookWikiExportFormat {
 }
 
 impl BookWikiExportFormat {
-    pub fn parse(value: &str) -> Result<Self, BrainError> {
+    pub fn parse(value: &str) -> Result<Self, SkerryError> {
         match value {
             "json" => Ok(Self::Json),
             "markdown" => Ok(Self::Markdown),
-            _ => Err(BrainError::KnowledgeValidation(
+            _ => Err(SkerryError::KnowledgeValidation(
                 "导出格式仅支持 json 或 markdown".to_string(),
             )),
         }
@@ -60,7 +60,7 @@ pub fn export_book_wiki(
     db: &SqliteStore,
     base_id: &str,
     format: BookWikiExportFormat,
-) -> Result<ExportedBookWiki, BrainError> {
+) -> Result<ExportedBookWiki, SkerryError> {
     let parent = db
         .database_path()
         .parent()
@@ -94,7 +94,7 @@ pub fn export_book_wiki(
         }
         archive
             .finish()
-            .map_err(|error| BrainError::Internal(format!("Wiki 导出 ZIP 收尾失败: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("Wiki 导出 ZIP 收尾失败: {error}")))?;
         Ok(())
     })?;
 
@@ -108,7 +108,7 @@ pub fn export_book_wiki(
     })
 }
 
-fn load_manifest(conn: &Connection, base_id: &str) -> Result<ExportManifest, BrainError> {
+fn load_manifest(conn: &Connection, base_id: &str) -> Result<ExportManifest, SkerryError> {
     conn.query_row(
         "SELECT kb.id, rb.name, rb.path, kb.lifecycle, kb.compile_mode
          FROM knowledge_bases kb
@@ -127,8 +127,8 @@ fn load_manifest(conn: &Connection, base_id: &str) -> Result<ExportManifest, Bra
         },
     )
     .map_err(|error| match error {
-        rusqlite::Error::QueryReturnedNoRows => BrainError::KnowledgeNotFound(base_id.to_string()),
-        other => BrainError::Internal(format!("Wiki 导出信息读取失败: {other}")),
+        rusqlite::Error::QueryReturnedNoRows => SkerryError::KnowledgeNotFound(base_id.to_string()),
+        other => SkerryError::Internal(format!("Wiki 导出信息读取失败: {other}")),
     })
 }
 
@@ -136,23 +136,23 @@ fn start_file(
     archive: &mut ZipWriter<File>,
     name: &str,
     options: SimpleFileOptions,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     archive
         .start_file(name, options)
-        .map_err(|error| BrainError::Internal(format!("Wiki 导出文件创建失败: {error}")))
+        .map_err(|error| SkerryError::Internal(format!("Wiki 导出文件创建失败: {error}")))
 }
 
 fn write_value(
     archive: &mut ZipWriter<File>,
     value: &Value,
     pretty: bool,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     if pretty {
         serde_json::to_writer_pretty(&mut *archive, value)
     } else {
         serde_json::to_writer(&mut *archive, value)
     }
-    .map_err(|error| BrainError::Internal(format!("Wiki 导出 JSON 写入失败: {error}")))?;
+    .map_err(|error| SkerryError::Internal(format!("Wiki 导出 JSON 写入失败: {error}")))?;
     if !pretty {
         archive.write_all(b"\n")?;
     }
@@ -164,12 +164,12 @@ fn write_json_export(
     archive: &mut ZipWriter<File>,
     options: SimpleFileOptions,
     manifest: &ExportManifest,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     start_file(archive, "manifest.json", options)?;
     write_value(
         archive,
         &json!({
-            "schema": "obsidianbrain.book-wiki.export.v1",
+            "schema": "skerry.book-wiki.export.v1",
             "format": "jsonl",
             "knowledge_base_id": manifest.base_id,
             "book_name": manifest.book_name,
@@ -186,7 +186,7 @@ fn write_json_export(
     write_value(
         archive,
         &serde_json::to_value(index)
-            .map_err(|error| BrainError::Internal(format!("主题索引序列化失败: {error}")))?,
+            .map_err(|error| SkerryError::Internal(format!("主题索引序列化失败: {error}")))?,
         true,
     )?;
     write_jsonl_query(
@@ -427,7 +427,7 @@ fn write_jsonl_query<F>(
     sql: &str,
     base_id: &str,
     mut mapper: F,
-) -> Result<(), BrainError>
+) -> Result<(), SkerryError>
 where
     F: FnMut(&Row<'_>) -> rusqlite::Result<Value>,
 {
@@ -445,7 +445,7 @@ fn write_markdown_export(
     archive: &mut ZipWriter<File>,
     options: SimpleFileOptions,
     manifest: &ExportManifest,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     let counts = conn.query_row(
         "SELECT
             (SELECT COUNT(*) FROM source_documents WHERE knowledge_base_id = ?1),
@@ -459,7 +459,7 @@ fn write_markdown_export(
     writeln!(archive, "# {}\n", manifest.book_name)?;
     writeln!(
         archive,
-        "> 由 ObsidianBrain 于 {} 导出。数据库仍是事实来源。\n",
+        "> 由 Skerry 于 {} 导出。数据库仍是事实来源。\n",
         manifest.exported_at
     )?;
     writeln!(archive, "- 原书路径：`{}`", manifest.book_path)?;
@@ -527,7 +527,7 @@ fn write_topics_markdown(
     archive: &mut ZipWriter<File>,
     options: SimpleFileOptions,
     base_id: &str,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     let mut statement = conn.prepare(
         "SELECT p.id, p.title, r.markdown, r.run_id, r.id
          FROM wiki_topic_pages p JOIN wiki_topic_revisions r ON r.id = p.published_id
@@ -656,7 +656,7 @@ fn write_entry_evidence(
     conn: &Connection,
     archive: &mut ZipWriter<File>,
     entry_id: &str,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     let mut statement = conn.prepare(
         "SELECT sd.relative_path, ss.heading, ss.line_start, ss.line_end, kc.quote_text
          FROM knowledge_citations kc
@@ -732,7 +732,7 @@ fn write_sources_markdown(
     archive: &mut ZipWriter<File>,
     options: SimpleFileOptions,
     base_id: &str,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     start_file(archive, "sources.md", options)?;
     writeln!(archive, "# 来源目录\n")?;
     let mut statement = conn.prepare("SELECT relative_path, title, sync_status, extraction_status FROM source_documents WHERE knowledge_base_id = ?1 ORDER BY ordinal, relative_path")?;
@@ -755,7 +755,7 @@ fn write_conversations_markdown(
     archive: &mut ZipWriter<File>,
     options: SimpleFileOptions,
     base_id: &str,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     start_file(archive, "reports/conversations.md", options)?;
     writeln!(archive, "# 问答记录\n")?;
     let mut statement = conn.prepare(
@@ -798,7 +798,7 @@ fn write_tasks_markdown(
     archive: &mut ZipWriter<File>,
     options: SimpleFileOptions,
     base_id: &str,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     start_file(archive, "reports/research-tasks.md", options)?;
     writeln!(archive, "# 研究任务\n")?;
     let mut statement = conn.prepare("SELECT title, description, status, deliverable_type, result_summary, updated_at FROM knowledge_tasks WHERE knowledge_base_id = ?1 ORDER BY updated_at DESC")?;
@@ -849,7 +849,7 @@ fn parse_json(raw: String, fallback: Value) -> Value {
     serde_json::from_str(&raw).unwrap_or(fallback)
 }
 
-fn prune_exports(directory: &Path, retention: usize, preserve: &Path) -> Result<(), BrainError> {
+fn prune_exports(directory: &Path, retention: usize, preserve: &Path) -> Result<(), SkerryError> {
     let mut paths = fs::read_dir(directory)?
         .filter_map(Result::ok)
         .filter(|entry| entry.path().is_file())
@@ -901,6 +901,9 @@ mod tests {
         let exported = export_book_wiki(&db, &base_id, BookWikiExportFormat::Json).unwrap();
         let file = File::open(exported.path).unwrap();
         let mut archive = ZipArchive::new(file).unwrap();
+        let manifest: serde_json::Value =
+            serde_json::from_reader(archive.by_name("manifest.json").unwrap()).unwrap();
+        assert_eq!(manifest["schema"], "skerry.book-wiki.export.v1");
         for expected in [
             "manifest.json",
             "sources.jsonl",

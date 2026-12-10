@@ -4,7 +4,7 @@ use chrono::Utc;
 use std::sync::Arc;
 
 use crate::core::timeline::store::TimelineStore;
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::models::timeline::*;
 
 /// 时间线服务配置
@@ -39,12 +39,12 @@ impl TimelineService {
     }
 
     /// 记录事件
-    pub async fn record_event(&self, event: TimelineEvent) -> Result<(), BrainError> {
+    pub async fn record_event(&self, event: TimelineEvent) -> Result<(), SkerryError> {
         self.store.insert_event(&event)
     }
 
     /// 记录多个事件
-    pub async fn record_events(&self, events: Vec<TimelineEvent>) -> Result<usize, BrainError> {
+    pub async fn record_events(&self, events: Vec<TimelineEvent>) -> Result<usize, SkerryError> {
         self.store.insert_events(&events)
     }
 
@@ -52,7 +52,7 @@ impl TimelineService {
     pub async fn get_timeline(
         &self,
         request: GetTimelineRequest,
-    ) -> Result<TimelineResponse, BrainError> {
+    ) -> Result<TimelineResponse, SkerryError> {
         let daily_events = self
             .store
             .get_daily_events(&request.start_date, &request.end_date)?;
@@ -76,7 +76,7 @@ impl TimelineService {
         &self,
         start: &str,
         end: &str,
-    ) -> Result<Vec<TimelineEvent>, BrainError> {
+    ) -> Result<Vec<TimelineEvent>, SkerryError> {
         self.store.get_events(start, end)
     }
 
@@ -85,12 +85,12 @@ impl TimelineService {
         &self,
         start: &str,
         end: &str,
-    ) -> Result<TimelineStatistics, BrainError> {
+    ) -> Result<TimelineStatistics, SkerryError> {
         self.store.get_statistics(start, end)
     }
 
     /// 清理旧事件
-    pub async fn cleanup_old_events(&self) -> Result<usize, BrainError> {
+    pub async fn cleanup_old_events(&self) -> Result<usize, SkerryError> {
         let cutoff = Utc::now()
             .checked_sub_signed(chrono::Duration::days(self.config.retention_days as i64))
             .unwrap_or_else(Utc::now)

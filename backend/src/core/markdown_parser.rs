@@ -11,7 +11,7 @@ use gray_matter::engine::YAML;
 use gray_matter::Matter;
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser as CmarkParser, Tag, TagEnd};
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::models::{CodeBlock, ParsedDocument, Section};
 
 /// Markdown parser that converts raw Markdown content into a structured `ParsedDocument`.
@@ -68,7 +68,7 @@ impl MarkdownParser {
     /// # Returns
     ///
     /// A `ParsedDocument` with extracted frontmatter, sections, tags, and title.
-    pub fn parse(path: &str, content: &str) -> Result<ParsedDocument, BrainError> {
+    pub fn parse(path: &str, content: &str) -> Result<ParsedDocument, SkerryError> {
         // 1. Extract frontmatter using gray_matter
         let matter: Matter<YAML> = Matter::new();
         let parsed_entity = matter.parse(content);

@@ -1,5 +1,5 @@
 //! Bounded, chapter-at-a-time EPUB 2/3 reader; never extracts archive paths.
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use roxmltree::{Document, Node};
 use serde::Serialize;
 use std::{collections::HashMap, fs::File, io::Read, path::Path};
@@ -17,10 +17,10 @@ pub struct EpubBook {
     pub toc: Vec<EpubChapter>,
 }
 
-fn invalid(s: impl std::fmt::Display) -> BrainError {
-    BrainError::KnowledgeValidation(format!("EPUB：{s}"))
+fn invalid(s: impl std::fmt::Display) -> SkerryError {
+    SkerryError::KnowledgeValidation(format!("EPUB：{s}"))
 }
-pub fn resolve(base: &str, href: &str) -> Result<String, BrainError> {
+pub fn resolve(base: &str, href: &str) -> Result<String, SkerryError> {
     let href = urlencoding::decode(href).map_err(invalid)?;
     if href.starts_with('/') || href.contains(['\\', '\0', ':', '?']) {
         return Err(invalid("资源路径不合法"));
@@ -52,7 +52,7 @@ pub fn resolve(base: &str, href: &str) -> Result<String, BrainError> {
     }
     Ok(result)
 }
-fn open(path: &Path) -> Result<ZipArchive<File>, BrainError> {
+fn open(path: &Path) -> Result<ZipArchive<File>, SkerryError> {
     let file = File::open(path)?;
     if file.metadata()?.len() > 512 * 1024 * 1024 {
         return Err(invalid("文件超过 512 MiB"));
@@ -75,7 +75,7 @@ fn open(path: &Path) -> Result<ZipArchive<File>, BrainError> {
     }
     Ok(archive)
 }
-fn read(archive: &mut ZipArchive<File>, entry: &str, limit: u64) -> Result<Vec<u8>, BrainError> {
+fn read(archive: &mut ZipArchive<File>, entry: &str, limit: u64) -> Result<Vec<u8>, SkerryError> {
     let file = archive
         .by_name(entry)
         .map_err(|e| invalid(format!("无法读取 {entry}（文件损坏、加密或资源缺失）：{e}")))?;
@@ -89,7 +89,7 @@ fn read(archive: &mut ZipArchive<File>, entry: &str, limit: u64) -> Result<Vec<u
     }
     Ok(bytes)
 }
-fn xml(bytes: Vec<u8>) -> Result<String, BrainError> {
+fn xml(bytes: Vec<u8>) -> Result<String, SkerryError> {
     let source = if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) {
         let little = bytes[0] == 0xff;
         if bytes.len() & 1 != 0 {
@@ -147,7 +147,7 @@ fn xml(bytes: Vec<u8>) -> Result<String, BrainError> {
     }
     Ok(out)
 }
-fn parse(s: &str) -> Result<Document<'_>, BrainError> {
+fn parse(s: &str) -> Result<Document<'_>, SkerryError> {
     Document::parse_with_options(
         s,
         roxmltree::ParsingOptions {
@@ -169,7 +169,7 @@ fn text(n: Node<'_, '_>) -> String {
         .join(" ")
 }
 
-pub fn metadata(path: &Path) -> Result<EpubBook, BrainError> {
+pub fn metadata(path: &Path) -> Result<EpubBook, SkerryError> {
     let mut archive = open(path)?;
     let container = xml(read(
         &mut archive,
@@ -308,7 +308,7 @@ fn safe_url(value: &str) -> bool {
 }
 const MAX_CHAPTER_DEPTH: usize = 256;
 
-fn serialize(node: Node<'_, '_>, out: &mut String, depth: usize) -> Result<(), BrainError> {
+fn serialize(node: Node<'_, '_>, out: &mut String, depth: usize) -> Result<(), SkerryError> {
     // The XML parser limits the number of nodes, not their nesting depth.
     if depth > MAX_CHAPTER_DEPTH {
         return Err(invalid("章节 XML 嵌套过深"));
@@ -398,7 +398,7 @@ fn serialize(node: Node<'_, '_>, out: &mut String, depth: usize) -> Result<(), B
     }
     Ok(())
 }
-pub fn resource(path: &Path, entry: &str) -> Result<(Vec<u8>, String), BrainError> {
+pub fn resource(path: &Path, entry: &str) -> Result<(Vec<u8>, String), SkerryError> {
     if entry.is_empty()
         || entry.contains(['\\', '\0'])
         || entry.starts_with('/')

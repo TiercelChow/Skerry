@@ -28,7 +28,7 @@ fn read_part(path: &Path, name: &str) -> String {
 }
 
 fn keep_fixture(path: &Path) {
-    if let Some(directory) = std::env::var_os("OBRAIN_PPT_LAYOUT_FIXTURE_DIR") {
+    if let Some(directory) = std::env::var_os("SKERRY_PPT_LAYOUT_FIXTURE_DIR") {
         let directory = std::path::PathBuf::from(directory);
         std::fs::create_dir_all(&directory).unwrap();
         std::fs::copy(path, directory.join(path.file_name().unwrap())).unwrap();

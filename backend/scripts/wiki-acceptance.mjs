@@ -52,7 +52,7 @@ export function taskNeedsPolling(task) {
 }
 
 export function assertIsolatedTarget(health, books, workspace) {
-  if (!path.isAbsolute(workspace) || !path.basename(workspace).startsWith('obsidianbrain-wiki-acceptance.')) {
+  if (!path.isAbsolute(workspace) || !path.basename(workspace).startsWith('skerry-wiki-acceptance.')) {
     throw new Error('必须使用专门创建的验收临时目录')
   }
   if (health?.storage?.path !== workspace) throw new Error('服务数据目录与隔离目录不匹配，拒绝写入')

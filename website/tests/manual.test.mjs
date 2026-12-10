@@ -69,7 +69,7 @@ test('manual records the current storage and interaction boundaries', async () =
 
 test('manual covers native macOS architectures and Windows x86_64 installation', async () => {
   const html = await read('manual/index.html')
-  for (const phrase of ['Apple Silicon（arm64）', 'Intel（x86_64）', 'Windows 10 / 11', 'x86_64-pc-windows-msvc', 'make install', 'frontend/dist_new/', 'obsidian-brain.exe', 'http://localhost:9876']) {
+  for (const phrase of ['Apple Silicon（arm64）', 'Intel（x86_64）', 'Windows 10 / 11', 'x86_64-pc-windows-msvc', 'make install', 'frontend/dist_new/', 'skerry.exe', 'http://localhost:9876']) {
     assert.match(html, new RegExp(phrase.replace(/[/.]/g, '\\$&')), `missing installation fact: ${phrase}`)
   }
   assert.match(html, /从源码构建的安装方式/)

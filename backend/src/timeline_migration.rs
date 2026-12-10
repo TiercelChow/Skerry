@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rusqlite::{Connection, DatabaseName, OpenFlags};
 use serde::Serialize;
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::infra::sqlite_store::SqliteStore;
 use crate::infra::timeline_images::{TimelineImages, DEFAULT_CACHE_BYTES};
 
@@ -23,10 +23,10 @@ pub struct TimelineMigrationReport {
 pub async fn migrate_timeline_images(
     database: &Path,
     source: &Path,
-) -> Result<TimelineMigrationReport, BrainError> {
+) -> Result<TimelineMigrationReport, SkerryError> {
     // Validate both targets before opening a writable connection or creating directories.
     if !database.is_file() || !source.is_dir() {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "必须指定已存在的数据库文件和旧图片根目录".into(),
         ));
     }
@@ -37,7 +37,7 @@ pub async fn migrate_timeline_images(
     let _: i64 = conn.query_row("SELECT COUNT(*) FROM memos", [], |row| row.get(0))?;
     let parent = database
         .parent()
-        .ok_or_else(|| BrainError::KnowledgeValidation("数据库父目录无效".into()))?;
+        .ok_or_else(|| SkerryError::KnowledgeValidation("数据库父目录无效".into()))?;
     let backup_dir = parent.join("backups");
     std::fs::create_dir_all(&backup_dir)?;
     let backup = backup_dir.join(format!(
@@ -60,7 +60,7 @@ pub async fn migrate_timeline_images(
     // not the live DB: a read-only PRAGMA would falsely report a corrupt index.
     let validation = SqliteStore::validate_database_file(&backup)?;
     if !validation.integrity_ok || validation.foreign_key_violations > 0 {
-        return Err(BrainError::Internal(format!(
+        return Err(SkerryError::Internal(format!(
             "迁移前快照校验未通过，未迁移图片: {}, 外键异常 {} 条",
             validation.integrity_message, validation.foreign_key_violations
         )));

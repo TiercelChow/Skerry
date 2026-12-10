@@ -195,14 +195,14 @@ pub(crate) fn edit_page_text(
     spec: &mut PresentationSpec,
     page: usize,
     changes: &BTreeMap<String, String>,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     let slide = page
         .checked_sub(2)
         .and_then(|index| spec.slides.get_mut(index))
         .ok_or_else(|| validation_error("请选择一张正文或附录页"))?;
     let editing = page_editing_content(slide);
     let mut json = serde_json::to_value(&*slide)
-        .map_err(|error| BrainError::Internal(format!("演示页面序列化失败: {error}")))?;
+        .map_err(|error| SkerryError::Internal(format!("演示页面序列化失败: {error}")))?;
     let mut changed = false;
     for (path, replacement) in changes {
         let value = replacement.trim();
@@ -222,7 +222,7 @@ pub(crate) fn edit_page_text(
         }
         let target = json
             .pointer_mut(path)
-            .ok_or_else(|| BrainError::Internal("演示页面缺少可编辑字段".into()))?;
+            .ok_or_else(|| SkerryError::Internal("演示页面缺少可编辑字段".into()))?;
         *target = serde_json::Value::String(value.to_owned());
         changed = true;
     }
@@ -230,7 +230,7 @@ pub(crate) fn edit_page_text(
         return Err(validation_error("这一页没有文字变更"));
     }
     *slide = serde_json::from_value(json)
-        .map_err(|error| BrainError::Internal(format!("演示页面解析失败: {error}")))?;
+        .map_err(|error| SkerryError::Internal(format!("演示页面解析失败: {error}")))?;
     Ok(())
 }
 
@@ -241,7 +241,7 @@ pub(crate) fn render_pptx_page_revision(
     original: &Path,
     output: &Path,
     page: usize,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     validate_page_text_fit(spec, page)?;
     render_revision(spec, original, output, page, true)
 }
@@ -252,7 +252,7 @@ pub(crate) fn render_pptx_notes_revision(
     original: &Path,
     output: &Path,
     page: usize,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     render_revision(spec, original, output, page, false)
 }
 
@@ -262,13 +262,13 @@ fn render_revision(
     output: &Path,
     page: usize,
     redraw_page: bool,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     let slide = page
         .checked_sub(2)
         .and_then(|index| spec.slides.get(index))
         .ok_or_else(|| validation_error("请选择一张正文或附录页"))?;
     let target = format!("ppt/slides/slide{page}.xml");
-    let zip_error = |error| BrainError::Internal(format!("PPTX 页面复制失败: {error}"));
+    let zip_error = |error| SkerryError::Internal(format!("PPTX 页面复制失败: {error}"));
     let mut source = ZipArchive::new(File::open(original)?).map_err(zip_error)?;
     source.by_name(&target).map_err(zip_error)?;
     let mut replacements = BTreeMap::new();
@@ -316,12 +316,12 @@ fn add_first_page_notes(
     page: usize,
     slide: &PresentationSlide,
     replacements: &mut BTreeMap<String, String>,
-) -> Result<(), BrainError> {
-    let mut read = |name: &str| -> Result<String, BrainError> {
+) -> Result<(), SkerryError> {
+    let mut read = |name: &str| -> Result<String, SkerryError> {
         let mut text = String::new();
         source
             .by_name(name)
-            .map_err(|error| BrainError::Internal(format!("PPTX 备注接入失败: {error}")))?
+            .map_err(|error| SkerryError::Internal(format!("PPTX 备注接入失败: {error}")))?
             .read_to_string(&mut text)?;
         Ok(text)
     };

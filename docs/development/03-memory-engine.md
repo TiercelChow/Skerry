@@ -107,7 +107,7 @@ impl ObsidianClient {
         &self,
         query: &str,
         limit: usize,
-    ) -> Result<Vec<SearchResultItem>, BrainError> {
+    ) -> Result<Vec<SearchResultItem>, SkerryError> {
         let body = serde_json::json!({
             "in": [query, {"var": "content"}]
         });
@@ -119,18 +119,18 @@ impl ObsidianClient {
             .json(&body)
             .send()
             .await
-            .map_err(|e| BrainError::ObsidianApiError(e.to_string()))?;
+            .map_err(|e| SkerryError::ObsidianApiError(e.to_string()))?;
 
         if !response.status().is_success() {
             let status = response.status();
             let body = response.text().await.unwrap_or_default();
-            return Err(BrainError::ObsidianApiError(
+            return Err(SkerryError::ObsidianApiError(
                 format!("搜索 API 返回 {}: {}", status, body),
             ));
         }
 
         let mut results: Vec<SearchResultItem> = response.json().await
-            .map_err(|e| BrainError::ObsidianApiError(e.to_string()))?;
+            .map_err(|e| SkerryError::ObsidianApiError(e.to_string()))?;
 
         results.truncate(limit);
         Ok(results)
@@ -159,25 +159,25 @@ Obsidian API 使用 JsonLogic 格式进行查询：
 ```rust
 impl ObsidianClient {
     /// 读取笔记文件内容
-    pub async fn read_file(&self, path: &str) -> Result<String, BrainError> {
+    pub async fn read_file(&self, path: &str) -> Result<String, SkerryError> {
         let response = self.client
             .get(format!("{}/vault/{}", self.base_url, path))
             .header("Authorization", format!("Bearer {}", self.api_key))
             .header("Accept", "text/markdown")
             .send()
             .await
-            .map_err(|e| BrainError::ObsidianApiError(e.to_string()))?;
+            .map_err(|e| SkerryError::ObsidianApiError(e.to_string()))?;
 
         if !response.status().is_success() {
-            return Err(BrainError::NoteNotFound(path.to_string()));
+            return Err(SkerryError::NoteNotFound(path.to_string()));
         }
 
         response.text().await
-            .map_err(|e| BrainError::ObsidianApiError(e.to_string()))
+            .map_err(|e| SkerryError::ObsidianApiError(e.to_string()))
     }
 
     /// 写入笔记内容
-    pub async fn write_file(&self, path: &str, content: &str) -> Result<(), BrainError> {
+    pub async fn write_file(&self, path: &str, content: &str) -> Result<(), SkerryError> {
         let response = self.client
             .put(format!("{}/vault/{}", self.base_url, path))
             .header("Authorization", format!("Bearer {}", self.api_key))
@@ -185,11 +185,11 @@ impl ObsidianClient {
             .body(content.to_string())
             .send()
             .await
-            .map_err(|e| BrainError::ObsidianApiError(e.to_string()))?;
+            .map_err(|e| SkerryError::ObsidianApiError(e.to_string()))?;
 
         if !response.status().is_success() {
             let status = response.status();
-            return Err(BrainError::ObsidianApiError(
+            return Err(SkerryError::ObsidianApiError(
                 format!("写入文件失败: {}", status),
             ));
         }
@@ -208,17 +208,17 @@ impl ObsidianClient {
         &self,
         days: Option<u32>,
         limit: Option<usize>,
-    ) -> Result<Vec<NoteSummary>, BrainError> {
+    ) -> Result<Vec<NoteSummary>, SkerryError> {
         // 通过 /vault/ 端点列出文件
         let response = self.client
             .get(format!("{}/vault/", self.base_url))
             .header("Authorization", format!("Bearer {}", self.api_key))
             .send()
             .await
-            .map_err(|e| BrainError::ObsidianApiError(e.to_string()))?;
+            .map_err(|e| SkerryError::ObsidianApiError(e.to_string()))?;
 
         let files: Vec<FileMetadata> = response.json().await
-            .map_err(|e| BrainError::ObsidianApiError(e.to_string()))?;
+            .map_err(|e| SkerryError::ObsidianApiError(e.to_string()))?;
 
         // 按修改时间排序，过滤时间范围
         let cutoff = days.map(|d| Utc::now() - Duration::days(d as i64));
@@ -257,7 +257,7 @@ impl ObsidianClient {
 ```rust
 impl MemoryService {
     /// 获取记忆库统计信息
-    pub async fn stats(&self) -> Result<MemoryStats, BrainError> {
+    pub async fn stats(&self) -> Result<MemoryStats, SkerryError> {
         let total = self.obsidian_client.count_files().await?;
         let tags = self.obsidian_client.get_all_tags().await?;
         let index_size_mb = 0.0; // 无本地索引
@@ -272,22 +272,22 @@ impl MemoryService {
 
 impl ObsidianClient {
     /// 统计 vault 中的笔记文件数
-    pub async fn count_files(&self) -> Result<usize, BrainError> {
+    pub async fn count_files(&self) -> Result<usize, SkerryError> {
         let response = self.client
             .get(format!("{}/vault/", self.base_url))
             .header("Authorization", format!("Bearer {}", self.api_key))
             .send()
             .await
-            .map_err(|e| BrainError::ObsidianApiError(e.to_string()))?;
+            .map_err(|e| SkerryError::ObsidianApiError(e.to_string()))?;
 
         let files: Vec<FileMetadata> = response.json().await
-            .map_err(|e| BrainError::ObsidianApiError(e.to_string()))?;
+            .map_err(|e| SkerryError::ObsidianApiError(e.to_string()))?;
 
         Ok(files.iter().filter(|f| f.path.ends_with(".md")).count())
     }
 
     /// 获取所有标签及其计数
-    pub async fn get_all_tags(&self) -> Result<HashMap<String, usize>, BrainError> {
+    pub async fn get_all_tags(&self) -> Result<HashMap<String, usize>, SkerryError> {
         // 遍历文件 frontmatter 收集标签
         // 可通过 SQLite 缓存优化性能
         let response = self.client
@@ -295,10 +295,10 @@ impl ObsidianClient {
             .header("Authorization", format!("Bearer {}", self.api_key))
             .send()
             .await
-            .map_err(|e| BrainError::ObsidianApiError(e.to_string()))?;
+            .map_err(|e| SkerryError::ObsidianApiError(e.to_string()))?;
 
         let files: Vec<FileMetadata> = response.json().await
-            .map_err(|e| BrainError::ObsidianApiError(e.to_string()))?;
+            .map_err(|e| SkerryError::ObsidianApiError(e.to_string()))?;
 
         let mut tag_counts: HashMap<String, usize> = HashMap::new();
         
@@ -406,7 +406,7 @@ impl MarkdownParser {
     }
 
     /// 解析 Markdown 文件内容为结构化文档
-    pub fn parse(&self, path: PathBuf, content: &str) -> Result<ParsedDocument, BrainError> {
+    pub fn parse(&self, path: PathBuf, content: &str) -> Result<ParsedDocument, SkerryError> {
         // 1. 提取 frontmatter
         let result = self.matter.parse(content);
         let frontmatter = self.extract_frontmatter(&result);
@@ -811,12 +811,12 @@ impl MemoryService {
         &self,
         query: &str,
         limit: usize,
-    ) -> Result<Vec<SearchResultItem>, BrainError> {
+    ) -> Result<Vec<SearchResultItem>, SkerryError> {
         match self.search(query, limit).await {
             Ok(results) => Ok(results),
-            Err(BrainError::ObsidianApiError(e)) => {
+            Err(SkerryError::ObsidianApiError(e)) => {
                 tracing::error!("Obsidian API 搜索失败: {}", e);
-                Err(BrainError::ObsidianApiError(e))
+                Err(SkerryError::ObsidianApiError(e))
             }
             Err(e) => {
                 tracing::error!("搜索未知错误: {}", e);
@@ -1028,7 +1028,7 @@ mod integration_tests {
 
         assert!(result.is_err());
         // 验证错误类型
-        assert!(matches!(result, Err(BrainError::ObsidianApiError(_))));
+        assert!(matches!(result, Err(SkerryError::ObsidianApiError(_))));
     }
 }
 ```

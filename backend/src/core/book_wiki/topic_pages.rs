@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use super::topic_book_build::topic_transport_timed_out;
 use super::{estimated_tokens, hash_text, source_structure, AuditedRunObservers, BookWikiService};
 use crate::core::book_wiki::KnowledgeChatStreamEvent;
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::infra::book_wiki_store::{knowledge_search_terms, topic_id, BookWikiStore};
 use crate::models::book_wiki::{KnowledgeAnswer, RuntimeProfile};
 use crate::models::wiki_topics::{
@@ -44,12 +44,12 @@ impl BookWikiService {
         source_path: &str,
         selection: &str,
         title: Option<&str>,
-    ) -> Result<TopicPage, BrainError> {
+    ) -> Result<TopicPage, SkerryError> {
         self.store.get_syncable_base(base_id)?;
         let source_path = source_path.trim().trim_start_matches('/');
         let selection = selection.trim();
         if source_path.is_empty() || selection.is_empty() || selection.chars().count() > 5_000 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "请选择不超过 5000 字的已同步原文".into(),
             ));
         }
@@ -58,7 +58,7 @@ impl BookWikiService {
             .reader_selection_excerpt(base_id, source_path, selection)?
             .filter(|excerpt| excerpt.content.chars().count() <= MAX_EXCERPT_CHARS)
             .ok_or_else(|| {
-                BrainError::KnowledgeValidation(
+                SkerryError::KnowledgeValidation(
                     "未能在当前原文中定位完整选区，请同步来源或缩短选区后重试".into(),
                 )
             })?;
@@ -146,7 +146,7 @@ impl BookWikiService {
         &self,
         base_id: &str,
         request: TopicCompileRequest,
-    ) -> Result<TopicPage, BrainError> {
+    ) -> Result<TopicPage, SkerryError> {
         self.compile_topic_inner(base_id, request, None, None).await
     }
 
@@ -155,8 +155,8 @@ impl BookWikiService {
         base_id: &str,
         request: TopicCompileRequest,
         plan: &TopicWritingPlan,
-        retry: Option<&BrainError>,
-    ) -> Result<TopicPage, BrainError> {
+        retry: Option<&SkerryError>,
+    ) -> Result<TopicPage, SkerryError> {
         self.compile_topic_inner(base_id, request, Some(plan), retry)
             .await
     }
@@ -166,8 +166,8 @@ impl BookWikiService {
         base_id: &str,
         mut request: TopicCompileRequest,
         plan: Option<&TopicWritingPlan>,
-        retry: Option<&BrainError>,
-    ) -> Result<TopicPage, BrainError> {
+        retry: Option<&SkerryError>,
+    ) -> Result<TopicPage, SkerryError> {
         let base = self.store.get_syncable_base(base_id)?;
         request.title = request
             .title
@@ -180,7 +180,7 @@ impl BookWikiService {
             || request.guidance.chars().count() > 2_000
             || !(1..=MAX_SOURCE_EXCERPTS).contains(&request.sources.len())
         {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "请填写主题标题（最多 120 字），选择 1–12 个来源范围，编辑要求最多 2000 字".into(),
             ));
         }
@@ -190,7 +190,7 @@ impl BookWikiService {
             .unwrap_or_else(|| topic_id(base_id, &request.title));
         let page = self.store.find_topic_page(base_id, &page_id)?;
         if request.page_id.is_some() && page.is_none() {
-            return Err(BrainError::KnowledgeNotFound(page_id));
+            return Err(SkerryError::KnowledgeNotFound(page_id));
         }
         if let Some(page) = &page {
             request.title = page.page.title.clone();
@@ -218,7 +218,7 @@ impl BookWikiService {
                     .any(|excerpt| &excerpt.document_id == document)
             })
         }) {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "本页没有取到分配给它的全部正文来源，需要调整该页的范围或取证预算".into(),
             ));
         }
@@ -371,7 +371,7 @@ impl BookWikiService {
         base_id: &str,
         page_id: &str,
         revision_id: &str,
-    ) -> Result<TopicPage, BrainError> {
+    ) -> Result<TopicPage, SkerryError> {
         let draft = self.store.topic_revision(base_id, page_id, revision_id)?;
         let sections = split_topic_sections(&draft.markdown);
         self.store
@@ -382,7 +382,7 @@ impl BookWikiService {
         &self,
         base_id: &str,
         attempt_id: &str,
-    ) -> Result<usize, BrainError> {
+    ) -> Result<usize, SkerryError> {
         let build = self
             .store
             .topic_book_build(base_id)?
@@ -393,7 +393,7 @@ impl BookWikiService {
                     && build.error.is_none()
             })
             .ok_or_else(|| {
-                BrainError::KnowledgeConflict("请刷新并选择已结束且原文有效的编译批次".into())
+                SkerryError::KnowledgeConflict("请刷新并选择已结束且原文有效的编译批次".into())
             })?;
         let mut pages = Vec::new();
         for page in build
@@ -422,7 +422,7 @@ impl BookWikiService {
         page_id: &str,
         revision_id: &str,
         markdown: &str,
-    ) -> Result<TopicPage, BrainError> {
+    ) -> Result<TopicPage, SkerryError> {
         let draft = self.store.topic_revision(base_id, page_id, revision_id)?;
         validate_topic_output(markdown, draft.evidence_count, true)?;
         self.store.edit_topic_markdown(
@@ -440,7 +440,7 @@ impl BookWikiService {
         question: &str,
         conversation_id: Option<&str>,
         stream: Option<&ChatSender>,
-    ) -> Result<KnowledgeAnswer, BrainError> {
+    ) -> Result<KnowledgeAnswer, SkerryError> {
         self.ask_topic_inner(base_id, question, conversation_id, stream, None)
             .await
     }
@@ -452,7 +452,7 @@ impl BookWikiService {
         conversation_id: Option<&str>,
         run_id: &str,
         stream: &ChatSender,
-    ) -> Result<KnowledgeAnswer, BrainError> {
+    ) -> Result<KnowledgeAnswer, SkerryError> {
         let (_, previous_budget) = super::validated_qa_resume(
             &self.store,
             base_id,
@@ -478,10 +478,10 @@ impl BookWikiService {
         conversation_id: Option<&str>,
         stream: Option<&ChatSender>,
         resume: Option<(&str, u32, u32)>,
-    ) -> Result<KnowledgeAnswer, BrainError> {
+    ) -> Result<KnowledgeAnswer, SkerryError> {
         let question = question.trim();
         if question.is_empty() || question.chars().count() > 2_000 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "问题不能为空或超过 2000 个字符".into(),
             ));
         }
@@ -530,7 +530,7 @@ impl BookWikiService {
             .store
             .topic_evidence_is_current(base_id, &revisions, &excerpts)?
         {
-            return Err(BrainError::KnowledgeConflict(
+            return Err(SkerryError::KnowledgeConflict(
                 "取证时主题页或原文已变化，请重新提问".into(),
             ));
         }
@@ -560,7 +560,7 @@ impl BookWikiService {
         let budget =
             topic_output_budget(&profile, &prompt, resume.map_or(4_096, |(_, _, next)| next))?;
         if resume.is_some_and(|(_, previous, _)| budget <= previous) {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "(qa_output_hard_limit) 本轮已达到可用输出上限，请缩小问题范围后重新提问".into(),
             ));
         }
@@ -608,7 +608,7 @@ impl BookWikiService {
         })
     }
 
-    pub(super) fn topic_rules(&self, base_id: &str, name: &str) -> Result<String, BrainError> {
+    pub(super) fn topic_rules(&self, base_id: &str, name: &str) -> Result<String, SkerryError> {
         Ok(self
             .store
             .list_config_documents(Some(base_id))?
@@ -623,7 +623,7 @@ fn compile_excerpts(
     store: &BookWikiStore,
     base_id: &str,
     request: &TopicCompileRequest,
-) -> Result<Vec<TopicExcerpt>, BrainError> {
+) -> Result<Vec<TopicExcerpt>, SkerryError> {
     let mut result = Vec::new();
     let mut total = 0;
     let mut seen = BTreeSet::new();
@@ -636,7 +636,7 @@ fn compile_excerpts(
                 (range.offset, range.length)
             }
             Some(_) => {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "指定范围须属于一个章节，长度为 1–12000 字符".into(),
                 ))
             }
@@ -657,7 +657,7 @@ fn compile_excerpts(
                 .collect::<Vec<_>>()
         };
         if ids.is_empty() || ids.len() > MAX_SOURCE_EXCERPTS {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "所选原文没有可读正文，或章节过多。请选择具体章节".into(),
             ));
         }
@@ -669,13 +669,13 @@ fn compile_excerpts(
                         && !excerpt.content.trim().is_empty()
                 })
                 .ok_or_else(|| {
-                    BrainError::KnowledgeConflict(
+                    SkerryError::KnowledgeConflict(
                         "选中的章节已更新或范围已失效，请重新选择来源".into(),
                     )
                 })?;
             let length = excerpt.content.chars().count();
             if length > MAX_EXCERPT_CHARS || selection.range.is_some() && length != count {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "章节超出单段长度或所选范围越界，请调整起点及长度".into(),
                 ));
             }
@@ -684,7 +684,7 @@ fn compile_excerpts(
             }
             total += length;
             if result.len() == MAX_SOURCE_EXCERPTS || total > MAX_SOURCE_CHARS {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "单次主题编译支持至多 12 段、合计 20000 字符，请缩小章节范围".into(),
                 ));
             }
@@ -730,7 +730,7 @@ fn query_excerpts(
     base_id: &str,
     question: &str,
     limit: usize,
-) -> Result<Vec<TopicExcerpt>, BrainError> {
+) -> Result<Vec<TopicExcerpt>, SkerryError> {
     let mut excerpts = Vec::new();
     let terms = question_terms(question);
     let parts = question_parts(question);
@@ -836,7 +836,7 @@ fn topic_context(
     question: &str,
     mut pages: Vec<TopicSectionMatch>,
     excerpts: &mut Vec<TopicExcerpt>,
-) -> Result<(Vec<Value>, Vec<String>), BrainError> {
+) -> Result<(Vec<Value>, Vec<String>), SkerryError> {
     let terms = question_terms(question);
     pages.sort_by_cached_key(|page| {
         Reverse(
@@ -1067,7 +1067,7 @@ pub(super) fn topic_output_budget(
     profile: &RuntimeProfile,
     prompt: &str,
     requested: u32,
-) -> Result<u32, BrainError> {
+) -> Result<u32, SkerryError> {
     let provider_limit = super::effective_output_cap(profile, Some(requested)).unwrap_or(requested);
     let input = estimated_tokens(prompt).saturating_add(1_024);
     let context_limit = profile
@@ -1077,7 +1077,7 @@ pub(super) fn topic_output_budget(
         .map(|window| u64::from(window).saturating_sub(input));
     let available = u64::from(provider_limit).min(context_limit.unwrap_or(u64::MAX));
     if available < 768 {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "当前模型留给正文的空间不足，请缩小来源范围或调整模型容量".into(),
         ));
     }
@@ -1114,10 +1114,10 @@ pub(super) fn validate_topic_output(
     markdown: &str,
     count: usize,
     is_page: bool,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     let output = markdown.trim();
     if output.is_empty() || is_page && output.chars().count() > PAGE_CHARS {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "模型返回了空正文或主题页过长，请缩小范围重试".into(),
         ));
     }
@@ -1126,12 +1126,12 @@ pub(super) fn validate_topic_output(
         .iter()
         .find(|&&number| number == 0 || number > count)
     {
-        return Err(BrainError::KnowledgeValidation(format!(
+        return Err(SkerryError::KnowledgeValidation(format!(
             "正文使用了未分配的原文引用 [S{number}]"
         )));
     }
     if is_page && references.is_empty() {
-        return Err(BrainError::KnowledgeValidation(
+        return Err(SkerryError::KnowledgeValidation(
             "主题稿缺少可核对的行内原文引用，请重试".into(),
         ));
     }
@@ -1141,7 +1141,7 @@ pub(super) fn validate_topic_output(
 pub(super) fn validate_planned_topic_output(
     markdown: &str,
     required: &Value,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     let Some(documents) = required.as_array() else {
         return Ok(());
     };
@@ -1156,7 +1156,7 @@ pub(super) fn validate_planned_topic_output(
                 .first()
                 .and_then(|reference| reference[1].as_str())
                 .unwrap_or("正文");
-            return Err(BrainError::KnowledgeValidation(format!(
+            return Err(SkerryError::KnowledgeValidation(format!(
                 "主题页未实际引用分配的原文「{path}」，请把它提供的依据写入正文"
             )));
         }
@@ -1180,7 +1180,7 @@ pub(super) fn validate_planned_topic_output(
                                 .all(|ch| ch.is_ascii_digit() || b",.+-".contains(&ch))
                     })
                 }) {
-                    return Err(BrainError::KnowledgeValidation(format!(
+                    return Err(SkerryError::KnowledgeValidation(format!(
                         "表格存在未填完的数字占位「{}」，请核对并填完或写明未知",
                         cell.trim().chars().take(40).collect::<String>()
                     )));

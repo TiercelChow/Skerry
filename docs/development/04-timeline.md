@@ -9,9 +9,9 @@ Timeline.vue → Tool API / 图片 HTTP API → MemoManager → SqliteStore + Ti
 
 MemoManager 位于 core/timeline，负责 CRUD、校验、版本和查询；infra/TimelineImages 管理本地图片、安全复制、缩略图、LRU 和 GC。API 不再访问笔记应用。ObsidianClient、MemoryService 和旧搜索/同步 handler 已移除。
 
-原图和缓存跟随配置的数据库目录，默认 ~/.obsidian-brain/timeline/{images,cache}。原图文件名 UUID，逻辑引用保留 Timeline/images/...；旧逻辑路径可映射新 UUID，不必修改小记正文。
+原图和缓存跟随配置的数据库目录，默认 ~/.skerry/timeline/{images,cache}。原图文件名 UUID，逻辑引用保留 Timeline/images/...；旧逻辑路径可映射新 UUID，不必修改小记正文。
 
-默认 brain.db 使用 timeline，其他数据库文件名用 timeline-<文件名哈希> 隔离，不共享 GC。相对路径使用本地同级目录，不回落全局数据区；实际目录由存储面板显示。
+默认 skerry.db 使用 timeline，其他数据库文件名用 timeline-<文件名哈希> 隔离，不共享 GC。相对路径使用本地同级目录，不回落全局数据区；实际目录由存储面板显示。
 
 ## 2. 迁移与数据合同
 

@@ -1,0 +1,24 @@
+{
+  "name": "Skerry",
+  "short_name": "Skerry",
+  "description": "个人知识库与时光机",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#faecd8",
+  "theme_color": "#faecd8",
+  "icons": [
+    {
+      "src": "skerry-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "skerry-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 
 /// SQLite metadata store with WAL mode and versioned migrations.
 pub struct SqliteStore {
@@ -406,7 +406,7 @@ const MIGRATIONS: &[Migration] = &[
 #[path = "sqlite_store_research_tests.rs"]
 mod research_migration_tests;
 
-fn ensure_topic_links_column(conn: &Connection) -> Result<(), BrainError> {
+fn ensure_topic_links_column(conn: &Connection) -> Result<(), SkerryError> {
     let exists: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_table_info('wiki_topic_revisions') WHERE name='links_json')",
         [], |row| row.get(0),
@@ -420,21 +420,21 @@ fn ensure_topic_links_column(conn: &Connection) -> Result<(), BrainError> {
     Ok(())
 }
 
-fn check_migration_foreign_keys(conn: &Connection) -> Result<(), BrainError> {
+fn check_migration_foreign_keys(conn: &Connection) -> Result<(), SkerryError> {
     let violations: i64 =
         conn.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
             row.get(0)
         })?;
     if violations != 0 {
         conn.execute_batch("ROLLBACK;")?;
-        return Err(BrainError::Internal(format!(
+        return Err(SkerryError::Internal(format!(
             "迁移后存在 {violations} 项外键异常，已回滚"
         )));
     }
     Ok(())
 }
 
-fn seed_detailed_ingest_skill(conn: &Connection) -> Result<(), BrainError> {
+fn seed_detailed_ingest_skill(conn: &Connection) -> Result<(), SkerryError> {
     seed_builtin_skill_file(
         conn,
         "skill-version-book-ingest-v3",
@@ -443,7 +443,7 @@ fn seed_detailed_ingest_skill(conn: &Connection) -> Result<(), BrainError> {
     )
 }
 
-fn seed_detailed_builtin_skills(conn: &Connection) -> Result<(), BrainError> {
+fn seed_detailed_builtin_skills(conn: &Connection) -> Result<(), SkerryError> {
     for (version_id, placeholder, content) in [
         (
             "skill-version-book-query-v3",
@@ -486,17 +486,17 @@ fn seed_builtin_skill_file(
     version_id: &str,
     placeholder: &str,
     content: &str,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     let content_hash = hex::encode(Sha256::digest(content.as_bytes()));
     let size_bytes = i64::try_from(content.len())
-        .map_err(|_| BrainError::Internal("内置 Skill 大小超出限制".to_string()))?;
+        .map_err(|_| SkerryError::Internal("内置 Skill 大小超出限制".to_string()))?;
     let updated = conn.execute(
         "UPDATE skill_versions SET content_hash = ?1
          WHERE id = ?2 AND content_hash = ?3",
         params![&content_hash, version_id, placeholder],
     )?;
     if updated != 1 {
-        return Err(BrainError::Internal(format!(
+        return Err(SkerryError::Internal(format!(
             "内置 Skill 版本 {version_id} 缺失或重复"
         )));
     }
@@ -509,7 +509,7 @@ fn seed_builtin_skill_file(
     Ok(())
 }
 
-fn overwrite_wiki_prompt_contract_skills(conn: &Connection) -> Result<(), BrainError> {
+fn overwrite_wiki_prompt_contract_skills(conn: &Connection) -> Result<(), SkerryError> {
     // The v3 identities are deliberately reused. Any score that evaluated the
     // previous body (or compared a candidate against it) is therefore stale.
     // Remove those gates before replacing the body so candidates must be
@@ -563,7 +563,7 @@ fn overwrite_wiki_prompt_contract_skills(conn: &Connection) -> Result<(), BrainE
     ] {
         let content_hash = hex::encode(Sha256::digest(content.as_bytes()));
         let size_bytes = i64::try_from(content.len())
-            .map_err(|_| BrainError::Internal("内置 Skill 大小超出限制".to_string()))?;
+            .map_err(|_| SkerryError::Internal("内置 Skill 大小超出限制".to_string()))?;
         let updated = conn.execute(
             "UPDATE skill_versions
              SET content_hash = ?1, release_state = 'published', changelog = ?2
@@ -571,7 +571,7 @@ fn overwrite_wiki_prompt_contract_skills(conn: &Connection) -> Result<(), BrainE
             params![&content_hash, changelog, version_id, skill_id],
         )?;
         if updated != 1 {
-            return Err(BrainError::Internal(format!(
+            return Err(SkerryError::Internal(format!(
                 "内置 Skill 版本 {version_id} 缺失或重复"
             )));
         }
@@ -583,7 +583,7 @@ fn overwrite_wiki_prompt_contract_skills(conn: &Connection) -> Result<(), BrainE
             params![content, &content_hash, size_bytes, version_id],
         )?;
         if updated != 1 {
-            return Err(BrainError::Internal(format!(
+            return Err(SkerryError::Internal(format!(
                 "内置 Skill 文件 {version_id}/SKILL.md 缺失或重复"
             )));
         }
@@ -594,7 +594,7 @@ fn overwrite_wiki_prompt_contract_skills(conn: &Connection) -> Result<(), BrainE
             params![version_id, skill_id],
         )?;
         if updated != 1 {
-            return Err(BrainError::Internal(format!(
+            return Err(SkerryError::Internal(format!(
                 "内置 Skill {skill_id} 缺失或类型错误"
             )));
         }
@@ -602,11 +602,11 @@ fn overwrite_wiki_prompt_contract_skills(conn: &Connection) -> Result<(), BrainE
     Ok(())
 }
 
-fn overwrite_harness_wiki_skills(conn: &Connection) -> Result<(), BrainError> {
+fn overwrite_harness_wiki_skills(conn: &Connection) -> Result<(), SkerryError> {
     overwrite_selected_harness_wiki_skills(conn, None)
 }
 
-fn migrate_research_execution_epoch(conn: &Connection) -> Result<(), BrainError> {
+fn migrate_research_execution_epoch(conn: &Connection) -> Result<(), SkerryError> {
     // Retry counts reset on an explicit retry; worker identities must never do so.
     // The schema guard also permits recovery fixtures to replay the migration.
     let exists: bool = conn.query_row(
@@ -625,7 +625,7 @@ fn migrate_research_execution_epoch(conn: &Connection) -> Result<(), BrainError>
 fn overwrite_selected_harness_wiki_skills(
     conn: &Connection,
     selected: Option<&str>,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     for (skill_id, version_id, content) in [
         (
             "skill-book-ingest",
@@ -661,10 +661,10 @@ fn overwrite_selected_harness_wiki_skills(
             .optional()?;
         let (current_version_id, source_type, release_state, has_skill_file) =
             current.ok_or_else(|| {
-                BrainError::Internal(format!("内置 Skill {skill_id} 缺少有效的当前版本"))
+                SkerryError::Internal(format!("内置 Skill {skill_id} 缺少有效的当前版本"))
             })?;
         if source_type != "builtin" || release_state != "published" || has_skill_file != 1 {
-            return Err(BrainError::Internal(format!(
+            return Err(SkerryError::Internal(format!(
                 "内置 Skill {skill_id} 当前版本不完整，不能执行迁移"
             )));
         }
@@ -709,7 +709,7 @@ fn overwrite_selected_harness_wiki_skills(
         )?;
         let content_hash = hex::encode(Sha256::digest(content.as_bytes()));
         let size_bytes = i64::try_from(content.len())
-            .map_err(|_| BrainError::Internal("内置 Skill 大小超出限制".to_string()))?;
+            .map_err(|_| SkerryError::Internal("内置 Skill 大小超出限制".to_string()))?;
         let version_count = conn.execute(
             "UPDATE skill_versions SET content_hash = ?1, release_state = 'published',
                     changelog = '适配完整知识正文、自适应预算、命中定位与实际已读稳定引用'
@@ -722,7 +722,7 @@ fn overwrite_selected_harness_wiki_skills(
             params![content, &content_hash, size_bytes, version_id],
         )?;
         if version_count != 1 || file_count != 1 {
-            return Err(BrainError::Internal(format!(
+            return Err(SkerryError::Internal(format!(
                 "内置 Skill 当前版本 {version_id} 缺失或重复"
             )));
         }
@@ -734,7 +734,7 @@ fn overwrite_selected_harness_wiki_skills(
     Ok(())
 }
 
-fn compact_wiki_skill_versions(conn: &Connection) -> Result<(), BrainError> {
+fn compact_wiki_skill_versions(conn: &Connection) -> Result<(), SkerryError> {
     let invalid_active_versions: i64 = conn.query_row(
         "SELECT COUNT(*)
          FROM skills s
@@ -745,7 +745,7 @@ fn compact_wiki_skill_versions(conn: &Connection) -> Result<(), BrainError> {
         |row| row.get(0),
     )?;
     if invalid_active_versions != 0 {
-        return Err(BrainError::Internal(format!(
+        return Err(SkerryError::Internal(format!(
             "有 {invalid_active_versions} 个 Skill 缺少有效的当前版本，无法清理历史正文"
         )));
     }
@@ -788,14 +788,14 @@ fn compact_wiki_skill_versions(conn: &Connection) -> Result<(), BrainError> {
         conn.query_row("SELECT COUNT(*) FROM skill_versions", [], |row| row.get(0))?;
     let skills: i64 = conn.query_row("SELECT COUNT(*) FROM skills", [], |row| row.get(0))?;
     if remaining_versions != skills {
-        return Err(BrainError::Internal(format!(
+        return Err(SkerryError::Internal(format!(
             "Skill 版本清理结果异常：{skills} 个 Skill，{remaining_versions} 个当前版本"
         )));
     }
     Ok(())
 }
 
-fn overwrite_structured_presentation_skill(conn: &Connection) -> Result<(), BrainError> {
+fn overwrite_structured_presentation_skill(conn: &Connection) -> Result<(), SkerryError> {
     let skill_id = "skill-book-presentation";
     let version_id = "skill-version-book-presentation-v3";
     let current: Option<(String, String, String, i64)> = conn
@@ -812,9 +812,9 @@ fn overwrite_structured_presentation_skill(conn: &Connection) -> Result<(), Brai
         )
         .optional()?;
     let (current_version_id, source_type, release_state, has_skill_file) = current
-        .ok_or_else(|| BrainError::Internal("内置演示 Skill 缺少有效的当前版本".to_string()))?;
+        .ok_or_else(|| SkerryError::Internal("内置演示 Skill 缺少有效的当前版本".to_string()))?;
     if source_type != "builtin" || release_state != "published" || has_skill_file != 1 {
-        return Err(BrainError::Internal(
+        return Err(SkerryError::Internal(
             "内置演示 Skill 当前版本不完整，不能执行迁移".to_string(),
         ));
     }
@@ -825,7 +825,7 @@ fn overwrite_structured_presentation_skill(conn: &Connection) -> Result<(), Brai
     let content = include_str!("../../skills/book-presentation/SKILL.md");
     let content_hash = hex::encode(Sha256::digest(content.as_bytes()));
     let size_bytes = i64::try_from(content.len())
-        .map_err(|_| BrainError::Internal("内置演示 Skill 大小超出限制".to_string()))?;
+        .map_err(|_| SkerryError::Internal("内置演示 Skill 大小超出限制".to_string()))?;
 
     conn.execute(
         "DELETE FROM skill_evaluation_runs
@@ -845,7 +845,7 @@ fn overwrite_structured_presentation_skill(conn: &Connection) -> Result<(), Brai
         params![&content_hash, version_id, skill_id],
     )?;
     if updated != 1 {
-        return Err(BrainError::Internal(
+        return Err(SkerryError::Internal(
             "当前演示 Skill 版本缺失或重复".to_string(),
         ));
     }
@@ -857,7 +857,7 @@ fn overwrite_structured_presentation_skill(conn: &Connection) -> Result<(), Brai
         params![content, &content_hash, size_bytes, version_id],
     )?;
     if updated != 1 {
-        return Err(BrainError::Internal(
+        return Err(SkerryError::Internal(
             "当前演示 Skill 正文缺失或重复".to_string(),
         ));
     }
@@ -890,29 +890,29 @@ fn overwrite_structured_presentation_skill(conn: &Connection) -> Result<(), Brai
 
 impl SqliteStore {
     /// Open (or create) the database at `db_path`, enable WAL, run pending migrations.
-    pub fn new(db_path: &Path) -> Result<Self, BrainError> {
+    pub fn new(db_path: &Path) -> Result<Self, SkerryError> {
         Self::new_with_backup_retention(db_path, DEFAULT_BACKUP_RETENTION)
     }
 
     pub fn new_with_backup_retention(
         db_path: &Path,
         backup_retention: usize,
-    ) -> Result<Self, BrainError> {
+    ) -> Result<Self, SkerryError> {
         if let Some(parent) = db_path.parent() {
             std::fs::create_dir_all(parent)?;
         }
 
         let conn = Connection::open(db_path)
-            .map_err(|e| BrainError::Internal(format!("SQLite 打开失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("SQLite 打开失败: {e}")))?;
 
         conn.execute_batch("PRAGMA journal_mode=WAL;")
-            .map_err(|e| BrainError::Internal(format!("WAL 设置失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("WAL 设置失败: {e}")))?;
 
         conn.execute_batch("PRAGMA busy_timeout=5000;")
-            .map_err(|e| BrainError::Internal(format!("busy_timeout 设置失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("busy_timeout 设置失败: {e}")))?;
 
         conn.execute_batch("PRAGMA foreign_keys=ON;")
-            .map_err(|e| BrainError::Internal(format!("foreign_keys 设置失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("foreign_keys 设置失败: {e}")))?;
 
         let store = SqliteStore {
             conn: Arc::new(Mutex::new(conn)),
@@ -923,7 +923,7 @@ impl SqliteStore {
         Ok(store)
     }
 
-    fn run_migrations(&self) -> Result<(), BrainError> {
+    fn run_migrations(&self) -> Result<(), SkerryError> {
         let current_version: u32 = {
             let conn = self.conn.lock().unwrap();
             conn.execute_batch(
@@ -933,7 +933,7 @@ impl SqliteStore {
                     applied_at DATETIME DEFAULT CURRENT_TIMESTAMP
                 );",
             )
-            .map_err(|e| BrainError::Internal(format!("迁移表创建失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("迁移表创建失败: {e}")))?;
 
             conn.query_row(
                 "SELECT COALESCE(MAX(version), 0) FROM _migrations",
@@ -979,7 +979,7 @@ impl SqliteStore {
         // Ordinary migrations share a transaction; v61 has its own protected
         // parent-table rebuild transaction (earlier cascades must stay enabled).
         conn.execute_batch("BEGIN IMMEDIATE;")
-            .map_err(|e| BrainError::Internal(format!("迁移事务开始失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("迁移事务开始失败: {e}")))?;
 
         for migration in &pending {
             if migration.version == 61 {
@@ -1013,7 +1013,7 @@ impl SqliteStore {
             };
             if let Err(e) = applied {
                 let _ = conn.execute_batch("ROLLBACK;");
-                return Err(BrainError::Internal(format!(
+                return Err(SkerryError::Internal(format!(
                     "迁移 v{} 执行失败: {e}",
                     migration.version
                 )));
@@ -1050,7 +1050,7 @@ impl SqliteStore {
             };
             if let Err(error) = seed_result {
                 let _ = conn.execute_batch("ROLLBACK;");
-                return Err(BrainError::Internal(format!(
+                return Err(SkerryError::Internal(format!(
                     "迁移 v{} Skill 内容写入失败: {error}",
                     migration.version
                 )));
@@ -1060,7 +1060,7 @@ impl SqliteStore {
                 params![migration.version, migration.description],
             ) {
                 let _ = conn.execute_batch("ROLLBACK;");
-                return Err(BrainError::Internal(format!(
+                return Err(SkerryError::Internal(format!(
                     "迁移 v{} 记录失败: {e}",
                     migration.version
                 )));
@@ -1075,7 +1075,7 @@ impl SqliteStore {
 
         check_migration_foreign_keys(&conn)?;
         conn.execute_batch("COMMIT;")
-            .map_err(|e| BrainError::Internal(format!("迁移事务提交失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("迁移事务提交失败: {e}")))?;
 
         Ok(())
     }
@@ -1131,14 +1131,14 @@ impl SqliteStore {
         (!reason.is_empty()).then(|| reason.to_string())
     }
 
-    fn summary_for_backup(path: PathBuf) -> Result<DatabaseBackupSummary, BrainError> {
+    fn summary_for_backup(path: PathBuf) -> Result<DatabaseBackupSummary, SkerryError> {
         let filename = path
             .file_name()
             .and_then(|name| name.to_str())
-            .ok_or_else(|| BrainError::Internal("备份文件名无效".to_string()))?
+            .ok_or_else(|| SkerryError::Internal("备份文件名无效".to_string()))?
             .to_string();
         let reason = Self::backup_reason_from_filename(&filename)
-            .ok_or_else(|| BrainError::Internal("备份文件不属于当前应用".to_string()))?;
+            .ok_or_else(|| SkerryError::Internal("备份文件不属于当前应用".to_string()))?;
         let metadata = fs::metadata(&path)?;
         let created_at = metadata
             .modified()
@@ -1160,7 +1160,7 @@ impl SqliteStore {
         &self,
         reason: &str,
         retention: usize,
-    ) -> Result<DatabaseBackupSummary, BrainError> {
+    ) -> Result<DatabaseBackupSummary, SkerryError> {
         let backup_dir = self.backups_dir();
         fs::create_dir_all(&backup_dir)?;
         let filename = format!(
@@ -1175,13 +1175,13 @@ impl SqliteStore {
         {
             let conn = self.conn.lock().unwrap();
             conn.backup(DatabaseName::Main, &path, None)
-                .map_err(|error| BrainError::Internal(format!("SQLite 在线备份失败: {error}")))?;
+                .map_err(|error| SkerryError::Internal(format!("SQLite 在线备份失败: {error}")))?;
         }
 
         let report = Self::validate_database_file(&path)?;
         if !report.integrity_ok || report.foreign_key_violations > 0 {
             let _ = fs::remove_file(&path);
-            return Err(BrainError::Internal(format!(
+            return Err(SkerryError::Internal(format!(
                 "备份校验失败: {}, 外键异常 {} 条",
                 report.integrity_message, report.foreign_key_violations
             )));
@@ -1193,7 +1193,7 @@ impl SqliteStore {
     }
 
     /// List only snapshots created by this application, newest first.
-    pub fn list_managed_backups(&self) -> Result<Vec<DatabaseBackupSummary>, BrainError> {
+    pub fn list_managed_backups(&self) -> Result<Vec<DatabaseBackupSummary>, SkerryError> {
         let backup_dir = self.backups_dir();
         if !backup_dir.exists() {
             return Ok(Vec::new());
@@ -1207,17 +1207,17 @@ impl SqliteStore {
     }
 
     /// Resolve a public backup identifier without accepting arbitrary paths.
-    pub fn managed_backup_path(&self, filename: &str) -> Result<PathBuf, BrainError> {
+    pub fn managed_backup_path(&self, filename: &str) -> Result<PathBuf, SkerryError> {
         if Self::backup_reason_from_filename(filename).is_none()
             || Path::new(filename).components().count() != 1
         {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "备份文件标识无效".to_string(),
             ));
         }
         let path = self.backups_dir().join(filename);
         if !path.is_file() {
-            return Err(BrainError::KnowledgeNotFound(filename.to_string()));
+            return Err(SkerryError::KnowledgeNotFound(filename.to_string()));
         }
         Ok(path)
     }
@@ -1226,7 +1226,7 @@ impl SqliteStore {
         &self,
         retention: usize,
         preserve: Option<&str>,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let backups = self.list_managed_backups()?;
         let keep = retention.max(1);
         for backup in backups.iter().skip(keep) {
@@ -1239,27 +1239,27 @@ impl SqliteStore {
     }
 
     /// Open a database read-only and check integrity, foreign keys and schema level.
-    pub fn validate_database_file(path: &Path) -> Result<DatabaseValidationReport, BrainError> {
+    pub fn validate_database_file(path: &Path) -> Result<DatabaseValidationReport, SkerryError> {
         // FTS5's integrity hook may need a transient write lock even though the
         // check itself does not change user data, so validate a private upload
         // or managed snapshot with read/write access.
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
-            .map_err(|error| BrainError::Internal(format!("备份数据库无法打开: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("备份数据库无法打开: {error}")))?;
         let integrity_message: String = conn
             .query_row("PRAGMA integrity_check", [], |row| row.get(0))
-            .map_err(|error| BrainError::Internal(format!("数据库完整性检查失败: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("数据库完整性检查失败: {error}")))?;
         let foreign_key_violations: u64 = conn
             .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
                 row.get(0)
             })
-            .map_err(|error| BrainError::Internal(format!("数据库外键检查失败: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("数据库外键检查失败: {error}")))?;
         let migration_version: u32 = conn
             .query_row(
                 "SELECT COALESCE(MAX(version), 0) FROM _migrations",
                 [],
                 |row| row.get(0),
             )
-            .map_err(|error| BrainError::Internal(format!("数据库迁移版本读取失败: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("数据库迁移版本读取失败: {error}")))?;
 
         Ok(DatabaseValidationReport {
             integrity_ok: integrity_message.eq_ignore_ascii_case("ok"),
@@ -1275,9 +1275,9 @@ impl SqliteStore {
         source_path: &Path,
         confirmation: &str,
         retention: usize,
-    ) -> Result<DatabaseValidationReport, BrainError> {
+    ) -> Result<DatabaseValidationReport, SkerryError> {
         if confirmation != "RESTORE" {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "恢复数据库前请输入 RESTORE 确认".to_string(),
             ));
         }
@@ -1287,13 +1287,13 @@ impl SqliteStore {
             .map(|migration| migration.version)
             .unwrap_or(0);
         if !source_report.integrity_ok || source_report.foreign_key_violations > 0 {
-            return Err(BrainError::KnowledgeValidation(format!(
+            return Err(SkerryError::KnowledgeValidation(format!(
                 "恢复文件校验失败: {}, 外键异常 {} 条",
                 source_report.integrity_message, source_report.foreign_key_violations
             )));
         }
         if source_report.migration_version > latest_version {
-            return Err(BrainError::KnowledgeValidation(format!(
+            return Err(SkerryError::KnowledgeValidation(format!(
                 "恢复文件版本 v{} 高于当前应用支持的 v{}",
                 source_report.migration_version, latest_version
             )));
@@ -1310,10 +1310,10 @@ impl SqliteStore {
                 [],
                 |row| row.get(0),
             )
-            .map_err(|error| BrainError::Internal(format!("运行任务检查失败: {error}")))?
+            .map_err(|error| SkerryError::Internal(format!("运行任务检查失败: {error}")))?
         };
         if active_work > 0 {
-            return Err(BrainError::KnowledgeValidation(format!(
+            return Err(SkerryError::KnowledgeValidation(format!(
                 "仍有 {active_work} 项智能编译、知识任务或 Agent 运行中，请结束后再恢复"
             )));
         }
@@ -1334,7 +1334,7 @@ impl SqliteStore {
             self.set_state("offline_generation", &uuid::Uuid::new_v4().to_string())?;
             let report = Self::validate_database_file(&self.db_path)?;
             if !report.integrity_ok || report.foreign_key_violations > 0 {
-                return Err(BrainError::Internal(format!(
+                return Err(SkerryError::Internal(format!(
                     "数据库恢复后校验失败: {}, 外键异常 {} 条",
                     report.integrity_message, report.foreign_key_violations
                 )));
@@ -1348,10 +1348,10 @@ impl SqliteStore {
                     .replace_database_from_path(&safety_backup.path)
                     .and_then(|_| self.run_migrations());
                 return match rollback {
-                    Ok(()) => Err(BrainError::Internal(format!(
+                    Ok(()) => Err(SkerryError::Internal(format!(
                         "数据库恢复失败，已回滚到操作前快照: {error}"
                     ))),
-                    Err(rollback_error) => Err(BrainError::Internal(format!(
+                    Err(rollback_error) => Err(SkerryError::Internal(format!(
                         "数据库恢复失败且自动回滚未完成: {error}; 回滚错误: {rollback_error}"
                     ))),
                 };
@@ -1361,30 +1361,30 @@ impl SqliteStore {
         Ok(report)
     }
 
-    fn replace_database_from_path(&self, source_path: &Path) -> Result<(), BrainError> {
+    fn replace_database_from_path(&self, source_path: &Path) -> Result<(), SkerryError> {
         let mut conn = self.conn.lock().unwrap();
         conn.restore(
             DatabaseName::Main,
             source_path,
             None::<fn(rusqlite::backup::Progress)>,
         )
-        .map_err(|error| BrainError::Internal(format!("SQLite 恢复失败: {error}")))?;
+        .map_err(|error| SkerryError::Internal(format!("SQLite 恢复失败: {error}")))?;
         conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;")
-            .map_err(|error| BrainError::Internal(format!("恢复后数据库初始化失败: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("恢复后数据库初始化失败: {error}")))?;
         Ok(())
     }
 
     /// Execute a closure inside a transaction.
-    pub fn transaction<F, T>(&self, f: F) -> Result<T, BrainError>
+    pub fn transaction<F, T>(&self, f: F) -> Result<T, SkerryError>
     where
-        F: FnOnce(&Connection) -> Result<T, BrainError>,
+        F: FnOnce(&Connection) -> Result<T, SkerryError>,
     {
         let conn = self
             .conn
             .lock()
-            .map_err(|error| BrainError::Internal(format!("SQLite 锁已损坏: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("SQLite 锁已损坏: {error}")))?;
         conn.execute_batch("BEGIN IMMEDIATE;")
-            .map_err(|e| BrainError::Internal(format!("事务开始失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("事务开始失败: {e}")))?;
 
         // Catch while the connection guard remains outside the unwind. Roll
         // back first, release the guard normally, then let the caller's execution
@@ -1393,7 +1393,7 @@ impl SqliteStore {
             Ok(Ok(result)) => {
                 if let Err(error) = conn.execute_batch("COMMIT;") {
                     let _ = conn.execute_batch("ROLLBACK;");
-                    return Err(BrainError::Internal(format!("事务提交失败: {error}")));
+                    return Err(SkerryError::Internal(format!("事务提交失败: {error}")));
                 }
                 Ok(result)
             }
@@ -1410,14 +1410,14 @@ impl SqliteStore {
     }
 
     /// Execute a read-only closure with the shared SQLite connection.
-    pub fn with_connection<F, T>(&self, f: F) -> Result<T, BrainError>
+    pub fn with_connection<F, T>(&self, f: F) -> Result<T, SkerryError>
     where
-        F: FnOnce(&Connection) -> Result<T, BrainError>,
+        F: FnOnce(&Connection) -> Result<T, SkerryError>,
     {
         let conn = self
             .conn
             .lock()
-            .map_err(|error| BrainError::Internal(format!("SQLite 锁已损坏: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("SQLite 锁已损坏: {error}")))?;
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&conn)));
         drop(conn);
         result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
@@ -1425,7 +1425,7 @@ impl SqliteStore {
 
     // ── App state helpers ──
 
-    pub fn get_state(&self, key: &str) -> Result<Option<String>, BrainError> {
+    pub fn get_state(&self, key: &str) -> Result<Option<String>, SkerryError> {
         let conn = self.conn.lock().unwrap();
         let result = conn.query_row(
             "SELECT value FROM app_state WHERE key = ?1",
@@ -1435,11 +1435,11 @@ impl SqliteStore {
         match result {
             Ok(val) => Ok(Some(val)),
             Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-            Err(e) => Err(BrainError::Internal(format!("状态查询失败: {e}"))),
+            Err(e) => Err(SkerryError::Internal(format!("状态查询失败: {e}"))),
         }
     }
 
-    pub fn set_state(&self, key: &str, value: &str) -> Result<(), BrainError> {
+    pub fn set_state(&self, key: &str, value: &str) -> Result<(), SkerryError> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
             "INSERT INTO app_state (key, value, updated_at)
@@ -1447,7 +1447,7 @@ impl SqliteStore {
              ON CONFLICT(key) DO UPDATE SET value = ?2, updated_at = CURRENT_TIMESTAMP",
             params![key, value],
         )
-        .map_err(|e| BrainError::Internal(format!("状态写入失败: {e}")))?;
+        .map_err(|e| SkerryError::Internal(format!("状态写入失败: {e}")))?;
         Ok(())
     }
 
@@ -1465,20 +1465,20 @@ impl SqliteStore {
         name: &str,
         path: &str,
         metadata: &str,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
             "INSERT INTO code_repos (name, path, metadata) VALUES (?1, ?2, ?3)",
             params![name, path, metadata],
         )
-        .map_err(|e| BrainError::Internal(format!("插入代码仓失败: {e}")))?;
+        .map_err(|e| SkerryError::Internal(format!("插入代码仓失败: {e}")))?;
         Ok(())
     }
 
     pub fn get_code_repo_by_name(
         &self,
         name: &str,
-    ) -> Result<Option<(String, String, String)>, BrainError> {
+    ) -> Result<Option<(String, String, String)>, SkerryError> {
         let conn = self.conn.lock().unwrap();
         let result = conn.query_row(
             "SELECT name, path, metadata FROM code_repos WHERE name = ?1",
@@ -1494,15 +1494,15 @@ impl SqliteStore {
         match result {
             Ok(val) => Ok(Some(val)),
             Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-            Err(e) => Err(BrainError::Internal(format!("查询代码仓失败: {e}"))),
+            Err(e) => Err(SkerryError::Internal(format!("查询代码仓失败: {e}"))),
         }
     }
 
-    pub fn list_code_repos(&self) -> Result<Vec<(String, String, String)>, BrainError> {
+    pub fn list_code_repos(&self) -> Result<Vec<(String, String, String)>, SkerryError> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn
             .prepare("SELECT name, path, metadata FROM code_repos")
-            .map_err(|e| BrainError::Internal(format!("准备查询失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("准备查询失败: {e}")))?;
         let rows = stmt
             .query_map([], |row| {
                 Ok((
@@ -1511,29 +1511,29 @@ impl SqliteStore {
                     row.get::<_, String>(2)?,
                 ))
             })
-            .map_err(|e| BrainError::Internal(format!("查询代码仓失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("查询代码仓失败: {e}")))?;
         let mut repos = Vec::new();
         for row in rows {
-            repos.push(row.map_err(|e| BrainError::Internal(format!("读取行失败: {e}")))?);
+            repos.push(row.map_err(|e| SkerryError::Internal(format!("读取行失败: {e}")))?);
         }
         Ok(repos)
     }
 
-    pub fn delete_code_repo(&self, name: &str) -> Result<bool, BrainError> {
+    pub fn delete_code_repo(&self, name: &str) -> Result<bool, SkerryError> {
         let conn = self.conn.lock().unwrap();
         let rows_changed = conn
             .execute("DELETE FROM code_repos WHERE name = ?1", params![name])
-            .map_err(|e| BrainError::Internal(format!("删除代码仓失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("删除代码仓失败: {e}")))?;
         Ok(rows_changed > 0)
     }
 
-    pub fn update_repo_metadata(&self, name: &str, metadata: &str) -> Result<(), BrainError> {
+    pub fn update_repo_metadata(&self, name: &str, metadata: &str) -> Result<(), SkerryError> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
             "UPDATE code_repos SET metadata = ?1 WHERE name = ?2",
             params![metadata, name],
         )
-        .map_err(|e| BrainError::Internal(format!("更新代码仓元数据失败: {e}")))?;
+        .map_err(|e| SkerryError::Internal(format!("更新代码仓元数据失败: {e}")))?;
         Ok(())
     }
 
@@ -1543,32 +1543,32 @@ impl SqliteStore {
         &self,
         note_path: &str,
         repo_name: &str,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
             "INSERT OR IGNORE INTO note_repo_links (note_path, repo_name) VALUES (?1, ?2)",
             params![note_path, repo_name],
         )
-        .map_err(|e| BrainError::Internal(format!("插入笔记-仓库关联失败: {e}")))?;
+        .map_err(|e| SkerryError::Internal(format!("插入笔记-仓库关联失败: {e}")))?;
         Ok(())
     }
 
-    pub fn get_linked_notes(&self, repo_name: &str) -> Result<Vec<String>, BrainError> {
+    pub fn get_linked_notes(&self, repo_name: &str) -> Result<Vec<String>, SkerryError> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn
             .prepare("SELECT note_path FROM note_repo_links WHERE repo_name = ?1")
-            .map_err(|e| BrainError::Internal(format!("准备查询失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("准备查询失败: {e}")))?;
         let rows = stmt
             .query_map(params![repo_name], |row| row.get::<_, String>(0))
-            .map_err(|e| BrainError::Internal(format!("查询关联笔记失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("查询关联笔记失败: {e}")))?;
         let mut notes = Vec::new();
         for row in rows {
-            notes.push(row.map_err(|e| BrainError::Internal(format!("读取行失败: {e}")))?);
+            notes.push(row.map_err(|e| SkerryError::Internal(format!("读取行失败: {e}")))?);
         }
         Ok(notes)
     }
 
-    pub fn count_note_links(&self, repo_name: &str) -> Result<usize, BrainError> {
+    pub fn count_note_links(&self, repo_name: &str) -> Result<usize, SkerryError> {
         let conn = self.conn.lock().unwrap();
         let count: usize = conn
             .query_row(
@@ -1576,7 +1576,7 @@ impl SqliteStore {
                 params![repo_name],
                 |row| row.get(0),
             )
-            .map_err(|e| BrainError::Internal(format!("统计关联笔记失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("统计关联笔记失败: {e}")))?;
         Ok(count)
     }
 
@@ -1592,13 +1592,13 @@ impl SqliteStore {
         tags: &str,
         related_paths: &str,
         source: &str,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
             "INSERT INTO timeline_events (id, date, event_type, title, summary, tags, related_paths, source_path) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![id, date, event_type, title, summary, tags, related_paths, source],
         )
-        .map_err(|e| BrainError::Internal(format!("插入时间线事件失败: {e}")))?;
+        .map_err(|e| SkerryError::Internal(format!("插入时间线事件失败: {e}")))?;
         Ok(())
     }
 
@@ -1617,7 +1617,7 @@ impl SqliteStore {
             String,
             String,
         )>,
-        BrainError,
+        SkerryError,
     > {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn
@@ -1627,7 +1627,7 @@ impl SqliteStore {
                  WHERE date >= ?1 AND date <= ?2
                  ORDER BY date",
             )
-            .map_err(|e| BrainError::Internal(format!("准备查询失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("准备查询失败: {e}")))?;
         let rows = stmt
             .query_map(params![start_date, end_date], |row| {
                 Ok((
@@ -1641,22 +1641,22 @@ impl SqliteStore {
                     row.get::<_, String>(7)?,
                 ))
             })
-            .map_err(|e| BrainError::Internal(format!("查询时间线事件失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("查询时间线事件失败: {e}")))?;
         let mut events = Vec::new();
         for row in rows {
-            events.push(row.map_err(|e| BrainError::Internal(format!("读取行失败: {e}")))?);
+            events.push(row.map_err(|e| SkerryError::Internal(format!("读取行失败: {e}")))?);
         }
         Ok(events)
     }
 
-    pub fn delete_timeline_events_before(&self, before_date: &str) -> Result<usize, BrainError> {
+    pub fn delete_timeline_events_before(&self, before_date: &str) -> Result<usize, SkerryError> {
         let conn = self.conn.lock().unwrap();
         let rows_deleted = conn
             .execute(
                 "DELETE FROM timeline_events WHERE date < ?1",
                 params![before_date],
             )
-            .map_err(|e| BrainError::Internal(format!("删除时间线事件失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("删除时间线事件失败: {e}")))?;
         Ok(rows_deleted)
     }
 
@@ -1671,22 +1671,22 @@ impl SqliteStore {
         images: &str,
         tags: &str,
         file_path: &str,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
             "INSERT INTO memos (id, timestamp, date, content, images, tags, file_path) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![id, timestamp, date, content, images, tags, file_path],
         )
-        .map_err(|e| BrainError::Internal(format!("插入小记失败: {e}")))?;
+        .map_err(|e| SkerryError::Internal(format!("插入小记失败: {e}")))?;
         Ok(())
     }
 
     /// Count total memos in the database.
-    pub fn count_memos(&self) -> Result<u32, BrainError> {
+    pub fn count_memos(&self) -> Result<u32, SkerryError> {
         let conn = self.conn.lock().unwrap();
         let count: u32 = conn
             .query_row("SELECT COUNT(*) FROM memos", [], |row| row.get(0))
-            .map_err(|e| BrainError::Internal(format!("统计小记数量失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("统计小记数量失败: {e}")))?;
         Ok(count)
     }
 
@@ -1706,12 +1706,12 @@ impl SqliteStore {
             String,
             i64,
         )>,
-        BrainError,
+        SkerryError,
     > {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn
             .prepare(sql)
-            .map_err(|e| BrainError::Internal(format!("准备查询失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("准备查询失败: {e}")))?;
         let params_refs: Vec<&dyn rusqlite::types::ToSql> = params
             .iter()
             .map(|s| s as &dyn rusqlite::types::ToSql)
@@ -1732,10 +1732,10 @@ impl SqliteStore {
                     row.get::<_, i64>(8)?,
                 ))
             })
-            .map_err(|e| BrainError::Internal(format!("查询小记失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("查询小记失败: {e}")))?;
         let mut results = Vec::new();
         for row in rows {
-            results.push(row.map_err(|e| BrainError::Internal(format!("读取行失败: {e}")))?);
+            results.push(row.map_err(|e| SkerryError::Internal(format!("读取行失败: {e}")))?);
         }
         Ok(results)
     }
@@ -1750,7 +1750,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = SqliteStore::new(&dir.path().join("panic.db")).unwrap();
         let interrupted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _: Result<(), BrainError> = store.transaction(|conn| {
+            let _: Result<(), SkerryError> = store.transaction(|conn| {
                 conn.execute(
                     "INSERT INTO app_state(key,value) VALUES('interrupted','uncommitted')",
                     [],
@@ -1780,7 +1780,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = SqliteStore::new(&dir.path().join("connection-panic.db")).unwrap();
         let interrupted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _: Result<(), BrainError> =
+            let _: Result<(), SkerryError> =
                 store.with_connection(|_| panic!("injected read panic"));
         }));
         assert!(interrupted.is_err());
@@ -2168,7 +2168,7 @@ mod tests {
             conn.execute("UPDATE skill_files SET content_text='former prompt',content_hash='former',size_bytes=13
                 WHERE relative_path='SKILL.md' AND skill_version_id IN
                 ('skill-version-book-research-v3','skill-version-book-presentation-v3')",[])?;
-            conn.query_row("SELECT content_text FROM skill_files WHERE skill_version_id='skill-version-book-query-v3' AND relative_path='SKILL.md'",[],|row|row.get::<_,String>(0)).map_err(BrainError::from)
+            conn.query_row("SELECT content_text FROM skill_files WHERE skill_version_id='skill-version-book-query-v3' AND relative_path='SKILL.md'",[],|row|row.get::<_,String>(0)).map_err(SkerryError::from)
         }).unwrap();
         drop(store);
         let upgraded = SqliteStore::new(&path).unwrap();

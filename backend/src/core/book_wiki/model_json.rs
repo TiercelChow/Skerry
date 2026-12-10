@@ -1,14 +1,14 @@
 use serde_json::Value;
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 
-fn invalid(message: impl Into<String>) -> BrainError {
-    BrainError::KnowledgeValidation(message.into())
+fn invalid(message: impl Into<String>) -> SkerryError {
+    SkerryError::KnowledgeValidation(message.into())
 }
 
 /// Recover only a single, complete object. Never combine objects or repair JSON
 /// escapes heuristically: either could silently change the model's claims.
-pub(super) fn single_json_object(answer: &str) -> Result<(Value, bool), BrainError> {
+pub(super) fn single_json_object(answer: &str) -> Result<(Value, bool), SkerryError> {
     let trimmed = answer.trim().trim_start_matches('\u{feff}').trim();
     if trimmed.is_empty() {
         return Err(invalid("模型返回空正文；必须返回完整 JSON 对象"));

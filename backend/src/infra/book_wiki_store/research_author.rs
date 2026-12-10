@@ -76,7 +76,7 @@ pub(super) fn publish_authored_sections(
     manuscript: &str,
     ranges: &[Value],
     mapping: &HashMap<usize, usize>,
-) -> Result<Vec<Value>, BrainError> {
+) -> Result<Vec<Value>, SkerryError> {
     let mut end = 0;
     let mut published = Vec::with_capacity(ranges.len());
     for range in ranges {
@@ -117,7 +117,7 @@ const SOURCE_CARD_CHARACTERS: usize = 2400;
 fn read_origin(
     conn: &Connection,
     reference: &ResearchEvidenceReference,
-) -> Result<Value, BrainError> {
+) -> Result<Value, SkerryError> {
     let snapshot: String = conn.query_row(
         "SELECT snapshot_json FROM agent_run_citations WHERE run_id=?1 AND citation_index=?2",
         params![reference.run_id, reference.citation_index],
@@ -126,7 +126,7 @@ fn read_origin(
     decode(&snapshot)
 }
 
-fn checked_segment(snapshot: &Value, range: &ResearchFrozenRange) -> Result<Value, BrainError> {
+fn checked_segment(snapshot: &Value, range: &ResearchFrozenRange) -> Result<Value, SkerryError> {
     let segment = &snapshot["segments"][range.segment];
     let offset = segment["offset_chars"]
         .as_u64()
@@ -151,7 +151,7 @@ fn checked_segment(snapshot: &Value, range: &ResearchFrozenRange) -> Result<Valu
     Ok(json!({"offset_chars": offset, "content": excerpt}))
 }
 
-fn author_generation(conn: &Connection, task: &str) -> Result<String, BrainError> {
+fn author_generation(conn: &Connection, task: &str) -> Result<String, SkerryError> {
     let (base, plan, brief): (String, String, String) = conn.query_row(
         "SELECT w.knowledge_base_id,w.plan_json,t.brief_json
          FROM knowledge_research_workspaces w JOIN knowledge_tasks t ON t.id=w.task_id
@@ -203,7 +203,7 @@ fn owned_author_run(
     claim: &ResearchStageClaim,
     run: &str,
     checkpoint: &ResearchAuthorCheckpoint,
-) -> Result<String, BrainError> {
+) -> Result<String, SkerryError> {
     let (base, _) = owned_stage(conn, claim, false)?;
     check_run(conn, claim, run, true)?;
     let raw: String = conn.query_row(
@@ -220,7 +220,7 @@ fn owned_author_run(
     Ok(base)
 }
 
-fn chapter_output(chapter: &ResearchChapter) -> Result<ResearchSectionOutput, BrainError> {
+fn chapter_output(chapter: &ResearchChapter) -> Result<ResearchSectionOutput, SkerryError> {
     if !text(chapter.title.trim(), 160)
         || chapter.title.contains(['\r', '\n'])
         || chapter.title.trim_start().starts_with('#')
@@ -258,7 +258,7 @@ impl BookWikiStore {
         &self,
         task: &str,
         generation: &str,
-    ) -> Result<bool, BrainError> {
+    ) -> Result<bool, SkerryError> {
         self.db.with_connection(|conn| {
             conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM agent_runs WHERE status='completed'
@@ -281,7 +281,7 @@ impl BookWikiStore {
         &self,
         task: &str,
         run: &str,
-    ) -> Result<Option<ResearchUnpublishedOutput>, BrainError> {
+    ) -> Result<Option<ResearchUnpublishedOutput>, SkerryError> {
         use crate::models::book_wiki::ResearchAuthorDraftChapter;
         self.db.with_connection(|conn| {
             let generation: Option<String> = conn.query_row(
@@ -325,7 +325,7 @@ impl BookWikiStore {
         })
     }
 
-    pub(crate) fn research_author_generation(&self, task: &str) -> Result<String, BrainError> {
+    pub(crate) fn research_author_generation(&self, task: &str) -> Result<String, SkerryError> {
         self.db
             .with_connection(|conn| author_generation(conn, task))
     }
@@ -334,7 +334,7 @@ impl BookWikiStore {
         &self,
         task: &str,
         checkpoint: &ResearchAuthorCheckpoint,
-    ) -> Result<Option<(String, T)>, BrainError> {
+    ) -> Result<Option<(String, T)>, SkerryError> {
         self.db.with_connection(|conn| {
             let saved: Option<(String, String, String, String)> = conn.query_row(
                 "SELECT r.id,r.knowledge_base_id,json_extract(r.output_json,'$.research_author_deliverable'),
@@ -363,7 +363,7 @@ impl BookWikiStore {
         &self,
         task: &str,
         checkpoint: &ResearchAuthorCheckpoint,
-    ) -> Result<Option<String>, BrainError> {
+    ) -> Result<Option<String>, SkerryError> {
         self.db.with_connection(|conn| {
             conn.query_row(
                 "SELECT id FROM agent_runs
@@ -387,7 +387,7 @@ impl BookWikiStore {
         &self,
         task: &str,
         generation: &str,
-    ) -> Result<Option<(O, R)>, BrainError> {
+    ) -> Result<Option<(O, R)>, SkerryError> {
         self.db.with_connection(|conn| {
             let first_chapter: Option<i64> = conn.query_row(
                 "SELECT MIN(r.rowid)
@@ -448,7 +448,7 @@ impl BookWikiStore {
         &self,
         task: &str,
         generation: &str,
-    ) -> Result<Option<(String, T)>, BrainError> {
+    ) -> Result<Option<(String, T)>, SkerryError> {
         let slot: Option<String> = self.db.with_connection(|conn| {
             conn.query_row(
                 "SELECT json_extract(r.input_json,'$.research_author_checkpoint.slot')
@@ -480,7 +480,7 @@ impl BookWikiStore {
         task: &str,
         generation: &str,
         chapter: &str,
-    ) -> Result<Option<(String, ResearchChapter)>, BrainError> {
+    ) -> Result<Option<(String, ResearchChapter)>, SkerryError> {
         let initial = format!("chapter:{chapter}");
         let edits = format!("{initial}:edit:");
         let slot: Option<String> = self.db.with_connection(|conn| {
@@ -514,7 +514,7 @@ impl BookWikiStore {
         chapter: &str,
         offset: usize,
         max_chars: usize,
-    ) -> Result<Value, BrainError> {
+    ) -> Result<Value, SkerryError> {
         if self.research_author_generation(task)? != generation {
             return Err(conflict("编辑时取证或写作配置已变化"));
         }
@@ -545,7 +545,7 @@ impl BookWikiStore {
         content: &impl Serialize,
         chapter: Option<&ResearchChapter>,
         progress: &str,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let now = Utc::now().to_rfc3339();
         self.db.transaction(|conn| {
             let base = owned_author_run(conn, claim, run, checkpoint)?;
@@ -579,7 +579,7 @@ impl BookWikiStore {
         run: &str,
         checkpoint: &ResearchAuthorCheckpoint,
         chapters: &mut [(String, ResearchChapter)],
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let now = Utc::now().to_rfc3339();
         self.db.transaction(|conn| {
             let base = owned_author_run(conn, claim, run, checkpoint)?;
@@ -650,7 +650,7 @@ impl BookWikiStore {
         &self,
         task: &str,
         questions: Option<&[String]>,
-    ) -> Result<Vec<ResearchAuthorSource>, BrainError> {
+    ) -> Result<Vec<ResearchAuthorSource>, SkerryError> {
         self.db.with_connection(|conn| {
             let (base, plan): (String, String) = conn.query_row(
                 "SELECT knowledge_base_id,plan_json FROM knowledge_research_workspaces WHERE task_id=?1",
@@ -668,7 +668,7 @@ impl BookWikiStore {
                 // evidence available for tasks started before topic Wiki.
                 note.evidence.sort_by_key(|reference| reference.kind == "entry");
                 Ok((question.id.as_str(), note.evidence.into_iter()))
-            }).collect::<Result<Vec<_>, BrainError>>()?;
+            }).collect::<Result<Vec<_>, SkerryError>>()?;
             let mut notes = notes;
             let mut sources = Vec::new();
             let mut seen = HashSet::new();
@@ -733,7 +733,7 @@ impl BookWikiStore {
         run: &str,
         task: &str,
         receipts: &Value,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let now = Utc::now().to_rfc3339();
         let receipts: Vec<ResearchFrozenRange> = decode(&encode(receipts)?)?;
         if receipts.len() > MAX_SOURCE_CARDS {
@@ -812,7 +812,7 @@ impl BookWikiStore {
         claim: &ResearchStageClaim,
         run: &str,
         manuscript: &ResearchManuscript,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         if !(1..=24).contains(&manuscript.chapters.len()) {
             return Err(invalid("成稿须包含 1 至 24 个有阅读职责的章节"));
         }
@@ -854,7 +854,7 @@ fn append_author_draft_chapter(
     body: &mut String,
     title: &str,
     content: &str,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     append_report_section(body, title, "", &neutral_section_text(content)?);
     Ok(())
 }
@@ -863,7 +863,7 @@ fn append_snapshot_value(
     snapshot: &mut Value,
     field: &str,
     value: Value,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     if snapshot[field].is_null() {
         snapshot[field] = json!([]);
     }

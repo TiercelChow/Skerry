@@ -4,7 +4,7 @@ use std::path::Component;
 use sha2::{Digest, Sha256};
 use zip::ZipArchive;
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 
 const MAX_FILES: usize = 100;
 const MAX_FILE_BYTES: u64 = 512 * 1024;
@@ -18,11 +18,11 @@ pub struct ImportedSkillArchive {
     pub files: Vec<(String, String)>,
 }
 
-pub fn parse_skill_archive(bytes: &[u8]) -> Result<ImportedSkillArchive, BrainError> {
+pub fn parse_skill_archive(bytes: &[u8]) -> Result<ImportedSkillArchive, SkerryError> {
     let mut archive = ZipArchive::new(Cursor::new(bytes))
-        .map_err(|error| BrainError::KnowledgeValidation(format!("Skill ZIP 无效: {error}")))?;
+        .map_err(|error| SkerryError::KnowledgeValidation(format!("Skill ZIP 无效: {error}")))?;
     if archive.len() > MAX_FILES {
-        return Err(BrainError::KnowledgeValidation(format!(
+        return Err(SkerryError::KnowledgeValidation(format!(
             "Skill ZIP 文件数不能超过 {MAX_FILES}"
         )));
     }
@@ -30,20 +30,20 @@ pub fn parse_skill_archive(bytes: &[u8]) -> Result<ImportedSkillArchive, BrainEr
     let mut expanded = 0_u64;
     for index in 0..archive.len() {
         let mut file = archive.by_index(index).map_err(|error| {
-            BrainError::KnowledgeValidation(format!("Skill ZIP 读取失败: {error}"))
+            SkerryError::KnowledgeValidation(format!("Skill ZIP 读取失败: {error}"))
         })?;
         if file.is_dir() {
             continue;
         }
         if file.size() > MAX_FILE_BYTES {
-            return Err(BrainError::KnowledgeValidation(format!(
+            return Err(SkerryError::KnowledgeValidation(format!(
                 "Skill 文件过大: {}",
                 file.name()
             )));
         }
         expanded = expanded.saturating_add(file.size());
         if expanded > MAX_EXPANDED_BYTES {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "Skill ZIP 展开后不能超过 2 MB".to_string(),
             ));
         }
@@ -51,7 +51,7 @@ pub fn parse_skill_archive(bytes: &[u8]) -> Result<ImportedSkillArchive, BrainEr
             .unix_mode()
             .is_some_and(|mode| mode & 0o170000 == 0o120000)
         {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "Skill ZIP 不允许包含符号链接".to_string(),
             ));
         }
@@ -62,7 +62,7 @@ pub fn parse_skill_archive(bytes: &[u8]) -> Result<ImportedSkillArchive, BrainEr
                 .components()
                 .any(|component| !matches!(component, Component::Normal(_)))
         {
-            return Err(BrainError::KnowledgeValidation(format!(
+            return Err(SkerryError::KnowledgeValidation(format!(
                 "Skill ZIP 包含不安全路径: {raw_name}"
             )));
         }
@@ -75,13 +75,13 @@ pub fn parse_skill_archive(bytes: &[u8]) -> Result<ImportedSkillArchive, BrainEr
             || lower.ends_with(".dll")
             || lower.ends_with(".dylib")
         {
-            return Err(BrainError::KnowledgeValidation(format!(
+            return Err(SkerryError::KnowledgeValidation(format!(
                 "首版仅支持指令型 Skill，不允许脚本文件: {relative_path}"
             )));
         }
         let mut content = String::new();
         file.read_to_string(&mut content).map_err(|_| {
-            BrainError::KnowledgeValidation(format!("首版仅支持 UTF-8 文本资源: {relative_path}"))
+            SkerryError::KnowledgeValidation(format!("首版仅支持 UTF-8 文本资源: {relative_path}"))
         })?;
         files.push((relative_path, content));
     }
@@ -90,7 +90,7 @@ pub fn parse_skill_archive(bytes: &[u8]) -> Result<ImportedSkillArchive, BrainEr
         .find(|(path, _)| path == "SKILL.md")
         .map(|(_, content)| content.as_str())
         .ok_or_else(|| {
-            BrainError::KnowledgeValidation("Skill ZIP 根目录缺少 SKILL.md".to_string())
+            SkerryError::KnowledgeValidation("Skill ZIP 根目录缺少 SKILL.md".to_string())
         })?;
     let metadata = frontmatter(skill_document);
     let name = metadata
@@ -99,7 +99,7 @@ pub fn parse_skill_archive(bytes: &[u8]) -> Result<ImportedSkillArchive, BrainEr
         .map(|(_, value)| value.trim().trim_matches(['\'', '"']).to_string())
         .filter(|value| !value.is_empty())
         .ok_or_else(|| {
-            BrainError::KnowledgeValidation("SKILL.md frontmatter 缺少 name".to_string())
+            SkerryError::KnowledgeValidation("SKILL.md frontmatter 缺少 name".to_string())
         })?;
     let description = metadata
         .iter()

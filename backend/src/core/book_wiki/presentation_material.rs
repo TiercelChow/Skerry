@@ -2,18 +2,18 @@
 
 use super::qa_policy::estimated_tokens;
 use super::source_structure::structured_fragments;
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::models::book_wiki::ResearchFinding;
 use serde_json::{json, Value};
 
-fn invalid(message: &str) -> BrainError {
-    BrainError::KnowledgeValidation(message.into())
+fn invalid(message: &str) -> SkerryError {
+    SkerryError::KnowledgeValidation(message.into())
 }
 
-fn capacity(message: &str) -> BrainError {
-    BrainError::KnowledgeValidation(format!("(research_input_hard_limit) {message}"))
+fn capacity(message: &str) -> SkerryError {
+    SkerryError::KnowledgeValidation(format!("(research_input_hard_limit) {message}"))
 }
-fn position(value: &Value, key: &str) -> Result<usize, BrainError> {
+fn position(value: &Value, key: &str) -> Result<usize, SkerryError> {
     value[key]
         .as_u64()
         .and_then(|n| usize::try_from(n).ok())
@@ -25,7 +25,7 @@ pub(super) fn project_report(
     ranges: &Value,
     findings: &[ResearchFinding],
     limit: u64,
-) -> Result<String, BrainError> {
+) -> Result<String, SkerryError> {
     let ranges = ranges
         .as_array()
         .filter(|v| !v.is_empty() && v.len() <= 25)

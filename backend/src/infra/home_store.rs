@@ -1,11 +1,11 @@
 //! Bounded, read-only dashboard projections. Never inspect files or runtime configuration.
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::infra::sqlite_store::SqliteStore;
 use crate::models::home::*;
 use chrono::{Datelike, Duration, NaiveDate, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 
-pub fn overview(db: &SqliteStore, today: NaiveDate) -> Result<HomeOverview, BrainError> {
+pub fn overview(db: &SqliteStore, today: NaiveDate) -> Result<HomeOverview, SkerryError> {
     let week_start = today - Duration::days(today.weekday().num_days_from_monday().into());
     db.with_connection(|conn| {
         Ok(HomeOverview {
@@ -21,7 +21,7 @@ pub fn overview(db: &SqliteStore, today: NaiveDate) -> Result<HomeOverview, Brai
     })
 }
 
-fn section<T>(name: &str, result: Result<T, BrainError>) -> HomeSection<T> {
+fn section<T>(name: &str, result: Result<T, SkerryError>) -> HomeSection<T> {
     match result {
         Ok(data) => HomeSection {
             data: Some(data),
@@ -37,7 +37,7 @@ fn section<T>(name: &str, result: Result<T, BrainError>) -> HomeSection<T> {
     }
 }
 
-fn tasks(conn: &Connection, today: NaiveDate) -> Result<HomeTasks, BrainError> {
+fn tasks(conn: &Connection, today: NaiveDate) -> Result<HomeTasks, SkerryError> {
     let day = today.to_string();
     let (active_count, overdue_count, today_count) = conn.query_row(
         "SELECT COUNT(*), COALESCE(SUM(end_date < ?1),0), COALESCE(SUM(start_date = ?1 OR end_date = ?1),0)
@@ -80,7 +80,7 @@ fn tasks(conn: &Connection, today: NaiveDate) -> Result<HomeTasks, BrainError> {
     })
 }
 
-fn reading(conn: &Connection) -> Result<Vec<HomeBook>, BrainError> {
+fn reading(conn: &Connection) -> Result<Vec<HomeBook>, SkerryError> {
     let mut stmt = conn.prepare(
         "SELECT id,substr(name,1,200),kind,json_extract(progress_json,'$.lastFile'),json_extract(progress_json,'$.position'),json_extract(progress_json,'$.pageCount'),json_extract(progress_json,'$.updatedAt')
          FROM reader_books WHERE shelf_state='active' AND json_valid(progress_json)
@@ -102,7 +102,7 @@ fn reading(conn: &Connection) -> Result<Vec<HomeBook>, BrainError> {
     Ok(books)
 }
 
-fn memos(conn: &Connection, week: NaiveDate, today: NaiveDate) -> Result<HomeMemos, BrainError> {
+fn memos(conn: &Connection, week: NaiveDate, today: NaiveDate) -> Result<HomeMemos, SkerryError> {
     let (total_count, week_count) = conn.query_row(
         "SELECT COUNT(*),COALESCE(SUM(date BETWEEN ?1 AND ?2),0) FROM memos",
         params![week.to_string(), today.to_string()],
@@ -135,7 +135,7 @@ fn memos(conn: &Connection, week: NaiveDate, today: NaiveDate) -> Result<HomeMem
     })
 }
 
-fn wiki(conn: &Connection) -> Result<HomeWiki, BrainError> {
+fn wiki(conn: &Connection) -> Result<HomeWiki, SkerryError> {
     let compile_running: u64 = conn.query_row("SELECT COUNT(*) FROM wiki_topic_book_builds w JOIN knowledge_bases b ON b.id=w.knowledge_base_id WHERE b.lifecycle!='archived' AND w.status='running'", [], |r| r.get(0))?;
     let research_running: u64 = conn.query_row("SELECT COUNT(*) FROM knowledge_tasks t JOIN knowledge_bases b ON b.id=t.knowledge_base_id WHERE b.lifecycle!='archived' AND t.status IN ('queued','running')", [], |r| r.get(0))?;
     let review_count = conn.query_row("SELECT COUNT(*) FROM wiki_topic_pages p JOIN knowledge_bases b ON b.id=p.knowledge_base_id WHERE b.lifecycle!='archived' AND p.draft_id IS NOT NULL", [], |r| r.get(0))?;
@@ -176,7 +176,7 @@ fn wiki(conn: &Connection) -> Result<HomeWiki, BrainError> {
     })
 }
 
-fn storage(conn: &Connection) -> Result<HomeStorage, BrainError> {
+fn storage(conn: &Connection) -> Result<HomeStorage, SkerryError> {
     let limit: Option<String> = conn
         .query_row(
             "SELECT value FROM app_state WHERE key='timeline_cache_limit_bytes'",
@@ -187,7 +187,7 @@ fn storage(conn: &Connection) -> Result<HomeStorage, BrainError> {
     let cache_limit_bytes = match limit {
         Some(value) => value
             .parse()
-            .map_err(|_| BrainError::Internal("图片缓存容量损坏".into()))?,
+            .map_err(|_| SkerryError::Internal("图片缓存容量损坏".into()))?,
         None => 256 * 1024 * 1024,
     };
     Ok(HomeStorage {

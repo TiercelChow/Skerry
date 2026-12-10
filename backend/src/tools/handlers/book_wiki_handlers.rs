@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use chrono::{Duration, Local};
 use serde_json::{json, Value};
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::infra::deepseek_harness::inspect_runtime_profiles;
 use crate::models::book_wiki::{
     PresentationPagination, ResearchBrief, SaveModelProviderRequest, MAX_PRESENTATION_MINUTES,
@@ -33,7 +33,7 @@ impl ToolHandler for ListBookKnowledgeBasesHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, _args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, _args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         Ok(json!({
             "items": ctx.book_wiki_service.store().list_book_cards()?
         }))
@@ -68,7 +68,7 @@ impl ToolHandler for InitializeBookKnowledgeBaseHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let book_id = required_string(&args, "book_id")?.to_string();
         let should_sync = args.get("sync").and_then(Value::as_bool).unwrap_or(true);
         let service = ctx.book_wiki_service.clone();
@@ -76,10 +76,10 @@ impl ToolHandler for InitializeBookKnowledgeBaseHandler {
             let result = tokio::task::spawn_blocking(move || service.initialize_and_sync(&book_id))
                 .await
                 .map_err(|error| {
-                    BrainError::Internal(format!("知识库初始化任务失败: {error}"))
+                    SkerryError::Internal(format!("知识库初始化任务失败: {error}"))
                 })??;
             serde_json::to_value(result)
-                .map_err(|error| BrainError::Internal(format!("结果序列化失败: {error}")))
+                .map_err(|error| SkerryError::Internal(format!("结果序列化失败: {error}")))
         } else {
             Ok(json!({
                 "knowledge_base": ctx.book_wiki_service.store().initialize_base(&book_id)?,
@@ -112,14 +112,14 @@ impl ToolHandler for SyncBookKnowledgeBaseHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let base_id = required_string(&args, "knowledge_base_id")?.to_string();
         let service = ctx.book_wiki_service.clone();
         let result = tokio::task::spawn_blocking(move || service.sync(&base_id))
             .await
-            .map_err(|error| BrainError::Internal(format!("知识库同步任务失败: {error}")))??;
+            .map_err(|error| SkerryError::Internal(format!("知识库同步任务失败: {error}")))??;
         serde_json::to_value(result)
-            .map_err(|error| BrainError::Internal(format!("结果序列化失败: {error}")))
+            .map_err(|error| SkerryError::Internal(format!("结果序列化失败: {error}")))
     }
 }
 
@@ -149,12 +149,12 @@ impl ToolHandler for SetBookKnowledgeBaseLifecycleHandler {
     fn module(&self) -> &str {
         "book_wiki"
     }
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         serde_json::to_value(ctx.book_wiki_service.store().set_base_lifecycle(
             required_string(&args, "knowledge_base_id")?,
             required_string(&args, "lifecycle")?,
         )?)
-        .map_err(|error| BrainError::Internal(format!("生命周期结果序列化失败: {error}")))
+        .map_err(|error| SkerryError::Internal(format!("生命周期结果序列化失败: {error}")))
     }
 }
 
@@ -182,7 +182,7 @@ impl ToolHandler for DeleteBookKnowledgeBaseHandler {
     fn module(&self) -> &str {
         "book_wiki"
     }
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         ctx.book_wiki_service.store().delete_base(
             required_string(&args, "knowledge_base_id")?,
             required_string(&args, "confirmation")?,
@@ -211,7 +211,7 @@ impl ToolHandler for CompileBookKnowledgeBaseHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let base_id = required_string(&args, "knowledge_base_id")?;
         let build = ctx.book_wiki_service.enqueue_topic_book_build(base_id)?;
         Ok(json!({
@@ -243,12 +243,12 @@ impl ToolHandler for CancelBookKnowledgeCompileHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let base_id = required_string(&args, "knowledge_base_id")?;
         let store = ctx.book_wiki_service.store();
         let build = store
             .topic_book_build(base_id)?
-            .ok_or_else(|| BrainError::KnowledgeNotFound("没有全库编译记录".into()))?;
+            .ok_or_else(|| SkerryError::KnowledgeNotFound("没有全库编译记录".into()))?;
         let build = store.request_topic_book_stop(base_id, &build.id)?;
         Ok(json!({
             "knowledge_base": store.get_base(base_id)?,
@@ -276,10 +276,10 @@ impl ToolHandler for GetBookKnowledgeBaseHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let base_id = required_string(&args, "knowledge_base_id")?;
         serde_json::to_value(ctx.book_wiki_service.store().get_base(base_id)?)
-            .map_err(|error| BrainError::Internal(format!("结果序列化失败: {error}")))
+            .map_err(|error| SkerryError::Internal(format!("结果序列化失败: {error}")))
     }
 }
 
@@ -315,7 +315,7 @@ impl ToolHandler for ListKnowledgeEntriesHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let base_id = required_string(&args, "knowledge_base_id")?;
         let query = args.get("query").and_then(Value::as_str);
         let entry_type = args.get("entry_type").and_then(Value::as_str);
@@ -333,7 +333,7 @@ impl ToolHandler for ListKnowledgeEntriesHandler {
                     .unwrap_or(false),
             )?,
         )
-        .map_err(|error| BrainError::Internal(format!("实体分页结果序列化失败: {error}")))
+        .map_err(|error| SkerryError::Internal(format!("实体分页结果序列化失败: {error}")))
     }
 }
 
@@ -369,14 +369,14 @@ impl ToolHandler for ProposeReaderSelectionHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         serde_json::to_value(ctx.book_wiki_service.draft_reader_selection(
             required_string(&args, "knowledge_base_id")?,
             required_string(&args, "source_path")?,
             required_string(&args, "selection")?,
             args.get("title").and_then(Value::as_str),
         )?)
-        .map_err(|error| BrainError::Internal(format!("阅境轩 Wiki 草稿序列化失败: {error}")))
+        .map_err(|error| SkerryError::Internal(format!("阅境轩 Wiki 草稿序列化失败: {error}")))
     }
 }
 
@@ -398,10 +398,10 @@ impl ToolHandler for GetKnowledgeEntryHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let entry_id = required_string(&args, "entry_id")?;
         serde_json::to_value(ctx.book_wiki_service.store().get_entry(entry_id)?)
-            .map_err(|error| BrainError::Internal(format!("结果序列化失败: {error}")))
+            .map_err(|error| SkerryError::Internal(format!("结果序列化失败: {error}")))
     }
 }
 
@@ -435,12 +435,12 @@ impl ToolHandler for RecoverCompletedQaAnswerHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         serde_json::to_value(ctx.book_wiki_service.recover_completed_qa_answer(
             required_string(&args, "knowledge_base_id")?,
             required_string(&args, "run_id")?,
         )?)
-        .map_err(|error| BrainError::Internal(format!("补存问答结果序列化失败: {error}")))
+        .map_err(|error| SkerryError::Internal(format!("补存问答结果序列化失败: {error}")))
     }
 }
 
@@ -472,7 +472,7 @@ impl ToolHandler for ListKnowledgeConversationsHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         Ok(json!({
             "conversations": ctx.book_wiki_service.store().list_conversations(
                 required_string(&args, "knowledge_base_id")?,
@@ -512,7 +512,7 @@ impl ToolHandler for ListUnfinishedQaRunsHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         Ok(json!({
             "runs": ctx.book_wiki_service.store().list_unfinished_qa_runs(
                 required_string(&args, "knowledge_base_id")?,
@@ -540,13 +540,13 @@ impl ToolHandler for GetKnowledgeConversationHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         serde_json::to_value(
             ctx.book_wiki_service
                 .store()
                 .get_conversation(required_string(&args, "conversation_id")?)?,
         )
-        .map_err(|error| BrainError::Internal(format!("结果序列化失败: {error}")))
+        .map_err(|error| SkerryError::Internal(format!("结果序列化失败: {error}")))
     }
 }
 
@@ -577,7 +577,7 @@ impl ToolHandler for AskBookKnowledgeHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let result = ctx
             .book_wiki_service
             .ask(
@@ -587,7 +587,7 @@ impl ToolHandler for AskBookKnowledgeHandler {
             )
             .await?;
         serde_json::to_value(result)
-            .map_err(|error| BrainError::Internal(format!("结果序列化失败: {error}")))
+            .map_err(|error| SkerryError::Internal(format!("结果序列化失败: {error}")))
     }
 }
 
@@ -617,7 +617,7 @@ impl ToolHandler for ListKnowledgeTasksHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let base_id = args.get("knowledge_base_id").and_then(Value::as_str);
         Ok(json!({
             "tasks": ctx.book_wiki_service.store().list_tasks(base_id)?
@@ -676,7 +676,7 @@ impl ToolHandler for PreviewKnowledgeTaskBriefHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let preview = ctx
             .book_wiki_service
             .preview_research_brief(
@@ -690,7 +690,7 @@ impl ToolHandler for PreviewKnowledgeTaskBriefHandler {
             )
             .await?;
         serde_json::to_value(preview)
-            .map_err(|error| BrainError::Internal(format!("研究预分析序列化失败: {error}")))
+            .map_err(|error| SkerryError::Internal(format!("研究预分析序列化失败: {error}")))
     }
 }
 
@@ -763,7 +763,7 @@ impl ToolHandler for CreateKnowledgeTaskHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let external_research_enabled = args
             .get("external_research_enabled")
             .and_then(Value::as_bool)
@@ -776,7 +776,7 @@ impl ToolHandler for CreateKnowledgeTaskHandler {
             .get("brief")
             .map(|value| {
                 serde_json::from_value::<ResearchBrief>(value.clone()).map_err(|error| {
-                    BrainError::KnowledgeValidation(format!("研究简报格式无效: {error}"))
+                    SkerryError::KnowledgeValidation(format!("研究简报格式无效: {error}"))
                 })
             })
             .transpose()?
@@ -801,7 +801,7 @@ impl ToolHandler for CreateKnowledgeTaskHandler {
             &brief,
         )?;
         serde_json::to_value(task)
-            .map_err(|error| BrainError::Internal(format!("结果序列化失败: {error}")))
+            .map_err(|error| SkerryError::Internal(format!("结果序列化失败: {error}")))
     }
 }
 
@@ -833,10 +833,10 @@ impl ToolHandler for UpdateKnowledgeTaskBriefHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let brief =
             serde_json::from_value::<ResearchBrief>(args["brief"].clone()).map_err(|error| {
-                BrainError::KnowledgeValidation(format!("研究简报格式无效: {error}"))
+                SkerryError::KnowledgeValidation(format!("研究简报格式无效: {error}"))
             })?;
         let task = ctx.book_wiki_service.store().update_draft_task_brief(
             required_string(&args, "task_id")?,
@@ -844,7 +844,7 @@ impl ToolHandler for UpdateKnowledgeTaskBriefHandler {
             &brief,
         )?;
         serde_json::to_value(task)
-            .map_err(|error| BrainError::Internal(format!("结果序列化失败: {error}")))
+            .map_err(|error| SkerryError::Internal(format!("结果序列化失败: {error}")))
     }
 }
 
@@ -868,12 +868,12 @@ impl ToolHandler for GetKnowledgeTaskResultHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         serde_json::to_value(
             ctx.book_wiki_service
                 .get_task_result(required_string(&args, "task_id")?)?,
         )
-        .map_err(|error| BrainError::Internal(format!("结果序列化失败: {error}")))
+        .map_err(|error| SkerryError::Internal(format!("结果序列化失败: {error}")))
     }
 }
 
@@ -897,13 +897,13 @@ impl ToolHandler for GetKnowledgeResearchWorkspaceHandler {
     fn module(&self) -> &str {
         "book_wiki"
     }
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         serde_json::to_value(
             ctx.book_wiki_service
                 .store()
                 .get_research_workspace(required_string(&args, "task_id")?)?,
         )
-        .map_err(|error| BrainError::Internal(format!("研究工作区序列化失败: {error}")))
+        .map_err(|error| SkerryError::Internal(format!("研究工作区序列化失败: {error}")))
     }
 }
 
@@ -921,13 +921,13 @@ impl ToolHandler for GetKnowledgeResearchStageHandler {
     fn module(&self) -> &str {
         "book_wiki"
     }
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         serde_json::to_value(ctx.book_wiki_service.store().get_research_stage_content(
             required_string(&args, "task_id")?,
             required_string(&args, "stage_key")?,
             args.get("revision").and_then(Value::as_i64),
         )?)
-        .map_err(|error| BrainError::Internal(format!("研究阶段序列化失败: {error}")))
+        .map_err(|error| SkerryError::Internal(format!("研究阶段序列化失败: {error}")))
     }
 }
 
@@ -945,7 +945,7 @@ impl ToolHandler for GetKnowledgeResearchUnpublishedOutputHandler {
     fn module(&self) -> &str {
         "book_wiki"
     }
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         serde_json::to_value(
             ctx.book_wiki_service
                 .store()
@@ -956,7 +956,7 @@ impl ToolHandler for GetKnowledgeResearchUnpublishedOutputHandler {
                     required_string(&args, "run_id")?,
                 )?,
         )
-        .map_err(|error| BrainError::Internal(format!("未保存研究输出序列化失败: {error}")))
+        .map_err(|error| SkerryError::Internal(format!("未保存研究输出序列化失败: {error}")))
     }
 }
 
@@ -980,12 +980,12 @@ impl ToolHandler for CancelKnowledgeTaskHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         serde_json::to_value(
             ctx.book_wiki_service
                 .request_task_cancel(required_string(&args, "task_id")?)?,
         )
-        .map_err(|error| BrainError::Internal(format!("取消结果序列化失败: {error}")))
+        .map_err(|error| SkerryError::Internal(format!("取消结果序列化失败: {error}")))
     }
 }
 
@@ -1007,12 +1007,12 @@ impl ToolHandler for ExecuteKnowledgeTaskHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let result = ctx
             .book_wiki_service
             .queue_task(required_string(&args, "task_id")?)?;
         serde_json::to_value(result)
-            .map_err(|error| BrainError::Internal(format!("排队结果序列化失败: {error}")))
+            .map_err(|error| SkerryError::Internal(format!("排队结果序列化失败: {error}")))
     }
 }
 
@@ -1043,9 +1043,9 @@ impl ToolHandler for RegenerateKnowledgePresentationHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let mode: PresentationPagination = serde_json::from_value(args["pagination"].clone())
-            .map_err(|error| BrainError::KnowledgeValidation(format!("分页要求无效：{error}")))?;
+            .map_err(|error| SkerryError::KnowledgeValidation(format!("分页要求无效：{error}")))?;
         let task = ctx.book_wiki_service.queue_presentation_regeneration(
             required_string(&args, "task_id")?,
             required_string(&args, "expected_updated_at")?,
@@ -1077,7 +1077,7 @@ impl ToolHandler for ListKnowledgeBackupsHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, _args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, _args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         Ok(json!({
             "backups": ctx.db.list_managed_backups()?,
             "retention": ctx.db.backup_retention()
@@ -1111,7 +1111,7 @@ impl ToolHandler for CreateKnowledgeBackupHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let db = ctx.db.clone();
         let reason = args
             .get("reason")
@@ -1122,9 +1122,9 @@ impl ToolHandler for CreateKnowledgeBackupHandler {
             db.create_managed_backup(&reason, db.backup_retention())
         })
         .await
-        .map_err(|error| BrainError::Internal(format!("备份任务失败: {error}")))??;
+        .map_err(|error| SkerryError::Internal(format!("备份任务失败: {error}")))??;
         serde_json::to_value(backup)
-            .map_err(|error| BrainError::Internal(format!("备份结果序列化失败: {error}")))
+            .map_err(|error| SkerryError::Internal(format!("备份结果序列化失败: {error}")))
     }
 }
 
@@ -1156,7 +1156,7 @@ impl ToolHandler for RestoreKnowledgeBackupHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let filename = required_string(&args, "filename")?;
         let confirmation = required_string(&args, "confirmation")?.to_string();
         let path = ctx.db.managed_backup_path(filename)?;
@@ -1166,7 +1166,7 @@ impl ToolHandler for RestoreKnowledgeBackupHandler {
             db.restore_database_file(&path, &confirmation, db.backup_retention())
         })
         .await
-        .map_err(|error| BrainError::Internal(format!("恢复任务失败: {error}")))??;
+        .map_err(|error| SkerryError::Internal(format!("恢复任务失败: {error}")))??;
         ctx.book_wiki_service
             .store()
             .rebuild_knowledge_search_indexes()?;
@@ -1208,7 +1208,7 @@ impl ToolHandler for ListWikiSkillsHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         Ok(json!({
             "skills": ctx.book_wiki_service.store().list_wiki_skills(
                 args.get("knowledge_base_id").and_then(Value::as_str)
@@ -1243,12 +1243,12 @@ impl ToolHandler for GetWikiSkillDetailHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         serde_json::to_value(ctx.book_wiki_service.store().get_wiki_skill_detail(
             required_string(&args, "skill_id")?,
             args.get("knowledge_base_id").and_then(Value::as_str),
         )?)
-        .map_err(|error| BrainError::Internal(format!("Skill 详情序列化失败: {error}")))
+        .map_err(|error| SkerryError::Internal(format!("Skill 详情序列化失败: {error}")))
     }
 }
 
@@ -1284,7 +1284,7 @@ impl ToolHandler for SaveCustomWikiSkillHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let skill = ctx.book_wiki_service.store().save_custom_wiki_skill(
             args.get("skill_id").and_then(Value::as_str),
             required_string(&args, "slug")?,
@@ -1296,7 +1296,7 @@ impl ToolHandler for SaveCustomWikiSkillHandler {
             args.get("expected_revision").and_then(Value::as_i64),
         )?;
         serde_json::to_value(skill)
-            .map_err(|error| BrainError::Internal(format!("Skill 序列化失败: {error}")))
+            .map_err(|error| SkerryError::Internal(format!("Skill 序列化失败: {error}")))
     }
 }
 
@@ -1334,13 +1334,13 @@ impl ToolHandler for EvaluateWikiSkillVersionHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         serde_json::to_value(ctx.book_wiki_service.store().evaluate_wiki_skill_version(
             required_string(&args, "skill_id")?,
             required_string(&args, "version_id")?,
             required_string(&args, "suite_slug")?,
         )?)
-        .map_err(|error| BrainError::Internal(format!("Skill 评测结果序列化失败: {error}")))
+        .map_err(|error| SkerryError::Internal(format!("Skill 评测结果序列化失败: {error}")))
     }
 }
 
@@ -1379,14 +1379,14 @@ impl ToolHandler for StartWikiSkillBenchmarkHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         serde_json::to_value(ctx.book_wiki_service.queue_wiki_skill_benchmark(
             required_string(&args, "knowledge_base_id")?,
             required_string(&args, "skill_id")?,
             required_string(&args, "version_id")?,
             required_string(&args, "suite_slug")?,
         )?)
-        .map_err(|error| BrainError::Internal(format!("Skill 基准运行序列化失败: {error}")))
+        .map_err(|error| SkerryError::Internal(format!("Skill 基准运行序列化失败: {error}")))
     }
 }
 
@@ -1415,13 +1415,13 @@ impl ToolHandler for GetWikiSkillBenchmarkHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         serde_json::to_value(
             ctx.book_wiki_service
                 .store()
                 .get_wiki_skill_benchmark(required_string(&args, "run_id")?)?,
         )
-        .map_err(|error| BrainError::Internal(format!("Skill 基准运行序列化失败: {error}")))
+        .map_err(|error| SkerryError::Internal(format!("Skill 基准运行序列化失败: {error}")))
     }
 }
 
@@ -1451,12 +1451,12 @@ impl ToolHandler for PublishWikiSkillVersionHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         serde_json::to_value(ctx.book_wiki_service.store().publish_wiki_skill_version(
             required_string(&args, "skill_id")?,
             required_string(&args, "version_id")?,
         )?)
-        .map_err(|error| BrainError::Internal(format!("Skill 发布结果序列化失败: {error}")))
+        .map_err(|error| SkerryError::Internal(format!("Skill 发布结果序列化失败: {error}")))
     }
 }
 
@@ -1488,12 +1488,12 @@ impl ToolHandler for RollbackWikiSkillVersionHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         serde_json::to_value(ctx.book_wiki_service.store().rollback_wiki_skill_version(
             required_string(&args, "skill_id")?,
             required_string(&args, "version_id")?,
         )?)
-        .map_err(|error| BrainError::Internal(format!("Skill 回滚结果序列化失败: {error}")))
+        .map_err(|error| SkerryError::Internal(format!("Skill 回滚结果序列化失败: {error}")))
     }
 }
 
@@ -1528,7 +1528,7 @@ impl ToolHandler for SetWikiSkillBindingHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let skill = ctx.book_wiki_service.store().set_wiki_skill_binding(
             required_string(&args, "knowledge_base_id")?,
             required_string(&args, "skill_id")?,
@@ -1538,7 +1538,7 @@ impl ToolHandler for SetWikiSkillBindingHandler {
             required_string(&args, "usage_scope")?,
         )?;
         serde_json::to_value(skill)
-            .map_err(|error| BrainError::Internal(format!("Skill 绑定序列化失败: {error}")))
+            .map_err(|error| SkerryError::Internal(format!("Skill 绑定序列化失败: {error}")))
     }
 }
 
@@ -1561,18 +1561,20 @@ impl ToolHandler for GetAgentRunCitationHandler {
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{"run_id":{"type":"string"},"source_index":{"type":"integer","minimum":0}},"required":["run_id","source_index"],"additionalProperties":false})
     }
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let index = args
             .get("source_index")
             .and_then(Value::as_u64)
             .and_then(|value| usize::try_from(value).ok())
-            .ok_or_else(|| BrainError::KnowledgeValidation("source_index 必须是非负整数".into()))?;
+            .ok_or_else(|| {
+                SkerryError::KnowledgeValidation("source_index 必须是非负整数".into())
+            })?;
         serde_json::to_value(
             ctx.book_wiki_service
                 .store()
                 .get_agent_run_citation(required_string(&args, "run_id")?, index)?,
         )
-        .map_err(|error| BrainError::Internal(format!("引用快照序列化失败: {error}")))
+        .map_err(|error| SkerryError::Internal(format!("引用快照序列化失败: {error}")))
     }
 }
 
@@ -1596,7 +1598,7 @@ impl ToolHandler for GetKnowledgeTaskActivityHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let run = ctx
             .book_wiki_service
             .store()
@@ -1630,7 +1632,7 @@ impl ToolHandler for GetAgentRunEventsHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         Ok(json!({
             "events": ctx.book_wiki_service.store().list_agent_run_events(
                 required_string(&args, "run_id")?
@@ -1657,13 +1659,13 @@ impl ToolHandler for GetAgentRunInspectionHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         serde_json::to_value(
             ctx.book_wiki_service
                 .store()
                 .get_agent_run_inspection(required_string(&args, "run_id")?)?,
         )
-        .map_err(|error| BrainError::Internal(format!("Agent 运行检查信息序列化失败: {error}")))
+        .map_err(|error| SkerryError::Internal(format!("Agent 运行检查信息序列化失败: {error}")))
     }
 }
 
@@ -1691,7 +1693,7 @@ impl ToolHandler for GetBookWikiSettingsHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let base_id = args.get("knowledge_base_id").and_then(Value::as_str);
         let store = ctx.book_wiki_service.store();
         let profiles = store.list_runtime_profiles()?;
@@ -1699,7 +1701,7 @@ impl ToolHandler for GetBookWikiSettingsHandler {
         let documents = store.list_config_documents(base_id)?;
         let health = tokio::task::spawn_blocking(move || inspect_runtime_profiles(profiles))
             .await
-            .map_err(|error| BrainError::Internal(format!("运行时检测任务失败: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("运行时检测任务失败: {error}")))?;
         Ok(json!({
             "runtime_profiles": health,
             "model_providers": model_providers,
@@ -1739,7 +1741,7 @@ impl ToolHandler for GetAgentUsageStatsHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let today = Local::now().date_naive();
         let default_start = today - Duration::days(29);
         let start_date = args
@@ -1757,7 +1759,7 @@ impl ToolHandler for GetAgentUsageStatsHandler {
             &end_date,
             args.get("caller").and_then(Value::as_str),
         )?)
-        .map_err(|error| BrainError::Internal(format!("Token 统计序列化失败: {error}")))
+        .map_err(|error| SkerryError::Internal(format!("Token 统计序列化失败: {error}")))
     }
 }
 
@@ -1790,18 +1792,18 @@ impl ToolHandler for SaveBookWikiConfigDocumentHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let document = ctx.book_wiki_service.store().save_config_document(
             required_string(&args, "document_id")?,
             args.get("content_md").and_then(Value::as_str).unwrap_or(""),
             args.get("expected_revision")
                 .and_then(Value::as_i64)
                 .ok_or_else(|| {
-                    BrainError::KnowledgeValidation("缺少 expected_revision".to_string())
+                    SkerryError::KnowledgeValidation("缺少 expected_revision".to_string())
                 })?,
         )?;
         serde_json::to_value(document)
-            .map_err(|error| BrainError::Internal(format!("结果序列化失败: {error}")))
+            .map_err(|error| SkerryError::Internal(format!("结果序列化失败: {error}")))
     }
 }
 
@@ -1840,7 +1842,7 @@ impl ToolHandler for SaveAgentRuntimeProfileHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let provider_id = args
             .get("provider_id")
             .and_then(Value::as_str)
@@ -1858,11 +1860,11 @@ impl ToolHandler for SaveAgentRuntimeProfileHandler {
             args.get("expected_revision")
                 .and_then(Value::as_i64)
                 .ok_or_else(|| {
-                    BrainError::KnowledgeValidation("缺少 expected_revision".to_string())
+                    SkerryError::KnowledgeValidation("缺少 expected_revision".to_string())
                 })?,
         )?;
         serde_json::to_value(profile)
-            .map_err(|error| BrainError::Internal(format!("结果序列化失败: {error}")))
+            .map_err(|error| SkerryError::Internal(format!("结果序列化失败: {error}")))
     }
 }
 
@@ -1886,11 +1888,11 @@ impl ToolHandler for ListModelProvidersHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, _args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, _args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let providers = ctx.book_wiki_service.list_model_providers().await?;
         serde_json::to_value(providers)
             .map(|value| json!({ "model_providers": value }))
-            .map_err(|error| BrainError::Internal(format!("模型供应商列表序列化失败: {error}")))
+            .map_err(|error| SkerryError::Internal(format!("模型供应商列表序列化失败: {error}")))
     }
 }
 
@@ -1940,7 +1942,7 @@ impl ToolHandler for SaveModelProviderHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let request = SaveModelProviderRequest {
             provider_id: args
                 .get("provider_id")
@@ -1989,7 +1991,7 @@ impl ToolHandler for SaveModelProviderHandler {
         };
         let provider = ctx.book_wiki_service.save_model_provider(request).await?;
         serde_json::to_value(provider)
-            .map_err(|error| BrainError::Internal(format!("模型供应商序列化失败: {error}")))
+            .map_err(|error| SkerryError::Internal(format!("模型供应商序列化失败: {error}")))
     }
 }
 
@@ -2021,14 +2023,14 @@ impl ToolHandler for DeleteModelProviderHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         ctx.book_wiki_service
             .delete_model_provider(
                 required_string(&args, "provider_id")?,
                 args.get("expected_revision")
                     .and_then(Value::as_i64)
                     .ok_or_else(|| {
-                        BrainError::KnowledgeValidation("缺少 expected_revision".to_string())
+                        SkerryError::KnowledgeValidation("缺少 expected_revision".to_string())
                     })?,
             )
             .await?;
@@ -2056,33 +2058,33 @@ impl ToolHandler for VerifyAgentRuntimeHandler {
         "book_wiki"
     }
 
-    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, BrainError> {
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
         let result = ctx
             .book_wiki_service
             .verify_runtime(required_string(&args, "profile_id")?)
             .await?;
         serde_json::to_value(result)
-            .map_err(|error| BrainError::Internal(format!("结果序列化失败: {error}")))
+            .map_err(|error| SkerryError::Internal(format!("结果序列化失败: {error}")))
     }
 }
 
-fn required_string<'a>(args: &'a Value, key: &str) -> Result<&'a str, BrainError> {
+fn required_string<'a>(args: &'a Value, key: &str) -> Result<&'a str, SkerryError> {
     args.get(key)
         .and_then(Value::as_str)
         .filter(|value| !value.trim().is_empty())
-        .ok_or_else(|| BrainError::KnowledgeValidation(format!("缺少必需参数 {key}")))
+        .ok_or_else(|| SkerryError::KnowledgeValidation(format!("缺少必需参数 {key}")))
 }
 
-fn string_array(args: &Value, key: &str) -> Result<Vec<String>, BrainError> {
+fn string_array(args: &Value, key: &str) -> Result<Vec<String>, SkerryError> {
     args.get(key)
         .and_then(Value::as_array)
-        .ok_or_else(|| BrainError::KnowledgeValidation(format!("{key} 必须是字符串数组")))?
+        .ok_or_else(|| SkerryError::KnowledgeValidation(format!("{key} 必须是字符串数组")))?
         .iter()
         .map(|value| {
             value
                 .as_str()
                 .map(str::to_string)
-                .ok_or_else(|| BrainError::KnowledgeValidation(format!("{key} 必须是字符串数组")))
+                .ok_or_else(|| SkerryError::KnowledgeValidation(format!("{key} 必须是字符串数组")))
         })
         .collect()
 }

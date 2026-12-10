@@ -20,7 +20,7 @@ pub(crate) struct ReportReviewApproval {
 pub(crate) fn apply_report_review_edits(
     markdown: &str,
     edits: &[ReportReviewEdit],
-) -> Result<String, BrainError> {
+) -> Result<String, SkerryError> {
     let mut result = String::with_capacity(markdown.len());
     let mut offset = 0;
     for edit in edits {
@@ -76,7 +76,7 @@ impl BookWikiStore {
         claim: &ResearchStageClaim,
         validation: &str,
         report: &str,
-    ) -> Result<Vec<crate::infra::book_wiki_store::AgentRunCitation>, BrainError> {
+    ) -> Result<Vec<crate::infra::book_wiki_store::AgentRunCitation>, SkerryError> {
         self.db.transaction(|conn| {
             current_review_report(conn, claim, validation, Some(report))?;
             conn.execute("INSERT OR IGNORE INTO agent_run_citations(run_id,citation_index,kind,object_id,version_id,snapshot_json,created_at)
@@ -121,7 +121,7 @@ impl BookWikiStore {
         report: &str,
         round: i64,
         prompt: &str,
-    ) -> Result<Vec<crate::models::book_wiki::AgentRun>, BrainError> {
+    ) -> Result<Vec<crate::models::book_wiki::AgentRun>, SkerryError> {
         let runs = self.db.with_connection(|conn| {
             conn.prepare("SELECT r.id FROM agent_runs r JOIN agent_run_inspections i ON i.run_id=r.id
                 JOIN knowledge_tasks t ON t.id=?1 AND t.knowledge_base_id=r.knowledge_base_id
@@ -142,7 +142,7 @@ impl BookWikiStore {
         validation: &str,
         report: &str,
         replay: ReportReviewReplay<'_>,
-    ) -> Result<String, BrainError> {
+    ) -> Result<String, SkerryError> {
         let now = Utc::now().to_rfc3339();
         self.db.transaction(|conn| {
             let (base,_) = current_review_report(conn,claim,validation,Some(report))?;
@@ -179,7 +179,7 @@ fn current_review_report(
     claim: &ResearchStageClaim,
     validation_run: &str,
     expected_report: Option<&str>,
-) -> Result<(String, ResearchStageContent), BrainError> {
+) -> Result<(String, ResearchStageContent), SkerryError> {
     let (base, kind) = owned_stage(conn, claim, false)?;
     if kind != "validation" {
         return Err(invalid("报告审稿必须在交付校验阶段执行"));
@@ -214,7 +214,7 @@ impl BookWikiStore {
         claim: &ResearchStageClaim,
         validation_run: &str,
         expected_report: &str,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         self.db
             .with_connection(|conn| {
                 current_review_report(conn, claim, validation_run, Some(expected_report))
@@ -229,7 +229,7 @@ pub(super) fn report_for_validation(
     validation_run: &str,
     review: Option<&ReportReviewApproval>,
     now: &str,
-) -> Result<ResearchStageContent, BrainError> {
+) -> Result<ResearchStageContent, SkerryError> {
     let (base, mut report) = current_review_report(
         conn,
         claim,
@@ -374,7 +374,7 @@ fn update_editorial_ranges(
     output: &mut Value,
     findings: &mut [ResearchFinding],
     edits: &[ReportReviewEdit],
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     let invalid_range = || invalid("报告章节边界无法应用独立审稿修订");
     let ranges = output["section_ranges"]
         .as_array_mut()

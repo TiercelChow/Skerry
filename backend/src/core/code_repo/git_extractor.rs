@@ -3,7 +3,7 @@
 use chrono::{DateTime, Utc};
 use git2::{BranchType, Repository, Sort, StatusOptions};
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::models::repo::{CommitSummary, WorkingDirStatus};
 
 /// Git 仓库信息提取器
@@ -11,8 +11,8 @@ pub struct GitExtractor;
 
 impl GitExtractor {
     /// 获取当前分支名
-    pub fn current_branch(repo: &Repository) -> Result<String, BrainError> {
-        let head = repo.head().map_err(|e| BrainError::GitError {
+    pub fn current_branch(repo: &Repository) -> Result<String, SkerryError> {
+        let head = repo.head().map_err(|e| SkerryError::GitError {
             path: repo.path().to_path_buf(),
             detail: format!("获取 HEAD 失败: {e}"),
         })?;
@@ -26,21 +26,21 @@ impl GitExtractor {
     }
 
     /// 获取所有本地分支
-    pub fn branches(repo: &Repository) -> Result<Vec<String>, BrainError> {
+    pub fn branches(repo: &Repository) -> Result<Vec<String>, SkerryError> {
         let branches =
             repo.branches(Some(BranchType::Local))
-                .map_err(|e| BrainError::GitError {
+                .map_err(|e| SkerryError::GitError {
                     path: repo.path().to_path_buf(),
                     detail: format!("获取分支列表失败: {e}"),
                 })?;
 
         let mut branch_names = Vec::new();
         for branch in branches {
-            let (branch, _) = branch.map_err(|e| BrainError::GitError {
+            let (branch, _) = branch.map_err(|e| SkerryError::GitError {
                 path: repo.path().to_path_buf(),
                 detail: format!("读取分支失败: {e}"),
             })?;
-            if let Some(name) = branch.name().map_err(|e| BrainError::GitError {
+            if let Some(name) = branch.name().map_err(|e| SkerryError::GitError {
                 path: repo.path().to_path_buf(),
                 detail: format!("获取分支名失败: {e}"),
             })? {
@@ -51,14 +51,14 @@ impl GitExtractor {
     }
 
     /// 获取最近 n 条 commit
-    pub fn recent_commits(repo: &Repository, n: usize) -> Result<Vec<CommitSummary>, BrainError> {
-        let mut revwalk = repo.revwalk().map_err(|e| BrainError::GitError {
+    pub fn recent_commits(repo: &Repository, n: usize) -> Result<Vec<CommitSummary>, SkerryError> {
+        let mut revwalk = repo.revwalk().map_err(|e| SkerryError::GitError {
             path: repo.path().to_path_buf(),
             detail: format!("创建 revwalk 失败: {e}"),
         })?;
 
         let _ = revwalk.set_sorting(Sort::TIME);
-        revwalk.push_head().map_err(|e| BrainError::GitError {
+        revwalk.push_head().map_err(|e| SkerryError::GitError {
             path: repo.path().to_path_buf(),
             detail: format!("push_head 失败: {e}"),
         })?;
@@ -68,12 +68,12 @@ impl GitExtractor {
             if i >= n {
                 break;
             }
-            let oid = oid.map_err(|e| BrainError::GitError {
+            let oid = oid.map_err(|e| SkerryError::GitError {
                 path: repo.path().to_path_buf(),
                 detail: format!("读取 commit OID 失败: {e}"),
             })?;
 
-            let commit = repo.find_commit(oid).map_err(|e| BrainError::GitError {
+            let commit = repo.find_commit(oid).map_err(|e| SkerryError::GitError {
                 path: repo.path().to_path_buf(),
                 detail: format!("查找 commit 失败: {e}"),
             })?;
@@ -97,7 +97,7 @@ impl GitExtractor {
     }
 
     /// 检查工作区是否有未提交更改
-    pub fn is_dirty(repo: &Repository) -> Result<bool, BrainError> {
+    pub fn is_dirty(repo: &Repository) -> Result<bool, SkerryError> {
         let mut opts = StatusOptions::new();
         opts.include_untracked(true)
             .recurse_untracked_dirs(false)
@@ -105,7 +105,7 @@ impl GitExtractor {
 
         let statuses = repo
             .statuses(Some(&mut opts))
-            .map_err(|e| BrainError::GitError {
+            .map_err(|e| SkerryError::GitError {
                 path: repo.path().to_path_buf(),
                 detail: format!("获取状态失败: {e}"),
             })?;
@@ -114,7 +114,7 @@ impl GitExtractor {
     }
 
     /// 获取工作区详细状态
-    pub fn working_dir_status(repo: &Repository) -> Result<WorkingDirStatus, BrainError> {
+    pub fn working_dir_status(repo: &Repository) -> Result<WorkingDirStatus, SkerryError> {
         let mut opts = StatusOptions::new();
         opts.include_untracked(true)
             .recurse_untracked_dirs(false)
@@ -122,7 +122,7 @@ impl GitExtractor {
 
         let statuses = repo
             .statuses(Some(&mut opts))
-            .map_err(|e| BrainError::GitError {
+            .map_err(|e| SkerryError::GitError {
                 path: repo.path().to_path_buf(),
                 detail: format!("获取状态失败: {e}"),
             })?;
@@ -148,8 +148,8 @@ impl GitExtractor {
     }
 
     /// 获取 HEAD commit 哈希
-    pub fn head_hash(repo: &Repository) -> Result<String, BrainError> {
-        let head = repo.head().map_err(|e| BrainError::GitError {
+    pub fn head_hash(repo: &Repository) -> Result<String, SkerryError> {
+        let head = repo.head().map_err(|e| SkerryError::GitError {
             path: repo.path().to_path_buf(),
             detail: format!("获取 HEAD 失败: {e}"),
         })?;
@@ -158,8 +158,8 @@ impl GitExtractor {
     }
 
     /// 获取远端 URL
-    pub fn remote_urls(repo: &Repository) -> Result<Vec<String>, BrainError> {
-        let remotes = repo.remotes().map_err(|e| BrainError::GitError {
+    pub fn remote_urls(repo: &Repository) -> Result<Vec<String>, SkerryError> {
+        let remotes = repo.remotes().map_err(|e| SkerryError::GitError {
             path: repo.path().to_path_buf(),
             detail: format!("获取远端列表失败: {e}"),
         })?;
@@ -176,7 +176,7 @@ impl GitExtractor {
     }
 
     /// 获取最后活动时间
-    pub fn last_activity(repo: &Repository) -> Result<DateTime<Utc>, BrainError> {
+    pub fn last_activity(repo: &Repository) -> Result<DateTime<Utc>, SkerryError> {
         let commits = Self::recent_commits(repo, 1)?;
         Ok(commits
             .first()
@@ -185,12 +185,12 @@ impl GitExtractor {
     }
 
     /// 获取总 commit 数量（采样，最多统计 max_count）
-    pub fn total_commits(repo: &Repository, max_count: usize) -> Result<usize, BrainError> {
-        let mut revwalk = repo.revwalk().map_err(|e| BrainError::GitError {
+    pub fn total_commits(repo: &Repository, max_count: usize) -> Result<usize, SkerryError> {
+        let mut revwalk = repo.revwalk().map_err(|e| SkerryError::GitError {
             path: repo.path().to_path_buf(),
             detail: format!("创建 revwalk 失败: {e}"),
         })?;
-        revwalk.push_head().map_err(|e| BrainError::GitError {
+        revwalk.push_head().map_err(|e| SkerryError::GitError {
             path: repo.path().to_path_buf(),
             detail: format!("push_head 失败: {e}"),
         })?;
@@ -199,7 +199,7 @@ impl GitExtractor {
     }
 
     /// 获取贡献者列表（去重）
-    pub fn contributors(repo: &Repository, sample_size: usize) -> Result<Vec<String>, BrainError> {
+    pub fn contributors(repo: &Repository, sample_size: usize) -> Result<Vec<String>, SkerryError> {
         let commits = Self::recent_commits(repo, sample_size)?;
         let mut authors: Vec<String> = commits.iter().map(|c| c.author.clone()).collect();
         authors.sort();

@@ -4,7 +4,7 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::infra::book_wiki_store::{knowledge_search_terms, BookWikiStore};
 use crate::models::wiki_topics::{
     TopicBookDocument, TopicBookPlan, TopicBookProposal, TopicCompileRequest, TopicSourceRange,
@@ -60,7 +60,7 @@ impl<'a> BookMaterial<'a> {
         store: &BookWikiStore,
         base_id: &str,
         inventory: &'a [TopicBookDocument],
-    ) -> Result<Self, BrainError> {
+    ) -> Result<Self, SkerryError> {
         let mut book = Self {
             documents: Vec::new(),
             chapters: Vec::new(),
@@ -83,7 +83,7 @@ impl<'a> BookMaterial<'a> {
             for section in &source.sections {
                 let span = store.get_current_source_span(base_id, &section.id)?;
                 if span.source_version_id != source.version {
-                    return Err(BrainError::KnowledgeConflict(
+                    return Err(SkerryError::KnowledgeConflict(
                         "整理全书章节时原文版本已变化".into(),
                     ));
                 }
@@ -264,17 +264,17 @@ impl<'a> BookMaterial<'a> {
         &self,
         plan: &mut TopicBookPlan,
         existing: &[TopicWikiIndexPage],
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let max_topics = self.topic_limit();
         if !(1..=max_topics).contains(&plan.topics.len()) {
-            return Err(BrainError::KnowledgeValidation(format!(
+            return Err(SkerryError::KnowledgeValidation(format!(
                 "全书主题数量须为 1–{max_topics}，实际返回 {} 篇",
                 plan.topics.len()
             )));
         }
         plan.overview = plan.overview.trim().to_owned();
         if plan.overview.chars().count() > 600 {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "全书导览应在 600 字以内".into(),
             ));
         }
@@ -287,7 +287,7 @@ impl<'a> BookMaterial<'a> {
             && plan.topics.iter().all(|topic| topic.related.is_empty())
             && !(1..=300).contains(&independence_reason.chars().count())
         {
-            return Err(BrainError::KnowledgeValidation(
+            return Err(SkerryError::KnowledgeValidation(
                 "整书主题缺少阅读关系，请给出有实际阅读价值的关联，或说明各篇主题为何独立".into(),
             ));
         }
@@ -300,7 +300,7 @@ impl<'a> BookMaterial<'a> {
                     .iter()
                     .find(|page| &page.page_id == id)
                     .ok_or_else(|| {
-                        BrainError::KnowledgeValidation(format!(
+                        SkerryError::KnowledgeValidation(format!(
                             "主题「{}」试图延续未提供的主题页",
                             topic.title
                         ))
@@ -313,7 +313,7 @@ impl<'a> BookMaterial<'a> {
                 || topic.title.chars().count() > 120
                 || !titles.insert(topic.title.to_lowercase())
             {
-                return Err(BrainError::KnowledgeValidation(
+                return Err(SkerryError::KnowledgeValidation(
                     "主题标题须为 1–120 字，合并同名主题".into(),
                 ));
             }
@@ -325,7 +325,7 @@ impl<'a> BookMaterial<'a> {
                     .iter()
                     .any(|query| query.chars().count() > MAX_QUERY_CHARS)
             {
-                return Err(BrainError::KnowledgeValidation(format!(
+                return Err(SkerryError::KnowledgeValidation(format!(
                     "主题「{}」的 focus 须为 1–{MAX_FOCUS_CHARS} 字，queries 至多 {MAX_QUERIES} 条且每条最多 {MAX_QUERY_CHARS} 字",
                     topic.title
                 )));
@@ -336,7 +336,7 @@ impl<'a> BookMaterial<'a> {
                     .iter()
                     .any(|number| !(1..=self.chapters.len()).contains(number))
             {
-                return Err(BrainError::KnowledgeValidation(format!(
+                return Err(SkerryError::KnowledgeValidation(format!(
                     "主题「{}」使用了无效原文编号，sources 须使用 chapters 中的编号",
                     topic.title
                 )));
@@ -344,7 +344,7 @@ impl<'a> BookMaterial<'a> {
             let mut seen = HashSet::new();
             topic.sources.retain(|number| seen.insert(*number));
             if topic.sources.len() > self.chapters_per_topic() {
-                return Err(BrainError::KnowledgeValidation(format!(
+                return Err(SkerryError::KnowledgeValidation(format!(
                     "主题「{}」分配的正文超过 {} 篇，请按独立问题补充或调整主题",
                     topic.title,
                     self.chapters_per_topic()
@@ -361,7 +361,7 @@ impl<'a> BookMaterial<'a> {
                         || !(1..=160).contains(&relation.reason.chars().count())
                 })
             {
-                return Err(BrainError::KnowledgeValidation(format!(
+                return Err(SkerryError::KnowledgeValidation(format!(
                     "主题「{}」的关联页编号或阅读理由无效",
                     topic.title
                 )));
@@ -374,7 +374,7 @@ impl<'a> BookMaterial<'a> {
                 .map(|number| number.to_string())
                 .collect::<Vec<_>>()
                 .join("、");
-            return Err(BrainError::KnowledgeValidation(format!(
+            return Err(SkerryError::KnowledgeValidation(format!(
                 "以下正文原文编号未分配主题，请纳入已有主题：{missing}"
             )));
         }

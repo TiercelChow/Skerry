@@ -8,7 +8,7 @@ struct PendingRuntime(Arc<tokio::sync::Notify>);
 
 #[async_trait]
 impl AgentRuntime for PendingRuntime {
-    async fn prompt(&self, _: AgentPromptRequest) -> Result<String, BrainError> {
+    async fn prompt(&self, _: AgentPromptRequest) -> Result<String, SkerryError> {
         self.0.notify_one();
         std::future::pending().await
     }
@@ -97,7 +97,7 @@ async fn test_dropped_topic_compile_releases_the_page_immediately() {
 
 #[async_trait]
 impl AgentRuntime for PanickingRuntime {
-    async fn prompt(&self, _: AgentPromptRequest) -> Result<String, BrainError> {
+    async fn prompt(&self, _: AgentPromptRequest) -> Result<String, SkerryError> {
         panic!("injected runtime failure");
     }
 
@@ -106,7 +106,7 @@ impl AgentRuntime for PanickingRuntime {
         request: AgentPromptRequest,
         events: Option<tokio::sync::mpsc::UnboundedSender<AgentRuntimeEvent>>,
         _: tokio::sync::watch::Receiver<bool>,
-    ) -> Result<String, BrainError> {
+    ) -> Result<String, SkerryError> {
         events
             .unwrap()
             .send(AgentRuntimeEvent::TextDelta {

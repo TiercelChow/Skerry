@@ -16,7 +16,7 @@ const server = await preview({ root, configFile: join(root, 'vite.config.js'), p
 const address = server.httpServer.address()
 assert.ok(address && typeof address !== 'string')
 const origin = `http://127.0.0.1:${address.port}`
-const base = `${origin}/ObsidianBrain/`
+const base = `${origin}/Skerry/`
 const results = []
 let browser
 try {

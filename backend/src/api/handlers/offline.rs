@@ -6,7 +6,7 @@ use crate::{
         tasks::TaskService,
         timeline::{store::TimelineStore, MemoManager, TimelineConfig, TimelineService},
     },
-    error::BrainError,
+    error::SkerryError,
     infra::{
         book_wiki_store::BookWikiStore, deepseek_harness::DeepSeekHarnessRuntime,
         sqlite_store::SqliteStore, task_index_store::SqliteTaskIndexStore,
@@ -233,7 +233,7 @@ pub fn router(ctx: Arc<AppContext>) -> Router {
         .with_state(ctx)
 }
 
-fn identity_for(db: &SqliteStore) -> Result<OfflineIdentity, BrainError> {
+fn identity_for(db: &SqliteStore) -> Result<OfflineIdentity, SkerryError> {
     // The installation identity is outside SQLite so importing someone else's DB
     // cannot impersonate their computer. The dataset identity travels with the DB.
     let instance_path = db.database_path().with_extension("offline-instance");
@@ -250,7 +250,7 @@ fn identity_for(db: &SqliteStore) -> Result<OfflineIdentity, BrainError> {
     }
     let instance_id = std::fs::read_to_string(instance_path)?;
     uuid::Uuid::parse_str(&instance_id)
-        .map_err(|_| BrainError::Internal("离线实例标识损坏，请检查数据目录".into()))?;
+        .map_err(|_| SkerryError::Internal("离线实例标识损坏，请检查数据目录".into()))?;
     let (dataset_id, generation) = db.transaction(|conn| {
         let mut values = Vec::new();
         for key in ["offline_dataset_id", "offline_generation"] {
@@ -270,7 +270,7 @@ fn identity_for(db: &SqliteStore) -> Result<OfflineIdentity, BrainError> {
     })?;
     for value in [&dataset_id, &generation] {
         uuid::Uuid::parse_str(value)
-            .map_err(|_| BrainError::Internal("离线数据集标识损坏，请检查数据库".into()))?;
+            .map_err(|_| SkerryError::Internal("离线数据集标识损坏，请检查数据库".into()))?;
     }
     Ok(OfflineIdentity {
         protocol: 1,
@@ -323,10 +323,10 @@ impl crate::core::tasks::service::TaskClock for ExportClock {
 fn clone_snapshot_context(
     ctx: &Arc<AppContext>,
     directory: &FsPath,
-) -> Result<Arc<AppContext>, BrainError> {
+) -> Result<Arc<AppContext>, SkerryError> {
     let size = std::fs::metadata(ctx.db.database_path())?.len();
     if size > MAX_EXPORT_BYTES {
-        return Err(BrainError::Internal("数据库超过离线导出容量上限".into()));
+        return Err(SkerryError::Internal("数据库超过离线导出容量上限".into()));
     }
     let target = directory.join("source.sqlite3");
     ctx.db.with_connection(|conn| {
@@ -395,7 +395,7 @@ impl ExportBuilder {
         tool: &str,
         args: Value,
         mut result: Value,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         self.coverage
             .entry(scope.into())
             .or_insert_with(|| OfflineCoverage {
@@ -405,7 +405,7 @@ impl ExportBuilder {
             });
         redact(&mut result);
         let serialized =
-            serde_json::to_string(&result).map_err(|e| BrainError::Internal(e.to_string()))?;
+            serde_json::to_string(&result).map_err(|e| SkerryError::Internal(e.to_string()))?;
         let parts = split_utf8(&serialized, MAX_RECORD_BYTES);
         for (index, part) in parts.iter().enumerate() {
             let value = if parts.len() == 1 {
@@ -414,7 +414,7 @@ impl ExportBuilder {
                 json!({"tool":tool,"arguments":args,"result_json":part,"chunk_index":index,"chunk_count":parts.len()})
             };
             let bytes =
-                serde_json::to_vec(&value).map_err(|e| BrainError::Internal(e.to_string()))?;
+                serde_json::to_vec(&value).map_err(|e| SkerryError::Internal(e.to_string()))?;
             let (pending_count, pending_bytes) = self
                 .group
                 .as_ref()
@@ -422,7 +422,7 @@ impl ExportBuilder {
             if self.bytes + pending_bytes + bytes.len() > MAX_TEXT_BYTES
                 || self.records.len() + pending_count >= MAX_OBJECTS
             {
-                return Err(BrainError::Internal(
+                return Err(SkerryError::Internal(
                     "离线文本导出超过容量上限，请缩小范围".into(),
                 ));
             }
@@ -436,7 +436,7 @@ impl ExportBuilder {
         Ok(())
     }
 
-    fn persist_record(&mut self, bytes: &[u8]) -> Result<(), BrainError> {
+    fn persist_record(&mut self, bytes: &[u8]) -> Result<(), SkerryError> {
         let path = self
             .root
             .path()
@@ -453,7 +453,7 @@ impl ExportBuilder {
         }
         let outcome = match self.ctx.tool_registry.get(tool).await {
             Some(handler) => handler.handle(args.clone(), &self.ctx).await,
-            None => Err(BrainError::Internal(format!("未注册的读取工具 {tool}"))),
+            None => Err(SkerryError::Internal(format!("未注册的读取工具 {tool}"))),
         };
         match outcome {
             Ok(result) => {
@@ -468,13 +468,13 @@ impl ExportBuilder {
             }
         }
     }
-    fn ids(&self, sql: &str) -> Result<Vec<String>, BrainError> {
+    fn ids(&self, sql: &str) -> Result<Vec<String>, SkerryError> {
         self.ctx.db.with_connection(|conn| {
             let mut statement = conn.prepare(sql)?;
             let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
             let result: Vec<String> = rows.collect::<Result<_, _>>()?;
             if result.len() > MAX_OBJECTS {
-                return Err(BrainError::Internal("离线对象数量超过上限".into()));
+                return Err(SkerryError::Internal("离线对象数量超过上限".into()));
             }
             Ok(result)
         })
@@ -550,7 +550,7 @@ fn split_utf8(text: &str, cap: usize) -> Vec<&str> {
     result
 }
 
-fn prepare_exports(exports: &Exports) -> Result<(), BrainError> {
+fn prepare_exports(exports: &Exports) -> Result<(), SkerryError> {
     std::fs::create_dir_all(&exports.root)?;
     for entry in std::fs::read_dir(&exports.root)? {
         let entry = entry?;
@@ -657,7 +657,7 @@ async fn create_snapshot(
     let original = ctx.clone();
     let export_root = exports.root.clone();
     let snapshot_prefix = exports.snapshot_prefix.clone();
-    let (identity, root, copy) = tokio::task::spawn_blocking(move || -> Result<_, BrainError> {
+    let (identity, root, copy) = tokio::task::spawn_blocking(move || -> Result<_, SkerryError> {
         let identity = identity_for(&ctx.db)?;
         let root = tempfile::Builder::new()
             .prefix(&snapshot_prefix)
@@ -813,7 +813,7 @@ async fn snapshot_resources(
 async fn export_home_and_shelf(
     builder: &mut ExportBuilder,
     mobile: bool,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     builder.call("reader", "get_reader_books", json!({})).await;
     builder
         .call("reader", "get_reader_history", json!({}))
@@ -823,7 +823,7 @@ async fn export_home_and_shelf(
     match crate::infra::home_store::overview(&builder.ctx.db, today) {
         Ok(home) => {
             let mut result =
-                serde_json::to_value(home).map_err(|e| BrainError::Internal(e.to_string()))?;
+                serde_json::to_value(home).map_err(|e| SkerryError::Internal(e.to_string()))?;
             if mobile {
                 // Exclude wall-clock jitter while still updating on a new local day.
                 result["generated_at"] = json!(format!("{today}T00:00:00Z"));
@@ -841,7 +841,7 @@ async fn export_home_and_shelf(
     Ok(())
 }
 
-fn export_memos(builder: &mut ExportBuilder) -> Result<BTreeSet<String>, BrainError> {
+fn export_memos(builder: &mut ExportBuilder) -> Result<BTreeSet<String>, SkerryError> {
     let mut images = BTreeSet::new();
     let memo_ids = builder.ids("SELECT id FROM memos ORDER BY timestamp DESC,id")?;
     for id in memo_ids {
@@ -852,7 +852,7 @@ fn export_memos(builder: &mut ExportBuilder) -> Result<BTreeSet<String>, BrainEr
                     "timeline",
                     "get_memo",
                     json!({"memo_id":id}),
-                    serde_json::to_value(memo).map_err(|e| BrainError::Internal(e.to_string()))?,
+                    serde_json::to_value(memo).map_err(|e| SkerryError::Internal(e.to_string()))?,
                 )?;
             }
             Err(error) => builder.error("timeline", error),
@@ -861,7 +861,7 @@ fn export_memos(builder: &mut ExportBuilder) -> Result<BTreeSet<String>, BrainEr
     Ok(images)
 }
 
-async fn export_text(builder: &mut ExportBuilder) -> Result<(), BrainError> {
+async fn export_text(builder: &mut ExportBuilder) -> Result<(), SkerryError> {
     export_home_and_shelf(builder, false).await?;
     export_memos(builder)?;
     let mut offset = 0;
@@ -1011,7 +1011,7 @@ async fn export_text(builder: &mut ExportBuilder) -> Result<(), BrainError> {
     Ok(())
 }
 
-async fn export_tasks(builder: &mut ExportBuilder) -> Result<(), BrainError> {
+async fn export_tasks(builder: &mut ExportBuilder) -> Result<(), SkerryError> {
     let ids = builder.ids("SELECT id FROM task_nodes WHERE role='root' ORDER BY id")?;
     for id in ids {
         builder
@@ -1058,11 +1058,11 @@ fn finish_mobile_group(
     unchanged_scopes: &mut Vec<String>,
     resources: &[OfflineResource],
     selection: Option<&[u8]>,
-) -> Result<bool, BrainError> {
+) -> Result<bool, SkerryError> {
     let group = builder
         .group
         .take()
-        .ok_or_else(|| BrainError::Internal("离线分组不存在".into()))?;
+        .ok_or_else(|| SkerryError::Internal("离线分组不存在".into()))?;
     if complete {
         let mut digest = Sha256::new();
         digest.update(b"mobile-v1");
@@ -1104,7 +1104,7 @@ async fn export_mobile(
     resources: &mut Vec<OfflineResource>,
     versions: &mut BTreeMap<String, String>,
     unchanged_scopes: &mut Vec<String>,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     builder.group = Some(PendingGroup::default());
     export_home_and_shelf(builder, true).await?;
     builder
@@ -1232,7 +1232,7 @@ async fn export_mobile_reader(
     resources: &mut Vec<OfflineResource>,
     versions: &mut BTreeMap<String, String>,
     unchanged_scopes: &mut Vec<String>,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     let books = builder.ctx.book_wiki_service.store().list_reader_books()?;
     let mut selection: BTreeMap<&str, (bool, BTreeSet<&FsPath>)> = BTreeMap::new();
     for id in &options.book_ids {
@@ -1257,7 +1257,7 @@ async fn export_mobile_reader(
         // Reading position belongs to shelf sync and must not invalidate files.
         stable_book.progress = None;
         let selection_key = serde_json::to_vec(&(stable_book, whole_book, &paths))
-            .map_err(|error| BrainError::Internal(error.to_string()))?;
+            .map_err(|error| SkerryError::Internal(error.to_string()))?;
         builder.group = Some(PendingGroup::default());
         let mut book_resources = Vec::new();
         export_reader_book(
@@ -1303,7 +1303,7 @@ async fn export_mobile_reader(
         .windows(2)
         .any(|pair| pair[0].request_path == pair[1].request_path)
     {
-        return Err(BrainError::Internal(
+        return Err(SkerryError::Internal(
             "共享阅读文件在导出期间改变，请重新下载".into(),
         ));
     }
@@ -1440,7 +1440,7 @@ async fn export_reader_book(
     }
 }
 
-fn selected_reader_path(root: &FsPath, file: &FsPath) -> Result<(), BrainError> {
+fn selected_reader_path(root: &FsPath, file: &FsPath) -> Result<(), SkerryError> {
     if !file.is_absolute()
         || !matches!(
             file.extension()
@@ -1450,28 +1450,28 @@ fn selected_reader_path(root: &FsPath, file: &FsPath) -> Result<(), BrainError> 
             Some("md" | "markdown" | "pdf")
         )
     {
-        return Err(BrainError::Internal(
+        return Err(SkerryError::Internal(
             "单文件离线下载仅支持文集内的 Markdown 和 PDF".into(),
         ));
     }
     let relative = file
         .strip_prefix(root)
-        .map_err(|_| BrainError::Internal("所选文件不在对应文集内".into()))?;
+        .map_err(|_| SkerryError::Internal("所选文件不在对应文集内".into()))?;
     let mut checked = root.to_path_buf();
     if std::fs::symlink_metadata(&checked)?.is_symlink() {
-        return Err(BrainError::Internal("离线保存不支持符号链接".into()));
+        return Err(SkerryError::Internal("离线保存不支持符号链接".into()));
     }
     for component in relative.components() {
         let std::path::Component::Normal(name) = component else {
-            return Err(BrainError::Internal("所选文件不在对应文集内".into()));
+            return Err(SkerryError::Internal("所选文件不在对应文集内".into()));
         };
         checked.push(name);
         if std::fs::symlink_metadata(&checked)?.is_symlink() {
-            return Err(BrainError::Internal("离线保存不支持符号链接".into()));
+            return Err(SkerryError::Internal("离线保存不支持符号链接".into()));
         }
     }
     if !checked.is_file() {
-        return Err(BrainError::Internal("所选路径不是普通文件".into()));
+        return Err(SkerryError::Internal("所选路径不是普通文件".into()));
     }
     Ok(())
 }
@@ -1589,9 +1589,9 @@ fn reader_tree(
     path: &FsPath,
     depth: usize,
     max_depth: usize,
-) -> Result<(Vec<Value>, Vec<PathBuf>), BrainError> {
+) -> Result<(Vec<Value>, Vec<PathBuf>), SkerryError> {
     if depth > max_depth {
-        return Err(BrainError::Internal(format!(
+        return Err(SkerryError::Internal(format!(
             "文集目录超过{max_depth}层，请分批保存"
         )));
     }
@@ -1618,7 +1618,7 @@ fn reader_tree(
         }
         let kind = item.file_type()?;
         if kind.is_symlink() {
-            return Err(BrainError::Internal(
+            return Err(SkerryError::Internal(
                 "文集含有符号链接，请直接添加链接目标后保存离线副本".into(),
             ));
         }
@@ -1638,7 +1638,7 @@ fn reader_tree(
         }
         entries.push(entry);
         if files.len() + entries.len() > MAX_OBJECTS {
-            return Err(BrainError::Internal("文集文件数量超过上限".into()));
+            return Err(SkerryError::Internal("文集文件数量超过上限".into()));
         }
     }
     entries.sort_by_key(|value| {
@@ -1657,7 +1657,7 @@ fn file_stat_record(
     path: &FsPath,
     size: u64,
     directory: bool,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     builder.record(scope,"stat_local_path",json!({"path":path.to_string_lossy()}),json!({"exists":true,"is_dir":directory,"is_file":!directory,"path":path.to_string_lossy(),"name":path.file_name().map(|s|s.to_string_lossy()).unwrap_or_default(),"size":size,"ext":path.extension().map(|s|s.to_string_lossy()).unwrap_or_default()}))
 }
 fn directory_record(
@@ -1666,7 +1666,7 @@ fn directory_record(
     path: &FsPath,
     entries: &[Value],
     max_depth: usize,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     builder.record(
         scope,
         "list_local_dir",
@@ -1680,7 +1680,7 @@ fn directory_records(
     scope: &str,
     path: &FsPath,
     entries: &[Value],
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     file_stat_record(builder, scope, path, 0, true)?;
     directory_record(builder, scope, path, entries, LEGACY_DIRECTORY_DEPTH)?;
     for entry in entries {
@@ -2121,7 +2121,7 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn test_offline_freezes_many_resources_under_low_descriptor_limit() {
-        const CHILD_MARKER: &str = "OBRAIN_TEST_OFFLINE_LOW_DESCRIPTOR_LIMIT";
+        const CHILD_MARKER: &str = "SKERRY_TEST_OFFLINE_LOW_DESCRIPTOR_LIMIT";
         if std::env::var_os(CHILD_MARKER).is_none() {
             // The soft limit must only affect this child; changing it in the
             // main harness would also affect unrelated concurrently running tests.

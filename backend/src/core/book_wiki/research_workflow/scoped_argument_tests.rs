@@ -9,7 +9,7 @@ struct ScopedArgumentRuntime {
 
 #[async_trait]
 impl AgentRuntime for ScopedArgumentRuntime {
-    async fn prompt(&self, request: AgentPromptRequest) -> Result<String, BrainError> {
+    async fn prompt(&self, request: AgentPromptRequest) -> Result<String, SkerryError> {
         if request
             .prompt
             .contains("<research_phase>plan</research_phase>")
@@ -79,7 +79,7 @@ impl AgentRuntime for ScopedArgumentRuntime {
             && manuscript[0]["id"] == "b"
             && std::mem::take(&mut *self.interrupt_b_once.lock().unwrap())
         {
-            return Err(BrainError::Internal("bounded review interrupted".into()));
+            return Err(SkerryError::Internal("bounded review interrupted".into()));
         }
         let issue = manuscript.iter().find(|chapter| {
             chapter["content_md"]

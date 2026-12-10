@@ -2,7 +2,7 @@ use super::*;
 
 fn fixture() -> (tempfile::TempDir, TaskAttachmentStore) {
     let dir = tempfile::tempdir().unwrap();
-    let db = Arc::new(SqliteStore::new(&dir.path().join("brain.db")).unwrap());
+    let db = Arc::new(SqliteStore::new(&dir.path().join("skerry.db")).unwrap());
     db.with_connection(|c| {
         c.execute_batch("INSERT INTO task_documents(path,document_kind,revision,content_hash,indexed_at) VALUES ('test','long_task',1,'test','now');
         INSERT INTO task_nodes(id,root_id,storage_path,kind,role,title,description,status,importance,start_date,end_date,position,created_at,updated_at,revision) VALUES ('task','task','test','long','root','test','','planned','normal','2026-01-01','2026-12-31',0,'now','now',1);

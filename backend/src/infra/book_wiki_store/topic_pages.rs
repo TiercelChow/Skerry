@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::{
     insert_agent_run_event, knowledge_fts_cjk_terms, knowledge_fts_query, stable_id, BookWikiStore,
 };
-use crate::error::BrainError;
+use crate::error::SkerryError;
 use crate::models::wiki_topics::{
     TopicCompileRequest, TopicDraftCitation, TopicExcerpt, TopicLink, TopicLinkedPage, TopicPage,
     TopicPageSummary, TopicQuestion, TopicRevision, TopicRevisionSummary, TopicSection,
@@ -37,7 +37,7 @@ struct TopicPageRow {
 }
 
 impl BookWikiStore {
-    pub fn list_topic_pages(&self, base_id: &str) -> Result<Vec<TopicPageSummary>, BrainError> {
+    pub fn list_topic_pages(&self, base_id: &str) -> Result<Vec<TopicPageSummary>, SkerryError> {
         self.get_base(base_id)?;
         self.db.with_connection(|conn| {
             let mut stmt = conn.prepare(&format!(
@@ -49,16 +49,16 @@ impl BookWikiStore {
         })
     }
 
-    pub fn topic_page(&self, base_id: &str, page_id: &str) -> Result<TopicPage, BrainError> {
+    pub fn topic_page(&self, base_id: &str, page_id: &str) -> Result<TopicPage, SkerryError> {
         self.find_topic_page(base_id, page_id)?
-            .ok_or_else(|| BrainError::KnowledgeNotFound(page_id.into()))
+            .ok_or_else(|| SkerryError::KnowledgeNotFound(page_id.into()))
     }
 
     pub(crate) fn find_topic_page(
         &self,
         base_id: &str,
         page_id: &str,
-    ) -> Result<Option<TopicPage>, BrainError> {
+    ) -> Result<Option<TopicPage>, SkerryError> {
         self.db.with_connection(|conn| {
             let Some(row) = conn.query_row(
                 &format!("SELECT {PAGE_COLUMNS} FROM wiki_topic_pages p WHERE p.knowledge_base_id = ?1 AND p.id = ?2"),
@@ -84,7 +84,7 @@ impl BookWikiStore {
                 published: row.published_id.map(|id| read_topic_revision(conn, base_id, page_id, &id)).transpose()?,
                 draft: row.draft_id.map(|id| read_topic_revision(conn, base_id, page_id, &id)).transpose()?,
                 last_request: row.last_request.map(|raw| serde_json::from_str(&raw)).transpose()
-                    .map_err(|error| BrainError::Internal(format!("主题编译请求读取失败: {error}")))?,
+                    .map_err(|error| SkerryError::Internal(format!("主题编译请求读取失败: {error}")))?,
                 revisions,
                 questions,
                 backlinks: read_topic_backlinks(conn, base_id, page_id)?,
@@ -97,7 +97,7 @@ impl BookWikiStore {
         base_id: &str,
         page_id: &str,
         revision_id: &str,
-    ) -> Result<TopicRevision, BrainError> {
+    ) -> Result<TopicRevision, SkerryError> {
         self.db
             .with_connection(|conn| read_topic_revision(conn, base_id, page_id, revision_id))
     }
@@ -106,7 +106,7 @@ impl BookWikiStore {
         &self,
         base_id: &str,
         revision_id: &str,
-    ) -> Result<Vec<String>, BrainError> {
+    ) -> Result<Vec<String>, SkerryError> {
         self.db.with_connection(|conn| {
             let mut query = conn.prepare(
                 "SELECT s.source_document_id FROM wiki_topic_revision_sources s
@@ -125,7 +125,7 @@ impl BookWikiStore {
         document_id: &str,
         offset: usize,
         limit: usize,
-    ) -> Result<Vec<TopicSourceSection>, BrainError> {
+    ) -> Result<Vec<TopicSourceSection>, SkerryError> {
         self.db.with_connection(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT s.id, s.heading, s.line_start, length(s.content)
@@ -149,7 +149,7 @@ impl BookWikiStore {
         span_id: &str,
         offset: usize,
         limit: usize,
-    ) -> Result<Option<TopicExcerpt>, BrainError> {
+    ) -> Result<Option<TopicExcerpt>, SkerryError> {
         self.db.with_connection(|conn| {
             conn.query_row(
                 "SELECT d.id, s.source_version_id, d.relative_path, s.heading, substr(s.content, ?3 + 1, ?4)
@@ -170,7 +170,7 @@ impl BookWikiStore {
         base_id: &str,
         source_path: &str,
         selection: &str,
-    ) -> Result<Option<TopicExcerpt>, BrainError> {
+    ) -> Result<Option<TopicExcerpt>, SkerryError> {
         fn visible(character: char) -> bool {
             !character.is_whitespace() && !"*_`#[]()>~".contains(character)
         }
@@ -215,7 +215,7 @@ impl BookWikiStore {
         base_id: &str,
         revisions: &[String],
         excerpts: &[TopicExcerpt],
-    ) -> Result<bool, BrainError> {
+    ) -> Result<bool, SkerryError> {
         self.db.with_connection(|conn| {
             let mut pages = conn.prepare(
                 "SELECT EXISTS(SELECT 1 FROM wiki_topic_pages p
@@ -234,7 +234,7 @@ impl BookWikiStore {
     pub(crate) fn topic_revision_counts(
         &self,
         base_id: &str,
-    ) -> Result<(usize, usize), BrainError> {
+    ) -> Result<(usize, usize), SkerryError> {
         self.db.with_connection(|conn| {
             conn.query_row(
                 "SELECT COUNT(*), COUNT(stale.revision_id) FROM wiki_topic_pages p
@@ -255,14 +255,14 @@ impl BookWikiStore {
         parent_id: Option<String>,
         input_hash: String,
         expected_draft: Option<Option<&str>>,
-    ) -> Result<(String, Option<TopicCompileClaim>), BrainError> {
+    ) -> Result<(String, Option<TopicCompileClaim>), SkerryError> {
         let key = topic_key(&request.title);
         let page_id = request
             .page_id
             .clone()
             .unwrap_or_else(|| topic_id(base_id, &request.title));
         let raw = serde_json::to_string(request)
-            .map_err(|error| BrainError::Internal(format!("主题编译请求保存失败: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("主题编译请求保存失败: {error}")))?;
         let now = Utc::now();
         self.db.transaction(|conn| {
             ensure_active_base(conn, base_id)?;
@@ -284,15 +284,15 @@ impl BookWikiStore {
                  WHERE p.knowledge_base_id = ?1 AND p.id = ?2",
                 params![base_id, page_id, input_hash],
                 |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?, row.get::<_, bool>(2)?, row.get::<_, bool>(3)?, row.get::<_, Option<String>>(4)?)),
-            ).optional()?.ok_or_else(|| BrainError::KnowledgeNotFound(page_id.clone()))?;
+            ).optional()?.ok_or_else(|| SkerryError::KnowledgeNotFound(page_id.clone()))?;
             if stored_key != key || published_id != parent_id {
-                return Err(BrainError::KnowledgeConflict("主题或已发布版本已变化，请刷新后重试".into()));
+                return Err(SkerryError::KnowledgeConflict("主题或已发布版本已变化，请刷新后重试".into()));
             }
             if expected_draft.is_some_and(|expected| expected != draft_id.as_deref()) {
-                return Err(BrainError::KnowledgeConflict("主题草稿已变化，请先审核当前草稿".into()));
+                return Err(SkerryError::KnowledgeConflict("主题草稿已变化，请先审核当前草稿".into()));
             }
             if compiling {
-                return Err(BrainError::KnowledgeConflict("该主题正在编译".into()));
+                return Err(SkerryError::KnowledgeConflict("该主题正在编译".into()));
             }
             if same_input {
                 return Ok((page_id, None));
@@ -316,11 +316,11 @@ impl BookWikiStore {
         markdown: &str,
         excerpts: &[TopicExcerpt],
         links: &[TopicLink],
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         let revision_id = Uuid::new_v4().to_string();
         let now = Utc::now().to_rfc3339();
         let links_json = serde_json::to_string(links)
-            .map_err(|error| BrainError::Internal(format!("主题链接保存失败: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("主题链接保存失败: {error}")))?;
         self.db.transaction(|conn| {
             ensure_active_base(conn, base_id)?;
             let claimed = conn.execute(
@@ -330,7 +330,7 @@ impl BookWikiStore {
                 params![claim.page_id, base_id, claim.attempt, revision_id, claim.parent_id],
             )?;
             if claimed == 0 {
-                return Err(BrainError::KnowledgeConflict("本次主题编译的版本或执行状态已变化".into()));
+                return Err(SkerryError::KnowledgeConflict("本次主题编译的版本或执行状态已变化".into()));
             }
             conn.execute(
                 "INSERT INTO wiki_topic_revisions(id, page_id, parent_id, run_id, input_hash, markdown, created_at, links_json)
@@ -339,7 +339,7 @@ impl BookWikiStore {
             )?;
             // Refuse a mixed revision even if one source was synced during context assembly.
             if !topic_source_versions_current(conn, base_id, excerpts)? {
-                return Err(BrainError::KnowledgeConflict("编译期间原文已更新，请使用最新来源重试".into()));
+                return Err(SkerryError::KnowledgeConflict("编译期间原文已更新，请使用最新来源重试".into()));
             }
             for excerpt in excerpts {
                 conn.execute(
@@ -356,7 +356,7 @@ impl BookWikiStore {
         &self,
         claim: &TopicCompileClaim,
         error: &str,
-    ) -> Result<(), BrainError> {
+    ) -> Result<(), SkerryError> {
         self.db.with_connection(|conn| {
             conn.execute(
                 "UPDATE wiki_topic_pages SET running_attempt = NULL, attempt_deadline = NULL, last_error = ?3
@@ -372,7 +372,7 @@ impl BookWikiStore {
         base_id: &str,
         page_id: &str,
         run_id: &str,
-    ) -> Result<TopicPage, BrainError> {
+    ) -> Result<TopicPage, SkerryError> {
         self.db.transaction(|conn| {
             ensure_active_base(conn, base_id)?;
             let question: String = conn.query_row(
@@ -382,7 +382,7 @@ impl BookWikiStore {
                    AND r.task_type = 'knowledge_qa' AND r.status = 'completed'
                    AND length(trim(json_extract(r.input_json, '$.question'))) BETWEEN 1 AND 2000",
                 params![run_id, page_id, base_id], |row| row.get(0),
-            ).optional()?.ok_or_else(|| BrainError::KnowledgeValidation("请选择本书已完成的问答和已发布的主题页".into()))?;
+            ).optional()?.ok_or_else(|| SkerryError::KnowledgeValidation("请选择本书已完成的问答和已发布的主题页".into()))?;
             conn.execute(
                 "INSERT INTO wiki_topic_questions(id, page_id, run_id, question, created_at)
                  VALUES(?1, ?2, ?3, ?4, ?5) ON CONFLICT(page_id, question) DO NOTHING",
@@ -397,7 +397,7 @@ impl BookWikiStore {
         &self,
         base_id: &str,
         run_id: &str,
-    ) -> Result<(TopicWritebackKind, String), BrainError> {
+    ) -> Result<(TopicWritebackKind, String), SkerryError> {
         self.db.with_connection(|conn| {
             ensure_active_base(conn, base_id)?;
             read_writeback_origin(conn, base_id, run_id)
@@ -411,7 +411,7 @@ impl BookWikiStore {
         request: &TopicWritebackRequest,
         markdown: &str,
         citations: &[TopicDraftCitation],
-    ) -> Result<TopicPage, BrainError> {
+    ) -> Result<TopicPage, SkerryError> {
         let now = Utc::now().to_rfc3339();
         let hash = stable_id(
             "topic-writeback",
@@ -422,7 +422,7 @@ impl BookWikiStore {
             let current = conn.query_row(
                 &format!("SELECT {PAGE_COLUMNS} FROM wiki_topic_pages p WHERE p.id=?1 AND p.knowledge_base_id=?2"),
                 params![page_id, base_id], topic_page_row,
-            ).optional()?.ok_or_else(|| BrainError::KnowledgeNotFound(page_id.into()))?;
+            ).optional()?.ok_or_else(|| SkerryError::KnowledgeNotFound(page_id.into()))?;
             let (kind, _) = read_writeback_origin(conn, base_id, &request.run_id)?;
             let known: Option<bool> = conn.query_row(
                 "SELECT id IS COALESCE(?3, ?4) FROM wiki_topic_revisions
@@ -433,17 +433,17 @@ impl BookWikiStore {
                 return if known {
                     Ok(())
                 } else {
-                    Err(BrainError::KnowledgeConflict("所选片段已整理过，可在历史版本中查看".into()))
+                    Err(SkerryError::KnowledgeConflict("所选片段已整理过，可在历史版本中查看".into()))
                 };
             }
             if current.published_id.as_deref() != Some(request.expected_revision_id.as_str()) {
-                return Err(BrainError::KnowledgeConflict("已发布的主题版本已变化，请刷新后重试".into()));
+                return Err(SkerryError::KnowledgeConflict("已发布的主题版本已变化，请刷新后重试".into()));
             }
             if current.draft_id.is_some() || current.summary.compiling {
-                return Err(BrainError::KnowledgeConflict("此主题已有编辑中的草稿，请先审核现有草稿".into()));
+                return Err(SkerryError::KnowledgeConflict("此主题已有编辑中的草稿，请先审核现有草稿".into()));
             }
             if current.summary.needs_review {
-                return Err(BrainError::KnowledgeConflict("该主题的原文已更新，请先复核主题".into()));
+                return Err(SkerryError::KnowledgeConflict("该主题的原文已更新，请先复核主题".into()));
             }
             let parent_run: String = conn.query_row(
                 "SELECT run_id FROM wiki_topic_revisions WHERE id=?1",
@@ -473,7 +473,7 @@ impl BookWikiStore {
             for (index, entry) in ledger {
                 let raw = entry.snapshot.to_string();
                 if raw.len() > 8 * 1024 * 1024 {
-                    return Err(BrainError::KnowledgeValidation("整理后的引用快照超过存储上限".into()));
+                    return Err(SkerryError::KnowledgeValidation("整理后的引用快照超过存储上限".into()));
                 }
                 conn.execute(
                     "INSERT INTO agent_run_citations(run_id,citation_index,kind,object_id,version_id,snapshot_json,created_at)
@@ -508,7 +508,7 @@ impl BookWikiStore {
         base_id: &str,
         page_id: &str,
         question_id: &str,
-    ) -> Result<TopicPage, BrainError> {
+    ) -> Result<TopicPage, SkerryError> {
         self.db.transaction(|conn| {
             ensure_active_base(conn, base_id)?;
             let updated = conn.execute(
@@ -519,7 +519,7 @@ impl BookWikiStore {
                 params![base_id, page_id, question_id, Utc::now().to_rfc3339()],
             )?;
             if updated == 0 {
-                return Err(BrainError::KnowledgeNotFound(question_id.into()));
+                return Err(SkerryError::KnowledgeNotFound(question_id.into()));
             }
             Ok(())
         })?;
@@ -533,9 +533,9 @@ impl BookWikiStore {
         draft_id: &str,
         markdown: &str,
         citations: &BTreeSet<usize>,
-    ) -> Result<TopicPage, BrainError> {
+    ) -> Result<TopicPage, SkerryError> {
         let citations = serde_json::to_string(citations)
-            .map_err(|error| BrainError::Internal(format!("主题引用编号保存失败: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("主题引用编号保存失败: {error}")))?;
         self.db.transaction(|conn| {
             ensure_active_base(conn, base_id)?;
             let id = Uuid::new_v4().to_string();
@@ -544,7 +544,7 @@ impl BookWikiStore {
                    AND draft_id = ?3 AND COALESCE(julianday(attempt_deadline) <= julianday('now'), 1)",
                 params![base_id, page_id, draft_id, id],
             )?;
-            if moved == 0 { return Err(BrainError::KnowledgeConflict("草稿已变化或正在编译，请刷新后重试".into())); }
+            if moved == 0 { return Err(SkerryError::KnowledgeConflict("草稿已变化或正在编译，请刷新后重试".into())); }
             conn.execute(
                 "INSERT INTO wiki_topic_revisions(id, page_id, parent_id, run_id, input_hash, markdown, created_at, links_json)
                  SELECT ?2, page_id, id, run_id, input_hash, ?3, ?4, links_json FROM wiki_topic_revisions WHERE id = ?1",
@@ -569,7 +569,7 @@ impl BookWikiStore {
         page_id: &str,
         revision_id: &str,
         sections: &[TopicSection],
-    ) -> Result<TopicPage, BrainError> {
+    ) -> Result<TopicPage, SkerryError> {
         self.db.transaction(|conn| {
             publish_topic_revision(conn, base_id, page_id, revision_id, sections)
         })?;
@@ -581,7 +581,7 @@ impl BookWikiStore {
         base_id: &str,
         query: &str,
         overview: bool,
-    ) -> Result<Vec<TopicSectionMatch>, BrainError> {
+    ) -> Result<Vec<TopicSectionMatch>, SkerryError> {
         let fts = if overview {
             None
         } else {
@@ -627,7 +627,7 @@ fn read_writeback_origin(
     conn: &Connection,
     base_id: &str,
     run_id: &str,
-) -> Result<(TopicWritebackKind, String), BrainError> {
+) -> Result<(TopicWritebackKind, String), SkerryError> {
     let question = conn
         .query_row(
             "SELECT trim(json_extract(input_json,'$.question'))
@@ -662,7 +662,9 @@ fn read_writeback_origin(
     report
         .map(|title| (TopicWritebackKind::Report, title))
         .ok_or_else(|| {
-            BrainError::KnowledgeValidation("请选择本书已完成的问答或通过校验的当前研究报告".into())
+            SkerryError::KnowledgeValidation(
+                "请选择本书已完成的问答或通过校验的当前研究报告".into(),
+            )
         })
 }
 
@@ -679,7 +681,7 @@ fn draft_citation_snapshots(
     parent_run: &str,
     source_run: &str,
     citations: &[TopicDraftCitation],
-) -> Result<BTreeMap<usize, DraftCitationSnapshot>, BrainError> {
+) -> Result<BTreeMap<usize, DraftCitationSnapshot>, SkerryError> {
     let mut ledger = BTreeMap::<usize, DraftCitationSnapshot>::new();
     let mut source = conn.prepare(
         "SELECT c.object_id,c.version_id,d.id,c.snapshot_json
@@ -693,7 +695,7 @@ fn draft_citation_snapshots(
     )?;
     for citation in citations {
         if citation.run_id != parent_run && citation.run_id != source_run {
-            return Err(BrainError::Internal("整理草稿引用的运行身份无效".into()));
+            return Err(SkerryError::Internal("整理草稿引用的运行身份无效".into()));
         }
         let (span_id, version_id, document_id, raw) = source
             .query_row(
@@ -709,20 +711,20 @@ fn draft_citation_snapshots(
             )
             .optional()?
             .ok_or_else(|| {
-                BrainError::KnowledgeConflict(
+                SkerryError::KnowledgeConflict(
                     "所选片段引用的原文已变化，请更新问答或研究结果后核对出处".into(),
                 )
             })?;
         let mut snapshot: Value = serde_json::from_str(&raw)
-            .map_err(|error| BrainError::Internal(format!("引用快照读取失败: {error}")))?;
+            .map_err(|error| SkerryError::Internal(format!("引用快照读取失败: {error}")))?;
         let segments = snapshot["segments"]
             .as_array()
             .filter(|segments| !segments.is_empty())
-            .ok_or_else(|| BrainError::KnowledgeValidation("引用快照缺少实际原文范围".into()))?;
+            .ok_or_else(|| SkerryError::KnowledgeValidation("引用快照缺少实际原文范围".into()))?;
         let origin = json!({"run_id":citation.run_id, "citation_index":citation.origin_index});
         if let Some(existing) = ledger.get_mut(&citation.index) {
             if existing.span_id != span_id || existing.version_id != version_id {
-                return Err(BrainError::Internal("整理草稿中的原文编号冲突".into()));
+                return Err(SkerryError::Internal("整理草稿中的原文编号冲突".into()));
             }
             if let Some(current) = existing.snapshot["segments"].as_array_mut() {
                 for segment in segments {
@@ -757,19 +759,19 @@ pub(super) fn publish_topic_revision(
     page_id: &str,
     revision_id: &str,
     sections: &[TopicSection],
-) -> Result<bool, BrainError> {
+) -> Result<bool, SkerryError> {
     ensure_active_base(conn, base_id)?;
     let (title, published_id, draft_id, compiling) = conn.query_row(
         "SELECT title, published_id, draft_id, COALESCE(julianday(attempt_deadline) > julianday('now'), 0)
          FROM wiki_topic_pages WHERE id = ?1 AND knowledge_base_id = ?2",
         params![page_id, base_id],
         |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?, row.get::<_, Option<String>>(2)?, row.get::<_, bool>(3)?)),
-    ).optional()?.ok_or_else(|| BrainError::KnowledgeNotFound(page_id.into()))?;
+    ).optional()?.ok_or_else(|| SkerryError::KnowledgeNotFound(page_id.into()))?;
     if published_id.as_deref() == Some(revision_id) {
         return Ok(false);
     }
     if compiling || draft_id.as_deref() != Some(revision_id) {
-        return Err(BrainError::KnowledgeConflict(
+        return Err(SkerryError::KnowledgeConflict(
             "草稿已变化，请刷新主题页后再发布".into(),
         ));
     }
@@ -779,7 +781,7 @@ pub(super) fn publish_topic_revision(
         |row| row.get(0),
     )?;
     if stale {
-        return Err(BrainError::KnowledgeConflict(
+        return Err(SkerryError::KnowledgeConflict(
             "草稿引用的原文已更新，请重新编译该主题".into(),
         ));
     }
@@ -832,7 +834,7 @@ fn read_topic_revision(
     base_id: &str,
     page_id: &str,
     id: &str,
-) -> Result<TopicRevision, BrainError> {
+) -> Result<TopicRevision, SkerryError> {
     let mut revision = conn
         .query_row(
             "SELECT r.id, r.markdown, r.run_id, r.created_at,
@@ -854,7 +856,7 @@ fn read_topic_revision(
             },
         )
         .optional()?
-        .ok_or_else(|| BrainError::KnowledgeNotFound(id.into()))?;
+        .ok_or_else(|| SkerryError::KnowledgeNotFound(id.into()))?;
     revision.links = read_topic_links(conn, base_id, id)?;
     Ok(revision)
 }
@@ -863,7 +865,7 @@ pub(crate) fn read_topic_links(
     conn: &Connection,
     base_id: &str,
     revision_id: &str,
-) -> Result<Vec<TopicLinkedPage>, BrainError> {
+) -> Result<Vec<TopicLinkedPage>, SkerryError> {
     let mut query = conn.prepare(
         "SELECT json_extract(rel.value, '$.page_id'),
                 COALESCE(target.title, json_extract(rel.value, '$.title')),
@@ -892,7 +894,7 @@ fn read_topic_backlinks(
     conn: &Connection,
     base_id: &str,
     page_id: &str,
-) -> Result<Vec<TopicLink>, BrainError> {
+) -> Result<Vec<TopicLink>, SkerryError> {
     let mut query = conn.prepare(
         "SELECT page.id, page.title, json_extract(rel.value, '$.reason')
          FROM wiki_topic_pages AS page
@@ -911,14 +913,14 @@ fn read_topic_backlinks(
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
 }
 
-fn ensure_active_base(conn: &Connection, base_id: &str) -> Result<(), BrainError> {
+fn ensure_active_base(conn: &Connection, base_id: &str) -> Result<(), SkerryError> {
     let active: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM knowledge_bases WHERE id = ?1 AND lifecycle = 'active')",
         [base_id],
         |row| row.get(0),
     )?;
     if !active {
-        return Err(BrainError::KnowledgeConflict(
+        return Err(SkerryError::KnowledgeConflict(
             "知识库已暂停、归档或删除".into(),
         ));
     }
@@ -929,7 +931,7 @@ fn topic_source_versions_current(
     conn: &Connection,
     base_id: &str,
     excerpts: &[TopicExcerpt],
-) -> Result<bool, BrainError> {
+) -> Result<bool, SkerryError> {
     let mut checked = HashMap::new();
     let mut stmt = conn.prepare(
         "SELECT EXISTS(SELECT 1 FROM source_documents WHERE id = ?1 AND knowledge_base_id = ?2

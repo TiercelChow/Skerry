@@ -2,7 +2,7 @@ use super::*;
 
 async fn setup() -> (MemoManager, tempfile::TempDir, String) {
     let dir = tempfile::tempdir().unwrap();
-    let db = Arc::new(SqliteStore::new(&dir.path().join("brain.db")).unwrap());
+    let db = Arc::new(SqliteStore::new(&dir.path().join("skerry.db")).unwrap());
     let images =
         Arc::new(TimelineImages::new(db.clone(), dir.path().join("timeline"), 1024).unwrap());
     let mut png = std::io::Cursor::new(Vec::new());
@@ -98,7 +98,7 @@ async fn test_failed_cleanup_persists_and_retries_after_restart() {
     assert!(manager.get_memo(&memo.id).is_err());
     std::fs::remove_dir(&file).unwrap();
     drop(manager);
-    let db = Arc::new(SqliteStore::new(&dir.path().join("brain.db")).unwrap());
+    let db = Arc::new(SqliteStore::new(&dir.path().join("skerry.db")).unwrap());
     let images = TimelineImages::new(db, dir.path().join("timeline"), 1024).unwrap();
     assert_eq!(images.collect().await.unwrap(), 0);
     assert_eq!(images.stats().await.unwrap().originals_bytes, 0);

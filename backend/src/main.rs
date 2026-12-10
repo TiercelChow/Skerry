@@ -61,7 +61,7 @@ pub struct ComponentStatus {
 
 #[derive(clap::Parser)]
 #[command(
-    name = "obsidian-brain",
+    name = "skerry",
     version,
     about = "Local knowledge engine, reader, timeline and LLM Wiki"
 )]
@@ -141,10 +141,7 @@ fn main() {
             } else {
                 // Daemonize.
                 if daemon::is_running() {
-                    eprintln!(
-                        "ObsidianBrain is already running (PID: {:?})",
-                        daemon::read_pid()
-                    );
+                    eprintln!("Skerry is already running (PID: {:?})", daemon::read_pid());
                     std::process::exit(1);
                 }
                 // 端口预检：避免 daemonize 后才发现端口被占，留下孤儿 PID 文件
@@ -163,7 +160,7 @@ fn main() {
                     }
                     Ok(child_pid) => {
                         // We're the parent — child is running.
-                        println!("ObsidianBrain started (PID: {child_pid})");
+                        println!("Skerry started (PID: {child_pid})");
                         println!("Log: {}", paths::log_file().display());
                     }
                     Err(e) => {
@@ -174,9 +171,9 @@ fn main() {
             }
         }
         Some(Command::Stop) => match daemon::stop() {
-            Ok(()) => println!("ObsidianBrain stopped."),
+            Ok(()) => println!("Skerry stopped."),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                println!("ObsidianBrain is not running.");
+                println!("Skerry is not running.");
             }
             Err(e) => {
                 eprintln!("Failed to stop: {e}");
@@ -190,17 +187,17 @@ fn main() {
             config_command(action);
         }
         Some(Command::Version) => {
-            println!("obsidian-brain {}", env!("CARGO_PKG_VERSION"));
+            println!("skerry {}", env!("CARGO_PKG_VERSION"));
             println!("Data directory: {}", paths::data_dir().display());
         }
         Some(Command::MigrateTimelineImages { database, source }) => {
             init_logging();
             let result = tokio::runtime::Runtime::new()
-                .map_err(error::BrainError::from)
+                .map_err(error::SkerryError::from)
                 .and_then(|runtime| runtime.block_on(migrate_timeline_images(&database, &source)));
             match result.and_then(|report| {
                 serde_json::to_string_pretty(&report).map_err(|error| {
-                    error::BrainError::Internal(format!("迁移报告序列化失败: {error}"))
+                    error::SkerryError::Internal(format!("迁移报告序列化失败: {error}"))
                 })
             }) {
                 Ok(report) => println!("{report}"),
@@ -217,7 +214,7 @@ fn init_logging() {
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "obsidian_brain=info,tower_http=info".into()),
+                .unwrap_or_else(|_| "skerry=info,tower_http=info".into()),
         )
         .with(tracing_subscriber::fmt::layer())
         .init();
@@ -238,7 +235,7 @@ async fn run_server_async(
     host_override: Option<String>,
     port_override: Option<u16>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    tracing::info!("ObsidianBrain 启动中...");
+    tracing::info!("Skerry 启动中...");
 
     let start_time = chrono::Utc::now();
 
@@ -275,7 +272,7 @@ async fn run_server_async(
     // Load saved config from DB
     if let Ok(Some(saved_json)) = db.get_state("system_config") {
         if let Ok(saved) = serde_json::from_str::<serde_json::Value>(&saved_json) {
-            // Server config (host/port) — can be set via `obsidian-brain config set server.host`
+            // Server config (host/port) — can be set via `skerry config set server.host`
             if let Some(srv) = saved.get("server") {
                 if let Some(h) = srv
                     .get("host")
@@ -474,7 +471,7 @@ async fn run_server_async(
     }
 
     daemon::remove_pid();
-    tracing::info!("ObsidianBrain 已关闭");
+    tracing::info!("Skerry 已关闭");
     Ok(())
 }
 
@@ -507,7 +504,7 @@ async fn shutdown_signal() {
 fn show_status() {
     match daemon::read_pid() {
         Some(pid) if daemon::is_process_running(pid) => {
-            println!("ObsidianBrain is running (PID: {pid})");
+            println!("Skerry is running (PID: {pid})");
 
             // Try to reach the health endpoint.
             let rt = tokio::runtime::Runtime::new().expect("runtime");
@@ -538,11 +535,11 @@ fn show_status() {
             }
         }
         Some(_) => {
-            println!("ObsidianBrain is not running (stale PID file found).");
+            println!("Skerry is not running (stale PID file found).");
             daemon::remove_pid();
         }
         None => {
-            println!("ObsidianBrain is not running.");
+            println!("Skerry is not running.");
         }
     }
     println!("  Data dir: {}", paths::data_dir().display());
@@ -686,26 +683,26 @@ mod cli_tests {
 
     #[test]
     fn test_manual_image_migration_requires_explicit_database_and_source() {
-        assert!(Cli::try_parse_from(["obsidian-brain", "migrate-timeline-images"]).is_err());
+        assert!(Cli::try_parse_from(["skerry", "migrate-timeline-images"]).is_err());
         assert!(Cli::try_parse_from([
-            "obsidian-brain",
+            "skerry",
             "migrate-timeline-images",
             "--database",
-            "/tmp/brain.db"
+            "/tmp/skerry.db"
         ])
         .is_err());
         let cli = Cli::try_parse_from([
-            "obsidian-brain",
+            "skerry",
             "migrate-timeline-images",
             "--database",
-            "/tmp/brain.db",
+            "/tmp/skerry.db",
             "--source",
             "/tmp/old vault",
         ])
         .unwrap();
         assert!(
             matches!(cli.cmd, Some(Command::MigrateTimelineImages { database, source })
-            if database == std::path::Path::new("/tmp/brain.db")
+            if database == std::path::Path::new("/tmp/skerry.db")
                 && source == std::path::Path::new("/tmp/old vault"))
         );
     }
@@ -713,7 +710,7 @@ mod cli_tests {
     #[tokio::test]
     async fn test_manual_image_migration_copies_without_changing_memos_or_old_files() {
         let temp = tempfile::tempdir().unwrap();
-        let database = temp.path().join("brain.db");
+        let database = temp.path().join("skerry.db");
         let source = temp.path().join("old vault");
         std::fs::create_dir_all(source.join("Timeline/images")).unwrap();
         let mut image = std::io::Cursor::new(Vec::new());
@@ -769,7 +766,7 @@ mod cli_tests {
             .await
             .is_err());
         assert!(!database.exists());
-        let database = temp.path().join("brain.db");
+        let database = temp.path().join("skerry.db");
         let _db = SqliteStore::new(&database).unwrap();
         assert!(
             migrate_timeline_images(&database, &temp.path().join("missing"))

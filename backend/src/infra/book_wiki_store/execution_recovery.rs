@@ -5,7 +5,7 @@ pub(super) fn interrupt_runs(
     runs: &[String],
     reason: &str,
     now: &str,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     for run in runs {
         preserve_incomplete_run_output(conn, run, "interrupted")?;
         let updated = conn.execute(
@@ -35,7 +35,7 @@ pub(super) fn interrupt_task_runs(
     task: &str,
     reason: &str,
     now: &str,
-) -> Result<(), BrainError> {
+) -> Result<(), SkerryError> {
     let runs = conn.prepare("SELECT id FROM agent_runs WHERE status='running' AND json_extract(input_json,'$.knowledge_task_id')=?1")?
         .query_map([task], |row| row.get::<_,String>(0))?.collect::<Result<Vec<_>,_>>()?;
     interrupt_runs(conn, &runs, reason, now)
@@ -45,7 +45,7 @@ pub(super) fn recover_tasks(
     conn: &Connection,
     expired_only: bool,
     now: &str,
-) -> Result<usize, BrainError> {
+) -> Result<usize, SkerryError> {
     let mut statement = conn.prepare(
         "SELECT id,cancel_requested,attempt_count,max_attempts
          FROM knowledge_tasks WHERE status='running' AND (?1=0 OR

@@ -4,7 +4,7 @@
 
 **Goal:** Build all infrastructure modules (config, SQLite, file watcher, Qdrant, embedding, LLM, Tantivy) and integrate them into AppContext so the backend boots with full component initialization.
 
-**Architecture:** Layered infrastructure under `src/infra/`, each module behind a trait or struct with clear boundaries. All modules depend on `error.rs` (BrainError) and `config.rs` (AppConfig sub-configs). The `main.rs` orchestrates initialization and injects everything into `Arc<AppContext>`.
+**Architecture:** Layered infrastructure under `src/infra/`, each module behind a trait or struct with clear boundaries. All modules depend on `error.rs` (SkerryError) and `config.rs` (AppConfig sub-configs). The `main.rs` orchestrates initialization and injects everything into `Arc<AppContext>`.
 
 **Tech Stack:** Rust 2021, Axum 0.7, Tokio, config 0.14, rusqlite 0.31 (bundled), notify 6, reqwest 0.12, tantivy 0.22, tantivy-jieba 0.2, async-trait 0.1.
 
@@ -74,7 +74,7 @@ use config::{Config, Environment, File};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 
 // ── Top-level ──
 
@@ -100,42 +100,42 @@ pub struct AppConfig {
 
 impl AppConfig {
     /// Load from config/default.toml, then local override, then env vars.
-    pub fn load() -> Result<Self, BrainError> {
+    pub fn load() -> Result<Self, SkerryError> {
         let builder = Config::builder()
             .add_source(File::with_name("config/default").required(false))
             .add_source(File::with_name("config/local").required(false))
             .add_source(
-                Environment::with_prefix("OBRAIN")
+                Environment::with_prefix("SKERRY")
                     .separator("__")
                     .try_parsing(true),
             );
 
         let config = builder
             .build()
-            .map_err(|e| BrainError::ConfigError(format!("配置加载失败: {e}")))?;
+            .map_err(|e| SkerryError::ConfigError(format!("配置加载失败: {e}")))?;
 
         let app_config: AppConfig = config
             .try_deserialize()
-            .map_err(|e| BrainError::ConfigError(format!("配置解析失败: {e}")))?;
+            .map_err(|e| SkerryError::ConfigError(format!("配置解析失败: {e}")))?;
 
         app_config.validate()?;
         Ok(app_config)
     }
 
-    pub fn validate(&self) -> Result<(), BrainError> {
+    pub fn validate(&self) -> Result<(), SkerryError> {
         if self.server.port < 1024 {
-            return Err(BrainError::ConfigError(format!(
+            return Err(SkerryError::ConfigError(format!(
                 "端口号不能低于 1024: {}",
                 self.server.port
             )));
         }
         if self.memory.chunk_min_tokens >= self.memory.chunk_max_tokens {
-            return Err(BrainError::ConfigError(
+            return Err(SkerryError::ConfigError(
                 "chunk_min_tokens 必须小于 chunk_max_tokens".to_string(),
             ));
         }
         if self.qdrant.vector_size == 0 {
-            return Err(BrainError::ConfigError(
+            return Err(SkerryError::ConfigError(
                 "向量维度不能为 0".to_string(),
             ));
         }
@@ -328,7 +328,7 @@ fn default_exclude_patterns() -> Vec<String> {
     ]
 }
 fn default_qdrant_url() -> String { "http://127.0.0.1:6333".to_string() }
-fn default_collection_name() -> String { "obsidian_brain".to_string() }
+fn default_collection_name() -> String { "skerry".to_string() }
 fn default_vector_size() -> usize { 1536 }
 fn default_openai() -> String { "openai".to_string() }
 fn default_embedding_model() -> String { "text-embedding-3-small".to_string() }
@@ -339,7 +339,7 @@ fn default_batch_size() -> usize { 100 }
 fn default_chunk_min() -> usize { 300 }
 fn default_chunk_max() -> usize { 800 }
 fn default_top_k() -> usize { 5 }
-fn default_db_path() -> PathBuf { PathBuf::from("./data/brain.db") }
+fn default_db_path() -> PathBuf { PathBuf::from("./data/skerry.db") }
 fn default_index_path() -> PathBuf { PathBuf::from("./data/tantivy_index") }
 fn default_log_level() -> String { "info".to_string() }
 ```
@@ -349,20 +349,20 @@ fn default_log_level() -> String { "info".to_string() }
 Add these to the end of `backend/src/error.rs` (before the closing `}` of `impl IntoResponse`):
 
 ```rust
-impl From<rusqlite::Error> for BrainError {
+impl From<rusqlite::Error> for SkerryError {
     fn from(e: rusqlite::Error) -> Self {
-        BrainError::Internal(format!("SQLite 错误: {e}"))
+        SkerryError::Internal(format!("SQLite 错误: {e}"))
     }
 }
 
-impl From<reqwest::Error> for BrainError {
+impl From<reqwest::Error> for SkerryError {
     fn from(e: reqwest::Error) -> Self {
         if e.is_timeout() {
-            BrainError::Internal(format!("HTTP 超时: {e}"))
+            SkerryError::Internal(format!("HTTP 超时: {e}"))
         } else if e.is_connect() {
-            BrainError::Internal(format!("连接失败: {e}"))
+            SkerryError::Internal(format!("连接失败: {e}"))
         } else {
-            BrainError::Internal(format!("HTTP 错误: {e}"))
+            SkerryError::Internal(format!("HTTP 错误: {e}"))
         }
     }
 }
@@ -574,7 +574,7 @@ use rusqlite::{params, Connection};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 
 /// SQLite metadata store with WAL mode and versioned migrations.
 pub struct SqliteStore {
@@ -617,19 +617,19 @@ const MIGRATIONS: &[Migration] = &[
 
 impl SqliteStore {
     /// Open (or create) the database at `db_path`, enable WAL, run pending migrations.
-    pub fn new(db_path: &Path) -> Result<Self, BrainError> {
+    pub fn new(db_path: &Path) -> Result<Self, SkerryError> {
         if let Some(parent) = db_path.parent() {
             std::fs::create_dir_all(parent)?;
         }
 
         let conn = Connection::open(db_path)
-            .map_err(|e| BrainError::Internal(format!("SQLite 打开失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("SQLite 打开失败: {e}")))?;
 
         conn.execute_batch("PRAGMA journal_mode=WAL;")
-            .map_err(|e| BrainError::Internal(format!("WAL 设置失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("WAL 设置失败: {e}")))?;
 
         conn.execute_batch("PRAGMA busy_timeout=5000;")
-            .map_err(|e| BrainError::Internal(format!("busy_timeout 设置失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("busy_timeout 设置失败: {e}")))?;
 
         let store = SqliteStore {
             conn: Arc::new(Mutex::new(conn)),
@@ -638,7 +638,7 @@ impl SqliteStore {
         Ok(store)
     }
 
-    fn run_migrations(&self) -> Result<(), BrainError> {
+    fn run_migrations(&self) -> Result<(), SkerryError> {
         let conn = self.conn.lock().unwrap();
 
         conn.execute_batch(
@@ -648,7 +648,7 @@ impl SqliteStore {
                 applied_at DATETIME DEFAULT CURRENT_TIMESTAMP
             );",
         )
-        .map_err(|e| BrainError::Internal(format!("迁移表创建失败: {e}")))?;
+        .map_err(|e| SkerryError::Internal(format!("迁移表创建失败: {e}")))?;
 
         let current_version: u32 = conn
             .query_row(
@@ -667,7 +667,7 @@ impl SqliteStore {
                 );
                 conn.execute_batch(migration.sql)
                     .map_err(|e| {
-                        BrainError::Internal(format!(
+                        SkerryError::Internal(format!(
                             "迁移 v{} 执行失败: {e}",
                             migration.version
                         ))
@@ -677,7 +677,7 @@ impl SqliteStore {
                     params![migration.version, migration.description],
                 )
                 .map_err(|e| {
-                    BrainError::Internal(format!(
+                    SkerryError::Internal(format!(
                         "迁移 v{} 记录失败: {e}",
                         migration.version
                     ))
@@ -689,18 +689,18 @@ impl SqliteStore {
     }
 
     /// Execute a closure inside a transaction.
-    pub fn transaction<F, T>(&self, f: F) -> Result<T, BrainError>
+    pub fn transaction<F, T>(&self, f: F) -> Result<T, SkerryError>
     where
-        F: FnOnce(&Connection) -> Result<T, BrainError>,
+        F: FnOnce(&Connection) -> Result<T, SkerryError>,
     {
         let conn = self.conn.lock().unwrap();
         conn.execute_batch("BEGIN IMMEDIATE;")
-            .map_err(|e| BrainError::Internal(format!("事务开始失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("事务开始失败: {e}")))?;
 
         match f(&conn) {
             Ok(result) => {
                 conn.execute_batch("COMMIT;")
-                    .map_err(|e| BrainError::Internal(format!("事务提交失败: {e}")))?;
+                    .map_err(|e| SkerryError::Internal(format!("事务提交失败: {e}")))?;
                 Ok(result)
             }
             Err(e) => {
@@ -712,7 +712,7 @@ impl SqliteStore {
 
     // ── App state helpers ──
 
-    pub fn get_state(&self, key: &str) -> Result<Option<String>, BrainError> {
+    pub fn get_state(&self, key: &str) -> Result<Option<String>, SkerryError> {
         let conn = self.conn.lock().unwrap();
         let result = conn.query_row(
             "SELECT value FROM app_state WHERE key = ?1",
@@ -722,11 +722,11 @@ impl SqliteStore {
         match result {
             Ok(val) => Ok(Some(val)),
             Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-            Err(e) => Err(BrainError::Internal(format!("状态查询失败: {e}"))),
+            Err(e) => Err(SkerryError::Internal(format!("状态查询失败: {e}"))),
         }
     }
 
-    pub fn set_state(&self, key: &str, value: &str) -> Result<(), BrainError> {
+    pub fn set_state(&self, key: &str, value: &str) -> Result<(), SkerryError> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
             "INSERT INTO app_state (key, value, updated_at)
@@ -734,7 +734,7 @@ impl SqliteStore {
              ON CONFLICT(key) DO UPDATE SET value = ?2, updated_at = CURRENT_TIMESTAMP",
             params![key, value],
         )
-        .map_err(|e| BrainError::Internal(format!("状态写入失败: {e}")))?;
+        .map_err(|e| SkerryError::Internal(format!("状态写入失败: {e}")))?;
         Ok(())
     }
 
@@ -873,7 +873,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 
 /// Type of filesystem change.
 #[derive(Debug, Clone, PartialEq)]
@@ -909,7 +909,7 @@ impl FileWatcher {
         vault_path: &Path,
         exclude_patterns: Vec<String>,
         debounce_ms: u64,
-    ) -> Result<Self, BrainError> {
+    ) -> Result<Self, SkerryError> {
         let (tx, rx) = mpsc::channel::<FileChangeEvent>(1024);
 
         let pending: Arc<Mutex<HashMap<PathBuf, PendingEvent>>> =
@@ -990,11 +990,11 @@ impl FileWatcher {
                 }
             }
         })
-        .map_err(|e| BrainError::Internal(format!("文件监控初始化失败: {e}")))?;
+        .map_err(|e| SkerryError::Internal(format!("文件监控初始化失败: {e}")))?;
 
         watcher
             .watch(vault_path, RecursiveMode::Recursive)
-            .map_err(|e| BrainError::Internal(format!("Vault 监控启动失败: {e}")))?;
+            .map_err(|e| SkerryError::Internal(format!("Vault 监控启动失败: {e}")))?;
 
         tracing::info!("文件监控启动: {:?}", vault_path);
 
@@ -1120,7 +1120,7 @@ use serde_json::Value;
 use std::time::Duration;
 
 use crate::config::QdrantConfig;
-use crate::error::BrainError;
+use crate::error::SkerryError;
 
 /// Qdrant vector store client (REST API).
 pub struct QdrantStore {
@@ -1159,11 +1159,11 @@ pub struct ChunkPayload {
 }
 
 impl QdrantStore {
-    pub fn new(config: &QdrantConfig) -> Result<Self, BrainError> {
+    pub fn new(config: &QdrantConfig) -> Result<Self, SkerryError> {
         let client = Client::builder()
             .timeout(Duration::from_secs(30))
             .build()
-            .map_err(|e| BrainError::QdrantError(format!("HTTP 客户端创建失败: {e}")))?;
+            .map_err(|e| SkerryError::QdrantError(format!("HTTP 客户端创建失败: {e}")))?;
 
         Ok(QdrantStore {
             client,
@@ -1184,7 +1184,7 @@ impl QdrantStore {
     }
 
     /// Create the collection if it does not exist.
-    pub async fn ensure_collection(&self) -> Result<(), BrainError> {
+    pub async fn ensure_collection(&self) -> Result<(), SkerryError> {
         let resp = self
             .client
             .get(format!(
@@ -1193,7 +1193,7 @@ impl QdrantStore {
             ))
             .send()
             .await
-            .map_err(|e| BrainError::QdrantError(format!("查询 collection 失败: {e}")))?;
+            .map_err(|e| SkerryError::QdrantError(format!("查询 collection 失败: {e}")))?;
 
         if resp.status().is_success() {
             return Ok(());
@@ -1234,14 +1234,14 @@ impl QdrantStore {
             .json(&body)
             .send()
             .await
-            .map_err(|e| BrainError::QdrantError(format!("创建 collection 失败: {e}")))?;
+            .map_err(|e| SkerryError::QdrantError(format!("创建 collection 失败: {e}")))?;
 
         tracing::info!("Qdrant collection 创建: {}", self.collection_name);
         Ok(())
     }
 
     /// Insert or update vector points.
-    pub async fn upsert_points(&self, points: Vec<VectorPoint>) -> Result<(), BrainError> {
+    pub async fn upsert_points(&self, points: Vec<VectorPoint>) -> Result<(), SkerryError> {
         if points.is_empty() {
             return Ok(());
         }
@@ -1276,7 +1276,7 @@ impl QdrantStore {
             .json(&body)
             .send()
             .await
-            .map_err(|e| BrainError::QdrantError(format!("Upsert 失败: {e}")))?;
+            .map_err(|e| SkerryError::QdrantError(format!("Upsert 失败: {e}")))?;
 
         Ok(())
     }
@@ -1287,7 +1287,7 @@ impl QdrantStore {
         query_vector: &[f32],
         top_k: usize,
         filter: Option<Value>,
-    ) -> Result<Vec<SearchResult>, BrainError> {
+    ) -> Result<Vec<SearchResult>, SkerryError> {
         #[derive(Serialize)]
         struct SearchReq {
             vector: Vec<f32>,
@@ -1313,7 +1313,7 @@ impl QdrantStore {
             .json(&body)
             .send()
             .await
-            .map_err(|e| BrainError::QdrantError(format!("搜索失败: {e}")))?;
+            .map_err(|e| SkerryError::QdrantError(format!("搜索失败: {e}")))?;
 
         #[derive(Deserialize)]
         struct SearchResp {
@@ -1329,7 +1329,7 @@ impl QdrantStore {
         let search_resp: SearchResp = resp
             .json()
             .await
-            .map_err(|e| BrainError::QdrantError(format!("响应解析失败: {e}")))?;
+            .map_err(|e| SkerryError::QdrantError(format!("响应解析失败: {e}")))?;
 
         Ok(search_resp
             .result
@@ -1343,7 +1343,7 @@ impl QdrantStore {
     }
 
     /// Delete points by ID.
-    pub async fn delete_points(&self, ids: &[String]) -> Result<(), BrainError> {
+    pub async fn delete_points(&self, ids: &[String]) -> Result<(), SkerryError> {
         if ids.is_empty() {
             return Ok(());
         }
@@ -1363,7 +1363,7 @@ impl QdrantStore {
             })
             .send()
             .await
-            .map_err(|e| BrainError::QdrantError(format!("删除失败: {e}")))?;
+            .map_err(|e| SkerryError::QdrantError(format!("删除失败: {e}")))?;
 
         Ok(())
     }
@@ -1414,13 +1414,13 @@ use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 use crate::config::EmbeddingConfig;
-use crate::error::BrainError;
+use crate::error::SkerryError;
 
 /// Unified interface for embedding text into vectors.
 #[async_trait]
 pub trait EmbeddingProvider: Send + Sync {
-    async fn embed_text(&self, text: &str) -> Result<Vec<f32>, BrainError>;
-    async fn embed_batch(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, BrainError>;
+    async fn embed_text(&self, text: &str) -> Result<Vec<f32>, SkerryError>;
+    async fn embed_batch(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, SkerryError>;
     fn dimensions(&self) -> usize;
 }
 
@@ -1453,7 +1453,7 @@ struct EmbeddingData {
 }
 
 impl OpenAiEmbedder {
-    pub fn new(config: &EmbeddingConfig) -> Result<Self, BrainError> {
+    pub fn new(config: &EmbeddingConfig) -> Result<Self, SkerryError> {
         let api_key = config
             .api_key_env
             .as_ref()
@@ -1464,7 +1464,7 @@ impl OpenAiEmbedder {
             .timeout(Duration::from_secs(30))
             .pool_max_idle_per_host(5)
             .build()
-            .map_err(|e| BrainError::EmbeddingError(format!("HTTP 客户端创建失败: {e}")))?;
+            .map_err(|e| SkerryError::EmbeddingError(format!("HTTP 客户端创建失败: {e}")))?;
 
         Ok(OpenAiEmbedder {
             client,
@@ -1482,7 +1482,7 @@ impl OpenAiEmbedder {
     async fn embed_batch_inner(
         &self,
         texts: &[String],
-    ) -> Result<Vec<Vec<f32>>, BrainError> {
+    ) -> Result<Vec<Vec<f32>>, SkerryError> {
         let request = EmbeddingRequest {
             model: self.model.clone(),
             input: texts.to_vec(),
@@ -1506,7 +1506,7 @@ impl OpenAiEmbedder {
             match resp {
                 Ok(r) if r.status().is_success() => {
                     let body: EmbeddingResponse = r.json().await.map_err(|e| {
-                        BrainError::EmbeddingError(format!("响应解析失败: {e}"))
+                        SkerryError::EmbeddingError(format!("响应解析失败: {e}"))
                     })?;
                     let mut data = body.data;
                     data.sort_by_key(|d| d.index);
@@ -1515,12 +1515,12 @@ impl OpenAiEmbedder {
                 Ok(r) => {
                     let status = r.status();
                     let text = r.text().await.unwrap_or_default();
-                    last_err = Some(BrainError::EmbeddingError(format!(
+                    last_err = Some(SkerryError::EmbeddingError(format!(
                         "API 错误 {status}: {text}"
                     )));
                 }
                 Err(e) => {
-                    last_err = Some(BrainError::EmbeddingError(format!(
+                    last_err = Some(SkerryError::EmbeddingError(format!(
                         "请求失败: {e}"
                     )));
                 }
@@ -1528,22 +1528,22 @@ impl OpenAiEmbedder {
         }
 
         Err(last_err.unwrap_or_else(|| {
-            BrainError::EmbeddingError("重试耗尽".to_string())
+            SkerryError::EmbeddingError("重试耗尽".to_string())
         }))
     }
 }
 
 #[async_trait]
 impl EmbeddingProvider for OpenAiEmbedder {
-    async fn embed_text(&self, text: &str) -> Result<Vec<f32>, BrainError> {
+    async fn embed_text(&self, text: &str) -> Result<Vec<f32>, SkerryError> {
         let results = self.embed_batch_inner(&[text.to_string()]).await?;
         results
             .into_iter()
             .next()
-            .ok_or_else(|| BrainError::EmbeddingError("空响应".to_string()))
+            .ok_or_else(|| SkerryError::EmbeddingError("空响应".to_string()))
     }
 
-    async fn embed_batch(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, BrainError> {
+    async fn embed_batch(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, SkerryError> {
         let mut results = Vec::with_capacity(texts.len());
         for chunk in texts.chunks(self.batch_size) {
             let batch = self.embed_batch_inner(chunk).await?;
@@ -1577,11 +1577,11 @@ struct OllamaEmbedResponse {
 }
 
 impl OllamaEmbedder {
-    pub fn new(config: &EmbeddingConfig) -> Result<Self, BrainError> {
+    pub fn new(config: &EmbeddingConfig) -> Result<Self, SkerryError> {
         let client = Client::builder()
             .timeout(Duration::from_secs(60))
             .build()
-            .map_err(|e| BrainError::EmbeddingError(format!("HTTP 客户端创建失败: {e}")))?;
+            .map_err(|e| SkerryError::EmbeddingError(format!("HTTP 客户端创建失败: {e}")))?;
 
         Ok(OllamaEmbedder {
             client,
@@ -1596,7 +1596,7 @@ impl OllamaEmbedder {
 
 #[async_trait]
 impl EmbeddingProvider for OllamaEmbedder {
-    async fn embed_text(&self, text: &str) -> Result<Vec<f32>, BrainError> {
+    async fn embed_text(&self, text: &str) -> Result<Vec<f32>, SkerryError> {
         let request = OllamaEmbedRequest {
             model: self.model.clone(),
             input: text.to_string(),
@@ -1608,19 +1608,19 @@ impl EmbeddingProvider for OllamaEmbedder {
             .json(&request)
             .send()
             .await
-            .map_err(|e| BrainError::EmbeddingError(format!("Ollama 请求失败: {e}")))?;
+            .map_err(|e| SkerryError::EmbeddingError(format!("Ollama 请求失败: {e}")))?;
 
         let resp: OllamaEmbedResponse = response.json().await.map_err(|e| {
-            BrainError::EmbeddingError(format!("Ollama 响应解析失败: {e}"))
+            SkerryError::EmbeddingError(format!("Ollama 响应解析失败: {e}"))
         })?;
 
         resp.embeddings
             .into_iter()
             .next()
-            .ok_or_else(|| BrainError::EmbeddingError("Ollama 空响应".to_string()))
+            .ok_or_else(|| SkerryError::EmbeddingError("Ollama 空响应".to_string()))
     }
 
-    async fn embed_batch(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, BrainError> {
+    async fn embed_batch(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, SkerryError> {
         let mut results = Vec::with_capacity(texts.len());
         for text in texts {
             results.push(self.embed_text(text).await?);
@@ -1638,11 +1638,11 @@ impl EmbeddingProvider for OllamaEmbedder {
 pub struct EmbeddingFactory;
 
 impl EmbeddingFactory {
-    pub fn create(config: &EmbeddingConfig) -> Result<Box<dyn EmbeddingProvider>, BrainError> {
+    pub fn create(config: &EmbeddingConfig) -> Result<Box<dyn EmbeddingProvider>, SkerryError> {
         match config.provider.as_str() {
             "openai" => Ok(Box::new(OpenAiEmbedder::new(config)?)),
             "ollama" => Ok(Box::new(OllamaEmbedder::new(config)?)),
-            other => Err(BrainError::ConfigError(format!(
+            other => Err(SkerryError::ConfigError(format!(
                 "未知的 Embedding provider: {other}"
             ))),
         }
@@ -1696,7 +1696,7 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 
 use crate::config::LlmConfig;
-use crate::error::BrainError;
+use crate::error::SkerryError;
 
 /// A single chat message.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1738,15 +1738,15 @@ pub struct StreamChunk {
 /// Unified LLM interface.
 #[async_trait]
 pub trait LlmProvider: Send + Sync {
-    async fn chat(&self, messages: &[ChatMessage]) -> Result<ChatResponse, BrainError>;
+    async fn chat(&self, messages: &[ChatMessage]) -> Result<ChatResponse, SkerryError>;
 
     async fn chat_stream(
         &self,
         messages: &[ChatMessage],
-    ) -> Result<mpsc::Receiver<StreamChunk>, BrainError>;
+    ) -> Result<mpsc::Receiver<StreamChunk>, SkerryError>;
 
     /// Convenience: single user message → text.
-    async fn generate(&self, prompt: &str) -> Result<String, BrainError> {
+    async fn generate(&self, prompt: &str) -> Result<String, SkerryError> {
         let messages = vec![ChatMessage {
             role: MessageRole::User,
             content: prompt.to_string(),
@@ -1827,7 +1827,7 @@ fn role_to_string(role: &MessageRole) -> String {
 }
 
 impl OpenAiProvider {
-    pub fn new(config: &LlmConfig) -> Result<Self, BrainError> {
+    pub fn new(config: &LlmConfig) -> Result<Self, SkerryError> {
         let api_key = config
             .api_key_env
             .as_ref()
@@ -1838,7 +1838,7 @@ impl OpenAiProvider {
             .timeout(Duration::from_secs(60))
             .build()
             .map_err(|e| {
-                BrainError::LlmApiError {
+                SkerryError::LlmApiError {
                     provider: "openai".to_string(),
                     detail: format!("HTTP 客户端创建失败: {e}"),
                 }
@@ -1860,7 +1860,7 @@ impl OpenAiProvider {
 
 #[async_trait]
 impl LlmProvider for OpenAiProvider {
-    async fn chat(&self, messages: &[ChatMessage]) -> Result<ChatResponse, BrainError> {
+    async fn chat(&self, messages: &[ChatMessage]) -> Result<ChatResponse, SkerryError> {
         let request = OpenAiChatRequest {
             model: self.model.clone(),
             messages: messages
@@ -1882,7 +1882,7 @@ impl LlmProvider for OpenAiProvider {
             .json(&request)
             .send()
             .await
-            .map_err(|e| BrainError::LlmApiError {
+            .map_err(|e| SkerryError::LlmApiError {
                 provider: "openai".to_string(),
                 detail: format!("请求失败: {e}"),
             })?;
@@ -1890,21 +1890,21 @@ impl LlmProvider for OpenAiProvider {
         if !response.status().is_success() {
             let status = response.status();
             let body = response.text().await.unwrap_or_default();
-            return Err(BrainError::LlmApiError {
+            return Err(SkerryError::LlmApiError {
                 provider: "openai".to_string(),
                 detail: format!("API 错误 {status}: {body}"),
             });
         }
 
         let resp: OpenAiChatResponse = response.json().await.map_err(|e| {
-            BrainError::LlmApiError {
+            SkerryError::LlmApiError {
                 provider: "openai".to_string(),
                 detail: format!("响应解析失败: {e}"),
             }
         })?;
 
         let choice = resp.choices.into_iter().next().ok_or_else(|| {
-            BrainError::LlmApiError {
+            SkerryError::LlmApiError {
                 provider: "openai".to_string(),
                 detail: "空响应".to_string(),
             }
@@ -1924,7 +1924,7 @@ impl LlmProvider for OpenAiProvider {
     async fn chat_stream(
         &self,
         messages: &[ChatMessage],
-    ) -> Result<mpsc::Receiver<StreamChunk>, BrainError> {
+    ) -> Result<mpsc::Receiver<StreamChunk>, SkerryError> {
         let (tx, rx) = mpsc::channel(64);
 
         let request = OpenAiChatRequest {
@@ -2021,11 +2021,11 @@ pub struct OllamaProvider {
 }
 
 impl OllamaProvider {
-    pub fn new(config: &LlmConfig) -> Result<Self, BrainError> {
+    pub fn new(config: &LlmConfig) -> Result<Self, SkerryError> {
         let client = Client::builder()
             .timeout(Duration::from_secs(120))
             .build()
-            .map_err(|e| BrainError::LlmApiError {
+            .map_err(|e| SkerryError::LlmApiError {
                 provider: "ollama".to_string(),
                 detail: format!("HTTP 客户端创建失败: {e}"),
             })?;
@@ -2043,7 +2043,7 @@ impl OllamaProvider {
 
 #[async_trait]
 impl LlmProvider for OllamaProvider {
-    async fn chat(&self, messages: &[ChatMessage]) -> Result<ChatResponse, BrainError> {
+    async fn chat(&self, messages: &[ChatMessage]) -> Result<ChatResponse, SkerryError> {
         #[derive(Serialize)]
         struct Req {
             model: String,
@@ -2069,7 +2069,7 @@ impl LlmProvider for OllamaProvider {
             .json(&request)
             .send()
             .await
-            .map_err(|e| BrainError::LlmApiError {
+            .map_err(|e| SkerryError::LlmApiError {
                 provider: "ollama".to_string(),
                 detail: format!("请求失败: {e}"),
             })?;
@@ -2080,7 +2080,7 @@ impl LlmProvider for OllamaProvider {
             model: String,
         }
 
-        let resp: Resp = response.json().await.map_err(|e| BrainError::LlmApiError {
+        let resp: Resp = response.json().await.map_err(|e| SkerryError::LlmApiError {
             provider: "ollama".to_string(),
             detail: format!("响应解析失败: {e}"),
         })?;
@@ -2099,7 +2099,7 @@ impl LlmProvider for OllamaProvider {
     async fn chat_stream(
         &self,
         messages: &[ChatMessage],
-    ) -> Result<mpsc::Receiver<StreamChunk>, BrainError> {
+    ) -> Result<mpsc::Receiver<StreamChunk>, SkerryError> {
         // Simplified: get full response then send as single chunk
         let (tx, rx) = mpsc::channel(4);
         let response = self.chat(messages).await?;
@@ -2118,11 +2118,11 @@ impl LlmProvider for OllamaProvider {
 pub struct LlmClientFactory;
 
 impl LlmClientFactory {
-    pub fn create(config: &LlmConfig) -> Result<Box<dyn LlmProvider>, BrainError> {
+    pub fn create(config: &LlmConfig) -> Result<Box<dyn LlmProvider>, SkerryError> {
         match config.provider.as_str() {
             "openai" => Ok(Box::new(OpenAiProvider::new(config)?)),
             "ollama" => Ok(Box::new(OllamaProvider::new(config)?)),
-            other => Err(BrainError::ConfigError(format!(
+            other => Err(SkerryError::ConfigError(format!(
                 "未知的 LLM provider: {other}"
             ))),
         }
@@ -2209,7 +2209,7 @@ use tantivy::query::{BooleanQuery, Occur, QueryParser, TermQuery};
 use tantivy::schema::*;
 use tantivy::{doc, Index, IndexReader, IndexWriter, ReloadPolicy, Term};
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 
 /// Field references for the Tantivy schema.
 struct FieldMap {
@@ -2288,17 +2288,17 @@ impl TantivyIndex {
     }
 
     /// Open or create the index at `index_path`.
-    pub fn new(index_path: &Path) -> Result<Self, BrainError> {
+    pub fn new(index_path: &Path) -> Result<Self, SkerryError> {
         let (schema, fields) = Self::build_schema();
 
         std::fs::create_dir_all(index_path)?;
 
         let index = if index_path.join("meta.json").exists() {
             Index::open_in_dir(index_path)
-                .map_err(|e| BrainError::SearchError(format!("索引打开失败: {e}")))?
+                .map_err(|e| SkerryError::SearchError(format!("索引打开失败: {e}")))?
         } else {
             Index::create_in_dir(index_path, schema.clone())
-                .map_err(|e| BrainError::SearchError(format!("索引创建失败: {e}")))?
+                .map_err(|e| SkerryError::SearchError(format!("索引创建失败: {e}")))?
         };
 
         // Register jieba tokenizer
@@ -2309,13 +2309,13 @@ impl TantivyIndex {
 
         let writer = index
             .writer(50_000_000)
-            .map_err(|e| BrainError::SearchError(format!("Writer 创建失败: {e}")))?;
+            .map_err(|e| SkerryError::SearchError(format!("Writer 创建失败: {e}")))?;
 
         let reader = index
             .reader_builder()
             .reload_policy(ReloadPolicy::OnCommitWithDelay)
             .try_into()
-            .map_err(|e| BrainError::SearchError(format!("Reader 创建失败: {e}")))?;
+            .map_err(|e| SkerryError::SearchError(format!("Reader 创建失败: {e}")))?;
 
         Ok(TantivyIndex {
             index,
@@ -2326,7 +2326,7 @@ impl TantivyIndex {
     }
 
     /// Add a document to the index.
-    pub fn add_document(&self, note: &NoteDocument) -> Result<(), BrainError> {
+    pub fn add_document(&self, note: &NoteDocument) -> Result<(), SkerryError> {
         let mut tantivy_doc = doc!(
             self.fields.title => note.title.clone(),
             self.fields.content => note.content.clone(),
@@ -2343,19 +2343,19 @@ impl TantivyIndex {
                 self.fields.path => note.path.clone(),
                 self.fields.tags => note.tags.join(" "),
             ))
-            .map_err(|e| BrainError::SearchError(format!("文档添加失败: {e}")))?;
+            .map_err(|e| SkerryError::SearchError(format!("文档添加失败: {e}")))?;
         Ok(())
     }
 
     /// Update a document (delete old + add new).
-    pub fn update_document(&self, note: &NoteDocument) -> Result<(), BrainError> {
+    pub fn update_document(&self, note: &NoteDocument) -> Result<(), SkerryError> {
         self.delete_document(&note.path)?;
         self.add_document(note)?;
         Ok(())
     }
 
     /// Delete a document by path.
-    pub fn delete_document(&self, path: &str) -> Result<(), BrainError> {
+    pub fn delete_document(&self, path: &str) -> Result<(), SkerryError> {
         let term = Term::from_field_text(self.fields.path, path);
         let writer = self.writer.lock().unwrap();
         writer.delete_term(term);
@@ -2363,14 +2363,14 @@ impl TantivyIndex {
     }
 
     /// Commit pending changes and reload the reader.
-    pub fn commit(&self) -> Result<(), BrainError> {
+    pub fn commit(&self) -> Result<(), SkerryError> {
         let mut writer = self.writer.lock().unwrap();
         writer
             .commit()
-            .map_err(|e| BrainError::SearchError(format!("提交失败: {e}")))?;
+            .map_err(|e| SkerryError::SearchError(format!("提交失败: {e}")))?;
         self.reader
             .reload()
-            .map_err(|e| BrainError::SearchError(format!("Reader 刷新失败: {e}")))?;
+            .map_err(|e| SkerryError::SearchError(format!("Reader 刷新失败: {e}")))?;
         Ok(())
     }
 
@@ -2378,7 +2378,7 @@ impl TantivyIndex {
     pub fn search(
         &self,
         params: &SearchParams,
-    ) -> Result<Vec<TantivySearchResult>, BrainError> {
+    ) -> Result<Vec<TantivySearchResult>, SkerryError> {
         let searcher = self.reader.searcher();
 
         let query_parser = QueryParser::for_index(
@@ -2388,7 +2388,7 @@ impl TantivyIndex {
 
         let text_query = query_parser
             .parse_query(&params.query)
-            .map_err(|e| BrainError::SearchError(format!("查询解析失败: {e}")))?;
+            .map_err(|e| SkerryError::SearchError(format!("查询解析失败: {e}")))?;
 
         // Build combined query with optional tag filter
         let final_query: Box<dyn tantivy::query::Query> =
@@ -2410,13 +2410,13 @@ impl TantivyIndex {
 
         let top_docs = searcher
             .search(&*final_query, &TopDocs::with_limit(params.top_k))
-            .map_err(|e| BrainError::SearchError(format!("搜索执行失败: {e}")))?;
+            .map_err(|e| SkerryError::SearchError(format!("搜索执行失败: {e}")))?;
 
         let mut results = Vec::new();
         for (score, doc_address) in top_docs {
             let doc: TantivyDocument = searcher
                 .doc(doc_address)
-                .map_err(|e| BrainError::SearchError(format!("文档获取失败: {e}")))?;
+                .map_err(|e| SkerryError::SearchError(format!("文档获取失败: {e}")))?;
 
             let path = doc
                 .get_first(self.fields.path)
@@ -2670,12 +2670,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "obsidian_brain=info,tower_http=info".into()),
+                .unwrap_or_else(|_| "skerry=info,tower_http=info".into()),
         )
         .with(tracing_subscriber::fmt::layer())
         .init();
 
-    tracing::info!("ObsidianBrain 启动中...");
+    tracing::info!("Skerry 启动中...");
 
     // 2. Load config
     let config = AppConfig::load().unwrap_or_else(|e| {
@@ -2795,7 +2795,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 
-    tracing::info!("ObsidianBrain 已关闭");
+    tracing::info!("Skerry 已关闭");
     Ok(())
 }
 

@@ -20,7 +20,6 @@ import {
   getDisplayProgress,
   mergeBookState,
   migrateFromLegacy,
-  parseProgressMap,
   serializeProgressMap,
   setLastFile,
   mergeProgressStates,
@@ -29,6 +28,7 @@ import {
   type BookProgressState,
   type FileProgress,
 } from '../utils/readerProgress.ts'
+import { loadSkerryReaderProgress, READER_PROGRESS_KEY } from '../utils/skerryStorage.ts'
 
 export interface BookshelfDeps {
   load: () => Promise<ReaderBook[]>
@@ -235,7 +235,7 @@ export function createBookshelf(deps: BookshelfDeps): Bookshelf {
 
 // ── app-wide singleton ────────────────────────────────────────────────
 
-const PROGRESS_KEY = 'obsidian-brain:reader-progress'
+const PROGRESS_KEY = READER_PROGRESS_KEY
 
 let singleton: Bookshelf | null = null
 
@@ -256,11 +256,11 @@ export function useBookshelf(): Bookshelf {
         throw new Error(res.error?.message || '书架保存失败')
       }
     },
-    loadProgress: () => parseProgressMap(localStorage.getItem(PROGRESS_KEY)),
+    loadProgress: () => loadSkerryReaderProgress(localStorage),
     saveProgress: (map) => {
       try {
         const raw = localStorage.getItem(PROGRESS_KEY)
-        const backupKey = `${PROGRESS_KEY}:legacy-backup`
+        const backupKey = `${PROGRESS_KEY}:recovery-backup`
         if (raw && !localStorage.getItem(backupKey)) localStorage.setItem(backupKey, raw)
         localStorage.setItem(PROGRESS_KEY, serializeProgressMap(map))
       } catch (e) {

@@ -2,8 +2,8 @@
   <div class="sidebar" :class="{ collapsed: isCollapsed }">
     <!-- Logo -->
     <div class="logo-section">
-      <img class="logo-mark" src="/favicon.svg" alt="" aria-hidden="true" />
-      <span class="logo-name" :aria-hidden="isCollapsed ? true : undefined">ObsidianBrain</span>
+      <img class="logo-mark" src="/skerry-icon-64.png" alt="" aria-hidden="true" />
+      <span class="logo-name" :aria-hidden="isCollapsed ? true : undefined">Skerry</span>
     </div>
 
     <!-- Navigation -->
@@ -171,7 +171,7 @@ function isActive(path: string) {
   flex-shrink: 0;
   border-radius: 9px;
   object-fit: cover;
-  box-shadow: 0 5px 14px color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: 0 5px 14px rgba(46, 43, 38, .14);
 }
 
 .logo-name {

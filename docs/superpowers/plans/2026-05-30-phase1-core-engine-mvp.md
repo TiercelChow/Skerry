@@ -264,7 +264,7 @@ pub trait ToolHandler: Send + Sync {
     fn name(&self) -> &str;
     fn description(&self) -> &str;
     fn input_schema(&self) -> Value;  // JSON Schema
-    async fn handle(&self, args: Value, ctx: &AppContext) -> Result<Value, BrainError>;
+    async fn handle(&self, args: Value, ctx: &AppContext) -> Result<Value, SkerryError>;
 }
 
 pub struct ToolDefinition {

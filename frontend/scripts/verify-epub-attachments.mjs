@@ -436,7 +436,7 @@ try {
     })
     await page.waitForFunction(() => {
       const states = JSON.parse(
-        localStorage.getItem('obsidian-brain:reader-progress') || '{}',
+        localStorage.getItem('skerry:reader-progress') || '{}',
       )
       return (
         Math.abs(

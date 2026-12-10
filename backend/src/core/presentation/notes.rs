@@ -9,7 +9,7 @@ pub struct PresentationSourceNote {
     pub version: String,
 }
 
-pub(super) fn validate_notes(field: &str, slide: &PresentationSlide) -> Result<(), BrainError> {
+pub(super) fn validate_notes(field: &str, slide: &PresentationSlide) -> Result<(), SkerryError> {
     validate_text(
         &format!("{field}.speaker_notes"),
         &slide.speaker_notes,

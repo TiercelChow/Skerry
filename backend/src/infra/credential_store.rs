@@ -7,15 +7,15 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::Mutex as AsyncMutex;
 use zeroize::Zeroizing;
 
-use crate::error::BrainError;
+use crate::error::SkerryError;
 
 pub(crate) const LOCAL_FILE: &str = "local_file";
 pub(crate) type ProviderSecret = Arc<Zeroizing<String>>;
 
 pub trait ProviderCredentialStore: Send + Sync {
-    fn get(&self, provider_id: &str) -> Result<Option<String>, BrainError>;
-    fn set(&self, provider_id: &str, secret: &str) -> Result<(), BrainError>;
-    fn delete(&self, provider_id: &str) -> Result<(), BrainError>;
+    fn get(&self, provider_id: &str) -> Result<Option<String>, SkerryError>;
+    fn set(&self, provider_id: &str, secret: &str) -> Result<(), SkerryError>;
+    fn delete(&self, provider_id: &str) -> Result<(), SkerryError>;
 }
 
 pub struct LocalProviderCredentialStore {
@@ -24,7 +24,7 @@ pub struct LocalProviderCredentialStore {
 
 impl LocalProviderCredentialStore {
     pub fn for_database(database: &Path) -> Self {
-        let path = if database.file_name().is_some_and(|name| name == "brain.db") {
+        let path = if database.file_name().is_some_and(|name| name == "skerry.db") {
             database.with_file_name("model-credentials.json")
         } else {
             database.with_extension("model-credentials.json")
@@ -32,21 +32,21 @@ impl LocalProviderCredentialStore {
         Self { path }
     }
 
-    fn load(&self) -> Result<BTreeMap<String, String>, BrainError> {
+    fn load(&self) -> Result<BTreeMap<String, String>, SkerryError> {
         let bytes = match fs::read(&self.path) {
             Ok(bytes) => Zeroizing::new(bytes),
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(BTreeMap::new()),
             Err(error) => return Err(error.into()),
         };
         serde_json::from_slice(&bytes).map_err(|_| {
-            BrainError::KnowledgeValidation(format!(
+            SkerryError::KnowledgeValidation(format!(
                 "模型凭据文件格式有误，请检查 {}",
                 self.path.display()
             ))
         })
     }
 
-    fn update(&self, provider_id: &str, secret: Option<&str>) -> Result<(), BrainError> {
+    fn update(&self, provider_id: &str, secret: Option<&str>) -> Result<(), SkerryError> {
         let parent = self
             .path
             .parent()
@@ -79,7 +79,7 @@ impl LocalProviderCredentialStore {
                 .set_permissions(fs::Permissions::from_mode(0o600))?;
         }
         serde_json::to_writer_pretty(&mut pending, &entries)
-            .map_err(|_| BrainError::Internal("无法写入模型凭据文件".into()))?;
+            .map_err(|_| SkerryError::Internal("无法写入模型凭据文件".into()))?;
         pending.write_all(b"\n")?;
         pending.as_file().sync_all()?;
         pending.persist(&self.path).map_err(|error| error.error)?;
@@ -88,21 +88,21 @@ impl LocalProviderCredentialStore {
 }
 
 impl ProviderCredentialStore for LocalProviderCredentialStore {
-    fn get(&self, provider_id: &str) -> Result<Option<String>, BrainError> {
+    fn get(&self, provider_id: &str) -> Result<Option<String>, SkerryError> {
         Ok(self
             .load()?
             .remove(provider_id)
             .filter(|secret| !secret.trim().is_empty()))
     }
 
-    fn set(&self, provider_id: &str, secret: &str) -> Result<(), BrainError> {
+    fn set(&self, provider_id: &str, secret: &str) -> Result<(), SkerryError> {
         if secret.trim().is_empty() {
-            return Err(BrainError::KnowledgeValidation("API Key 不能为空".into()));
+            return Err(SkerryError::KnowledgeValidation("API Key 不能为空".into()));
         }
         self.update(provider_id, Some(secret))
     }
 
-    fn delete(&self, provider_id: &str) -> Result<(), BrainError> {
+    fn delete(&self, provider_id: &str) -> Result<(), SkerryError> {
         self.update(provider_id, None)
     }
 }
@@ -123,11 +123,11 @@ impl ProcessCredentials {
     pub(crate) fn provider(
         &self,
         id: &str,
-    ) -> Result<Arc<AsyncMutex<ProviderCredentials>>, BrainError> {
+    ) -> Result<Arc<AsyncMutex<ProviderCredentials>>, SkerryError> {
         let mut entries = self
             .entries
             .lock()
-            .map_err(|_| BrainError::Internal("模型凭据暂不可用，请重启本地服务".into()))?;
+            .map_err(|_| SkerryError::Internal("模型凭据暂不可用，请重启本地服务".into()))?;
         Ok(entries
             .entry(id.into())
             .or_insert_with(|| {
@@ -151,7 +151,7 @@ impl ProviderCredentials {
     pub(crate) async fn read(
         &mut self,
         revision: i64,
-    ) -> Result<Option<ProviderSecret>, BrainError> {
+    ) -> Result<Option<ProviderSecret>, SkerryError> {
         if let Some((_, secret)) = self.cached.as_ref().filter(|(saved, _)| *saved == revision) {
             return Ok(Some(secret.clone()));
         }
@@ -159,14 +159,14 @@ impl ProviderCredentials {
         let id = self.id.clone();
         let secret = tokio::task::spawn_blocking(move || store.get(&id))
             .await
-            .map_err(|_| BrainError::Internal("读取模型凭据的进程内任务意外结束".into()))??
+            .map_err(|_| SkerryError::Internal("读取模型凭据的进程内任务意外结束".into()))??
             .filter(|value| !value.trim().is_empty())
             .map(|value| Arc::new(Zeroizing::new(value)));
         self.remember(revision, secret.clone());
         Ok(secret)
     }
 
-    async fn write(&mut self, secret: Option<ProviderSecret>) -> Result<(), BrainError> {
+    async fn write(&mut self, secret: Option<ProviderSecret>) -> Result<(), SkerryError> {
         self.cached = None;
         let store = self.store.clone();
         let id = self.id.clone();
@@ -175,15 +175,15 @@ impl ProviderCredentials {
             None => store.delete(&id),
         })
         .await
-        .map_err(|_| BrainError::Internal("写入模型凭据的进程内任务意外结束".into()))?
+        .map_err(|_| SkerryError::Internal("写入模型凭据的进程内任务意外结束".into()))?
     }
 
     pub(crate) async fn update<R>(
         &mut self,
         previous: Option<ProviderSecret>,
         next: Option<ProviderSecret>,
-        save_metadata: impl FnOnce() -> Result<R, BrainError>,
-    ) -> Result<R, BrainError> {
+        save_metadata: impl FnOnce() -> Result<R, SkerryError>,
+    ) -> Result<R, SkerryError> {
         let changed =
             previous.as_ref().map(|key| key.as_str()) != next.as_ref().map(|key| key.as_str());
         if changed {
@@ -192,7 +192,7 @@ impl ProviderCredentials {
         let result = save_metadata();
         if changed && result.is_err() {
             self.write(previous).await.map_err(|error| {
-                BrainError::Internal(format!(
+                SkerryError::Internal(format!(
                     "保存供应商配置失败，恢复原有模型凭据也失败：{error}"
                 ))
             })?;
@@ -215,11 +215,11 @@ pub mod tests {
     }
 
     impl ProviderCredentialStore for MemoryProviderCredentialStore {
-        fn get(&self, provider_id: &str) -> Result<Option<String>, BrainError> {
+        fn get(&self, provider_id: &str) -> Result<Option<String>, SkerryError> {
             Ok(self.values.lock().unwrap().get(provider_id).cloned())
         }
 
-        fn set(&self, provider_id: &str, secret: &str) -> Result<(), BrainError> {
+        fn set(&self, provider_id: &str, secret: &str) -> Result<(), SkerryError> {
             self.values
                 .lock()
                 .unwrap()
@@ -227,7 +227,7 @@ pub mod tests {
             Ok(())
         }
 
-        fn delete(&self, provider_id: &str) -> Result<(), BrainError> {
+        fn delete(&self, provider_id: &str) -> Result<(), SkerryError> {
             self.values.lock().unwrap().remove(provider_id);
             Ok(())
         }
@@ -236,7 +236,7 @@ pub mod tests {
     #[test]
     fn test_local_credential_store_keeps_one_file_and_removes_only_the_selected_key() {
         let dir = tempfile::tempdir().unwrap();
-        let database = dir.path().join("brain.db");
+        let database = dir.path().join("skerry.db");
         let store = LocalProviderCredentialStore::for_database(&database);
         assert!(store.get("one").unwrap().is_none());
         std::thread::scope(|scope| {
@@ -262,7 +262,7 @@ pub mod tests {
     #[test]
     fn test_local_credential_store_preserves_malformed_files_and_hides_their_content() {
         let dir = tempfile::tempdir().unwrap();
-        let store = LocalProviderCredentialStore::for_database(&dir.path().join("brain.db"));
+        let store = LocalProviderCredentialStore::for_database(&dir.path().join("skerry.db"));
         fs::write(&store.path, "\"malformed-private-value\"").unwrap();
         let error = store.set("one", "test-key").unwrap_err().to_string();
         assert!(error.contains("模型凭据文件格式有误"));
@@ -285,10 +285,10 @@ pub mod tests {
             .update(
                 previous,
                 Some(Arc::new(Zeroizing::new("next".into()))),
-                || Err::<(), _>(BrainError::KnowledgeConflict("配置已变化".into())),
+                || Err::<(), _>(SkerryError::KnowledgeConflict("配置已变化".into())),
             )
             .await;
-        assert!(matches!(result, Err(BrainError::KnowledgeConflict(_))));
+        assert!(matches!(result, Err(SkerryError::KnowledgeConflict(_))));
         assert_eq!(store.get("provider").unwrap().as_deref(), Some("original"));
     }
 }

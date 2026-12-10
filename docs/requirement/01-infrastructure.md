@@ -13,7 +13,7 @@
 
 ### 1.1 定位
 
-基础设施层是 ObsidianBrain 系统的底座，为上层核心服务层（Memory Service、Timeline Service、CodeRepo Service、Book Wiki Service、Task Service）和 API 层提供通用的技术支撑能力。它不包含业务逻辑，而是封装所有与外部系统、存储、IO 相关的交互细节。
+基础设施层是 Skerry 系统的底座，为上层核心服务层（Memory Service、Timeline Service、CodeRepo Service、Book Wiki Service、Task Service）和 API 层提供通用的技术支撑能力。它不包含业务逻辑，而是封装所有与外部系统、存储、IO 相关的交互细节。
 
 ### 1.2 职责范围
 
@@ -73,13 +73,13 @@
 
 #### FR-C02 多环境配置
 
-支持通过环境变量 `OBSIDIANBRAIN_ENV` 或命令行参数 `--env` 切换配置环境：
+支持通过环境变量 `SKERRY_ENV` 或命令行参数 `--env` 切换配置环境：
 
 - `default`：默认配置（`config/default.toml`）
 - `dev`：开发环境（`config/dev.toml`），加载更详细的日志
 - `prod`：生产环境（`config/prod.toml`），关闭 debug 日志
 
-多环境配置采用层叠覆盖策略：先加载 `default.toml`，再加载环境特定文件覆盖。环境变量 `OBSIDIANBRAIN_*` 可进一步覆盖文件配置。
+多环境配置采用层叠覆盖策略：先加载 `default.toml`，再加载环境特定文件覆盖。环境变量 `SKERRY_*` 可进一步覆盖文件配置。
 
 #### FR-C03 配置热重载
 
@@ -116,7 +116,7 @@ API Key 等敏感信息不直接写入配置文件，而是通过环境变量名
 
 #### FR-S01 Schema 初始化与迁移
 
-系统使用内嵌的 SQLite 数据库（`./data/brain.db`）存储结构化元数据。需提供：
+系统使用内嵌的 SQLite 数据库（`./data/skerry.db`）存储结构化元数据。需提供：
 
 - **自动建表**：首次启动时自动创建所有必要的表
 - **Schema 迁移**：支持版本化的 Schema 迁移机制，每次启动时检查并执行待执行的迁移
@@ -172,14 +172,14 @@ API Key 等敏感信息不直接写入配置文件，而是通过环境变量名
 - 支持全局日志级别配置（trace / debug / info / warn / error）
 - 支持按模块设置不同日志级别，例如：
   ```
-  RUST_LOG=obsidianbrain=info,obsidianbrain::infra::obsidian_client=debug
+  RUST_LOG=skerry=info,skerry::infra::obsidian_client=debug
   ```
 - 支持运行时动态调整日志级别（通过配置热重载或 `SIGHUP` 信号）
 
 #### FR-L03 日志输出目标
 
 - **控制台**：始终输出（开发调试用）
-- **文件**：可选输出到 `./data/obsidianbrain.log`
+- **文件**：可选输出到 `./data/skerry.log`
 - 日志文件支持轮转（rolling）：
   - 单文件最大 10MB
   - 保留最近 5 个历史文件
@@ -301,7 +301,7 @@ API Key 等敏感信息不直接写入配置文件，而是通过环境变量名
 
 ### US-01 首次部署启动
 
-> **作为**一名新用户，**我希望**启动 ObsidianBrain 后自动连接到 Obsidian，**以便**快速开始使用。
+> **作为**一名新用户，**我希望**启动 Skerry 后自动连接到 Obsidian，**以便**快速开始使用。
 
 **验收条件**：
 1. 确保 Obsidian 已运行且 Local REST API 插件已启用
@@ -485,7 +485,7 @@ pub trait LlmClient: Send + Sync {
 
 | 编号 | 约束 | 说明 |
 |------|------|------|
-| CON-01 | 单进程部署 | 整个 ObsidianBrain 运行为单个 Rust 进程，不使用多进程架构 |
+| CON-01 | 单进程部署 | 整个 Skerry 运行为单个 Rust 进程，不使用多进程架构 |
 | CON-02 | 本地运行 | 所有组件运行在用户本地机器上，不依赖云服务（LLM API 除外） |
 | CON-03 | Rust 语言 | 全部使用 Rust 实现，不引入 FFI 依赖 |
 | CON-04 | SQLite 单连接 | SQLite 使用单连接模式，不支持多进程并发写入 |

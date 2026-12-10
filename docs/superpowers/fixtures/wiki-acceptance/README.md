@@ -9,9 +9,9 @@
 在仓库根目录用现有构建启动验收实例。脚本使用固定的本机端口 `19988`，需要先确认它空闲。
 
 ```bash
-WIKI_ACCEPTANCE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/obsidianbrain-wiki-acceptance.XXXXXX")
+WIKI_ACCEPTANCE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/skerry-wiki-acceptance.XXXXXX")
 echo "$WIKI_ACCEPTANCE_DIR"
-OBRAIN_DATA_DIR="$WIKI_ACCEPTANCE_DIR" backend/target/debug/obsidian-brain start --foreground --host 127.0.0.1 --port 19988
+SKERRY_DATA_DIR="$WIKI_ACCEPTANCE_DIR" backend/target/debug/skerry start --foreground --host 127.0.0.1 --port 19988
 ```
 
 在另一个终端把下文的 `$WIKI_ACCEPTANCE_DIR` 设为打印出的路径。`prepare` 核对服务数据目录和书架，复制八份材料并同步原文。配置供应商后，使用同一个实例先测只有原文的问答，再编译并发布，测带主题页的问答。两组使用相同的问答入口、模型和题目。脚本每条 `qa` 命令运行一个案例并新建会话，Q3 在该会话中连续三轮。
