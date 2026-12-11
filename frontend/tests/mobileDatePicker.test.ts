@@ -51,7 +51,7 @@ test('wheel selection rounds at row centers and clamps overscroll and invalid ge
 })
 
 test('all product date inputs use the shared responsive picker rather than independent mobile calendars', async () => {
-  for (const page of ['Tasks.vue', 'Timeline.vue', 'knowledge/WikiSettings.vue']) {
+  for (const page of ['Tasks.vue', 'Timeline.vue']) {
     const source = await readFile(new URL(`../src/views/${page}`, import.meta.url), 'utf8')
     assert.match(source, /import AppDatePicker from '@\/components\/controls\/AppDatePicker.vue'/)
     assert.doesNotMatch(source, /<el-date-picker\b/)

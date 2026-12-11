@@ -4,27 +4,27 @@ use axum::body::Body;
 use axum::extract::{Path, State};
 use axum::http::{header, HeaderValue};
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 use tokio_util::io::ReaderStream;
 
-use crate::core::book_wiki::{
-    PresentationOutlinePreview, PresentationPageEditRequest, PresentationPlanPreviewRequest,
-    SavedPresentationOutline,
-};
 use crate::error::SkerryError;
-use crate::models::book_wiki::KnowledgeArtifact;
 use crate::AppContext;
 
 pub async fn download_knowledge_artifact(
     State(ctx): State<Arc<AppContext>>,
     Path(artifact_id): Path<String>,
 ) -> Result<Response, SkerryError> {
-    let (path, mime_type, title) = ctx.book_wiki_service.artifact_path(&artifact_id)?;
+    let (path, mime_type, _title) = ctx.book_wiki_service.artifact_path(&artifact_id)?;
     let file = tokio::fs::File::open(&path).await?;
     let size = file.metadata().await?.len();
-    let filename = format!("{}.pptx", title.trim_end_matches(".pptx"));
+    let filename = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or("knowledge-artifact")
+        .chars()
+        .filter(|character| !character.is_control() && !matches!(*character, '/' | '\\' | '"'))
+        .collect::<String>();
     let disposition = format!(
-        "attachment; filename=\"knowledge-artifact.pptx\"; filename*=UTF-8''{}",
+        "attachment; filename=\"knowledge-artifact\"; filename*=UTF-8''{}",
         urlencoding::encode(&filename)
     );
     let mut response = Body::from_stream(ReaderStream::new(file)).into_response();
@@ -44,38 +44,4 @@ pub async fn download_knowledge_artifact(
             .map_err(|error| SkerryError::Internal(format!("成果文件名无效: {error}")))?,
     );
     Ok(response)
-}
-
-pub(crate) async fn read_presentation_outline(
-    State(ctx): State<Arc<AppContext>>,
-    Path(artifact_id): Path<String>,
-) -> Result<Json<SavedPresentationOutline>, SkerryError> {
-    Ok(Json(
-        ctx.book_wiki_service
-            .saved_presentation_outline(&artifact_id)?,
-    ))
-}
-
-pub(crate) async fn preview_presentation_outline(
-    State(ctx): State<Arc<AppContext>>,
-    Path(task_id): Path<String>,
-    Json(request): Json<PresentationPlanPreviewRequest>,
-) -> Result<Json<PresentationOutlinePreview>, SkerryError> {
-    Ok(Json(
-        ctx.book_wiki_service
-            .preview_presentation_outline(&task_id, request)?,
-    ))
-}
-
-pub(crate) async fn edit_presentation_page(
-    State(ctx): State<Arc<AppContext>>,
-    Path(artifact_id): Path<String>,
-    Json(request): Json<PresentationPageEditRequest>,
-) -> Result<Json<KnowledgeArtifact>, SkerryError> {
-    let service = ctx.book_wiki_service.clone();
-    let artifact =
-        tokio::task::spawn_blocking(move || service.edit_presentation_page(&artifact_id, request))
-            .await
-            .map_err(|error| SkerryError::Internal(format!("逐页修订意外中止: {error}")))??;
-    Ok(Json(artifact))
 }

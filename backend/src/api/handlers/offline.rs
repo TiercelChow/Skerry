@@ -8,8 +8,8 @@ use crate::{
     },
     error::SkerryError,
     infra::{
-        book_wiki_store::BookWikiStore, deepseek_harness::DeepSeekHarnessRuntime,
-        sqlite_store::SqliteStore, task_index_store::SqliteTaskIndexStore,
+        book_wiki_store::BookWikiStore, sqlite_store::SqliteStore,
+        task_index_store::SqliteTaskIndexStore,
     },
     models::book_wiki::ReaderBook,
     AppContext,
@@ -353,10 +353,10 @@ fn clone_snapshot_context(
             Arc::new(SqliteTaskIndexStore::new(db.clone())),
             Arc::new(ExportClock::new()),
         )),
-        book_wiki_service: Arc::new(BookWikiService::new(
-            BookWikiStore::new(db),
-            Arc::new(DeepSeekHarnessRuntime::default()),
-        )),
+        book_wiki_service: Arc::new(BookWikiService::new(BookWikiStore::new(db))),
+        native_dsh: ctx.native_dsh.clone(),
+        knowledge_mcp: ctx.knowledge_mcp.clone(),
+        native_skills: ctx.native_skills.clone(),
         start_time: ctx.start_time,
     }))
 }
@@ -500,8 +500,6 @@ const READ_EXPORT_TOOLS: &[&str] = &[
     "get_knowledge_research_workspace",
     "get_knowledge_research_stage",
     "get_knowledge_task_activity",
-    "list_wiki_skills",
-    "get_wiki_skill_detail",
 ];
 
 fn redact(value: &mut Value) {
@@ -861,6 +859,22 @@ fn export_memos(builder: &mut ExportBuilder) -> Result<BTreeSet<String>, SkerryE
     Ok(images)
 }
 
+// Archive historical Skill metadata from the frozen SQLite copy. Its live
+// tool was retired; snapshots must not require it or read current dsh settings.
+fn export_legacy_skills(
+    builder: &mut ExportBuilder,
+    scope: &str,
+    base_id: Option<&str>,
+) -> Result<(), SkerryError> {
+    let skills = builder
+        .ctx
+        .book_wiki_service
+        .store()
+        .list_wiki_skills(base_id)?;
+    let args = base_id.map_or_else(|| json!({}), |id| json!({"knowledge_base_id":id}));
+    builder.record(scope, "list_wiki_skills", args, json!({"skills":skills}))
+}
+
 async fn export_text(builder: &mut ExportBuilder) -> Result<(), SkerryError> {
     export_home_and_shelf(builder, false).await?;
     export_memos(builder)?;
@@ -939,13 +953,7 @@ async fn export_text(builder: &mut ExportBuilder) -> Result<(), SkerryError> {
             json!({"knowledge_base_id":base}),
             settings,
         )?;
-        builder
-            .call(
-                &scope,
-                "list_wiki_skills",
-                json!({"knowledge_base_id":base}),
-            )
-            .await;
+        export_legacy_skills(builder, &scope, Some(&base))?;
     }
     for id in builder.ids("SELECT id FROM knowledge_entries ORDER BY id")? {
         builder
@@ -996,7 +1004,7 @@ async fn export_text(builder: &mut ExportBuilder) -> Result<(), SkerryError> {
             )
             .await;
     }
-    builder.call("wiki", "list_wiki_skills", json!({})).await;
+    export_legacy_skills(builder, "wiki", None)?;
     // Empty modules still have a positive, fully covered snapshot.
     for name in ["home", "reader", "timeline", "tasks", "wiki"] {
         builder
@@ -2316,11 +2324,30 @@ mod tests {
             conn.execute("INSERT INTO reader_books(id,path,kind,name,added_at) VALUES('book','/fixture/book.pdf','pdf','Original',1)", [])?;
             Ok(())
         }).unwrap();
+        assert!(ctx.tool_registry.get("list_wiki_skills").await.is_none());
         let app = crate::api::router::create_router(ctx.clone());
         let (status, snapshot) =
             request(app.clone(), "POST", "/v1/offline/snapshots", json!({})).await;
         assert_eq!(status, StatusCode::OK);
         let id = snapshot["snapshot_id"].as_str().unwrap();
+        let (_, archive_page) = request(
+            app.clone(),
+            "GET",
+            &format!("/v1/offline/snapshots/{id}?limit=100"),
+            json!({}),
+        )
+        .await;
+        assert!(archive_page["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|record| {
+                record["tool"] == "list_wiki_skills"
+                    && record["result"]["skills"]
+                        .as_array()
+                        .is_some_and(|skills| !skills.is_empty())
+            }));
+        assert!(!archive_page.to_string().contains("NEVER_EXPORT_ME"));
         let path = format!("/v1/offline/snapshots/{id}?limit=1");
         let (_, first) = request(app.clone(), "GET", &path, json!({})).await;
         ctx.db

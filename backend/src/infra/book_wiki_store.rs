@@ -55,28 +55,21 @@ pub(crate) use evidence::AgentRunCitation;
 #[cfg(test)]
 mod execution_recovery_tests;
 mod topic_review;
-pub use adaptive::{AdaptiveBudgetPolicy, AdaptiveRunBudget};
 pub(crate) use topic_review::topic_review_snapshot;
 mod conversation_memory;
 mod presentation_edit;
-pub(crate) use presentation_edit::PresentationArtifactRevision;
 mod research;
-pub(crate) use research::{
-    apply_report_review_edits, research_chapter_reader_view,
-    validate_plan as validate_research_plan, ReportReviewApproval, ReportReviewEdit,
-    ReportReviewReplay, ResearchAuthorCheckpoint, ResearchAuthorSource, ResearchChapter,
-    ResearchManuscript, ResearchStageClaim,
-};
+#[cfg(test)]
+pub(crate) use research::ResearchManuscript;
 mod source_impacts;
 mod source_quality;
 mod topic_book_build;
 mod topic_catalog;
+mod topic_imports;
 mod topic_pages;
 pub(crate) use source_impacts::backfill_source_impacts;
-pub(crate) use topic_book_build::TopicBookBuildClaim;
 pub(crate) use topic_catalog::read_topic_wiki_index;
-pub(crate) use topic_pages::TopicCompileClaim;
-pub(crate) use topic_pages::{read_topic_links, topic_id};
+pub(crate) use topic_pages::read_topic_links;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IssuedAgentCapability {
@@ -5558,10 +5551,7 @@ pub(crate) fn validate_model_provider_profile(
         ));
     }
     let credential_source = credential_source.trim();
-    if !matches!(
-        credential_source,
-        super::credential_store::LOCAL_FILE | "environment"
-    ) {
+    if !matches!(credential_source, "local_file" | "environment") {
         return Err(SkerryError::KnowledgeValidation(
             "凭据来源必须是本地凭据文件或环境变量".to_string(),
         ));

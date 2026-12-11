@@ -12,7 +12,7 @@ impl BookWikiStore {
     ) -> Result<Vec<TopicReviewPage>, SkerryError> {
         self.db.with_connection(|conn| {
             let mut query = conn.prepare(
-                "SELECT p.id,p.title,r.id,r.run_id,r.markdown,
+                "SELECT p.id,p.title,r.id,COALESCE(r.run_id,''),r.markdown,
                      EXISTS(SELECT 1 FROM wiki_topic_stale_revisions s WHERE s.revision_id=r.id)
                  FROM wiki_topic_pages p JOIN wiki_topic_revisions r ON r.id=p.published_id
                  WHERE p.knowledge_base_id=?1 ORDER BY p.title,p.id",

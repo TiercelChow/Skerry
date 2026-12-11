@@ -100,7 +100,7 @@ import { useAppStore } from '@/stores/app'
 import { usePhoneViewport } from '@/composables/usePhoneViewport'
 import { todayLocal } from '@/utils/taskDates'
 import { memoImageUrl } from '@/utils/timelineMemo'
-import { readingPosition, wikiItemRoute, wikiStatus, mergeHomeOverview, shouldPollHome, formatHomeBytes, formatUptime, recentReadLabel, homeSnapshot, saveHomeSnapshot } from '@/utils/homeWorkbench'
+import { readingPosition, wikiItemRoute, wikiStatus, mergeHomeOverview, formatHomeBytes, formatUptime, recentReadLabel, homeSnapshot, saveHomeSnapshot } from '@/utils/homeWorkbench'
 
 const appStore = useAppStore()
 const { isMobile } = usePhoneViewport()
@@ -114,7 +114,6 @@ const today = ref(todayLocal())
 const pageRef = ref<HTMLElement|null>(null)
 const failedImages = reactive(new Set<string>())
 let controller: AbortController | null = null
-let poll: ReturnType<typeof setTimeout> | undefined
 let active = true
 let request = 0
 const dateLabel = computed(() => new Date(`${today.value}T12:00:00`).toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'}))
@@ -127,21 +126,18 @@ const attention = computed(() => {
   return [
     {label:'今日安排',icon:Calendar,value:data?.tasks.error ? '—' : data?.tasks.data?.today_count ?? '—',hint:'顶层任务 · 今日开始或截止',to:{path:'/tasks',query:{focus:'today'}}},
     {label:'已逾期',icon:Warning,value:data?.tasks.error ? '—' : data?.tasks.data?.overdue_count ?? '—',hint:'顶层任务 · 尚未关闭',to:{path:'/tasks',query:{focus:'overdue'}}},
-    {label:'Wiki 运行中',icon:Collection,value:data?.wiki.error ? '—' : data?.wiki.data?.running_count ?? '—',hint:'编译与研究 · 含排队',to:{path:'/knowledge',query:{activity:'running'}}},
+    {label:'原生工作台',icon:Collection,value:'dsh',hint:'在原生会话中查看执行状态',to:{path:'/knowledge/agent'}},
     {label:'等待审核',icon:EditPen,value:data?.wiki.error ? '—' : data?.wiki.data?.review_count ?? '—',hint:'主题草稿 · 待发布',to:{path:'/knowledge/wiki',query:{pending:'1'}}},
   ]
 })
 function importanceLabel(value:string) { return ({urgent:'紧急',high:'重要',normal:'普通',low:'低优先'} as Record<string,string>)[value] || '普通' }
 function memoTime(value:string) { return new Date(value).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}) }
 function plainExcerpt(value:string) { return value.replace(/!\[[^\]]*\]\([^)]*\)|!\[\[[^\]]*\]\]/g,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/[#>*`_~]/g,'').replace(/\s+/g,' ').trim() }
-function schedulePoll() {
-  clearTimeout(poll)
-  if (active && shouldPollHome(overview.value, document.visibilityState === 'visible')) poll = setTimeout(() => void loadOverview(true), 15000)
-}
+
 async function loadOverview(quiet = false) {
   if (!active || document.visibilityState !== 'visible') return
   const sequence = ++request
-  controller?.abort(); clearTimeout(poll)
+  controller?.abort()
   controller = new AbortController()
   if (!quiet) loading.value = true
   today.value = todayLocal()
@@ -153,12 +149,12 @@ async function loadOverview(quiet = false) {
   } catch {
     if (active && sequence === request) error.value = '工作台暂时无法更新，请检查本地服务。'
   } finally {
-    if (active && sequence === request) { loading.value = false; if (!error.value) schedulePoll() }
+    if (active && sequence === request) { loading.value = false }
   }
 }
 function visibilityChanged() {
   if (document.visibilityState === 'visible') void loadOverview(true)
-  else { ++request; controller?.abort(); clearTimeout(poll); loading.value = false }
+  else { ++request; controller?.abort(); loading.value = false }
 }
 function readingSaved() { void loadOverview(true) }
 onBeforeRouteLeave(() => saveHomeSnapshot(overview.value, pageRef.value?.closest('.app-main')?.scrollTop ?? 0))
@@ -170,7 +166,7 @@ onMounted(async () => {
   window.addEventListener('reader-progress-saved', readingSaved)
   void loadOverview()
 })
-onBeforeUnmount(() => { active = false; ++request; controller?.abort(); clearTimeout(poll); document.removeEventListener('visibilitychange', visibilityChanged); window.removeEventListener('reader-progress-saved', readingSaved) })
+onBeforeUnmount(() => { active = false; ++request; controller?.abort(); document.removeEventListener('visibilitychange', visibilityChanged); window.removeEventListener('reader-progress-saved', readingSaved) })
 </script>
 <style scoped>
 .home-page { min-height:100%; max-width:100%; color:var(--text-primary); }

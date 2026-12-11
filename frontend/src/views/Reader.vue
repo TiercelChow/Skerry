@@ -232,7 +232,7 @@
         <button type="button" @click="useSelection('ask')">问这本书</button>
         <button type="button" @click="useSelection('explain')">解释</button>
         <button type="button" @click="useSelection('candidate')">加入知识</button>
-        <button type="button" @click="useSelection('research')">研究任务</button>
+        <button type="button" @click="useSelection('research')">在 dsh 中研究</button>
         <button type="button" @click="openBookmarks()">书签</button>
       </div>
     </transition>
@@ -401,6 +401,7 @@ import { useModalEnvironment } from '@/composables/useModalEnvironment'
 import { canFocusDocument } from '@/utils/modalFocusPolicy'
 import { searchReaderFiles } from '@/utils/readerFileSearch'
 import { listBookKnowledgeBases, proposeReaderSelection } from '@/api/knowledge'
+import { resolveReaderSource } from '@/utils/readerSourceLink'
 import ReaderBookmarkMarkers from '@/components/reader/ReaderBookmarkMarkers.vue'
 import { captureBookmarkLocation,bookmarkTarget,type ReaderBookmark,type BookmarkDraft } from '@/utils/readerBookmarks'
 
@@ -499,23 +500,10 @@ async function useSelection(action: 'ask' | 'explain' | 'candidate' | 'research'
   if (!text) return
   try {
     const base = await currentKnowledgeBaseId()
-    if (action === 'ask' || action === 'explain') {
-      const question = action === 'explain'
-        ? `请结合全书上下文解释下面这段原文，并指出它与本书核心主题的关系：\n\n> ${text}`
-        : `请结合全书回答我关于这段原文的问题：\n\n> ${text}`
-      await router.push({ path: '/knowledge/chat', query: { base, question } })
-      return
-    }
-    if (action === 'research') {
-      await router.push({
-        path: '/knowledge/tasks',
-        query: {
-          base,
-          create: '1',
-          title: `研究：${text.replace(/\s+/g, ' ').slice(0, 42)}`,
-          description: `围绕阅境轩中的这段原文开展研究，并保留书内证据：\n\n${text}`,
-        },
-      })
+    if (action === 'ask' || action === 'explain' || action === 'research') {
+      await navigator.clipboard.writeText(`知识库 ${base}\n来源 ${currentSourcePath()}\n\n${text}`)
+      ElMessage.success('原文和知识库信息已复制。在原生工作台中粘贴并输入需求。')
+      await router.push({ path: '/knowledge/agent', query: { base } })
       return
     }
     const response = await proposeReaderSelection({
@@ -1452,6 +1440,12 @@ onMounted(async () => {
   const routeBook = requestedBook ? shelf.books.value.find(book => book.id === requestedBook) : undefined
   if (routeBook) {
     await openBook(routeBook)
+    const source = typeof route.query.source === 'string' ? route.query.source : ''
+    if (source && routeBook.kind === 'folder') {
+      const target = resolveReaderSource(routeBook.path, source, flatFiles.value)
+      if (target) await onSelectFile(target)
+      else ElMessage.warning('当前书籍中找不到此来源文件，请检查来源版本。')
+    }
     return
   }
   // Restore last opened folder + file (per-browser).

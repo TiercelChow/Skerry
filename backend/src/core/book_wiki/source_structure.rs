@@ -24,10 +24,13 @@ struct Block {
 #[derive(Debug)]
 pub(super) struct DocumentStructure {
     pub headings: Vec<Heading>,
+    #[cfg_attr(not(test), allow(dead_code))]
     blocks: Vec<Block>,
+    #[cfg_attr(not(test), allow(dead_code))]
     inline_protected: Vec<Range<usize>>,
 }
 
+#[cfg(test)]
 #[derive(Debug)]
 pub(super) struct SourceFragment {
     pub content: String,
@@ -323,6 +326,7 @@ pub(super) fn parse_document(content: &str) -> DocumentStructure {
     }
 }
 
+#[cfg(test)]
 fn paragraph_pieces(
     content: &str,
     range: Range<usize>,
@@ -358,6 +362,7 @@ fn paragraph_pieces(
     result
 }
 
+#[cfg(test)]
 pub(super) fn structured_fragments(content: &str, target: usize) -> Vec<SourceFragment> {
     let target = target.max(1);
     let structure = parse_document(content);
@@ -493,6 +498,9 @@ mod tests {
             );
         }
         assert!(fragments.iter().any(|f| f.oversize_atomic));
+        assert!(fragments
+            .iter()
+            .all(|fragment| fragment.heading_path == ["主章"]));
         for pair in fragments.windows(2) {
             assert_eq!(pair[0].char_end, pair[1].char_start);
         }

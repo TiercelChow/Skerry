@@ -4,12 +4,6 @@ import test from 'node:test'
 
 const source = (path: string) => readFile(new URL(`../src/${path}`, import.meta.url), 'utf8')
 
-test('runtime action layout targets action groups, never Element Plus switch internals', async () => {
-  const css = await source('views/knowledge/WikiSettings.vue')
-  assert.doesNotMatch(css, /\.runtime-actions > div\s*\{/)
-  assert.match(css, /\.runtime-actions > div:not\(\.el-switch\)/)
-})
-
 test('touch book operations use one explicit 44px target instead of tiny hover actions', async () => {
   const css = await source('components/reader/BookshelfView.vue')
   assert.match(css, /@media \(max-width: 768px\), \(hover: none\)/)
@@ -87,6 +81,8 @@ test('task urgency and completed markers share semantic text colors in all theme
 test('selecting a topic exposes the article on narrow screens and resets the desktop detail scroll', async () => {
   const wiki = await source('views/knowledge/WikiTopics.vue')
   assert.match(wiki, /ref="readingPane" tabindex="-1"/)
-  assert.match(wiki, /await nextTick\(\)[\s\S]*request !== pageRequest[\s\S]*readingPane\.value\.scrollTop = 0/)
-  assert.match(wiki, /window\.matchMedia\('\(max-width: 1100px\)'\)[\s\S]*scrollIntoView\([\s\S]*focus\(\{ preventScroll: true \}\)/)
+  assert.match(wiki, /await nextTick\(\); if \(request !== pageGeneration\) return/)
+  assert.match(wiki, /readingPane.value.scrollTop = 0/)
+  assert.match(wiki, /focus\(\{ preventScroll: true \}\)/)
+  assert.match(wiki, /scrollIntoView\(/)
 })

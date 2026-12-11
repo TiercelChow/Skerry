@@ -10,8 +10,8 @@ use super::{
 };
 use crate::error::SkerryError;
 use crate::models::wiki_topics::{
-    TopicDraftCitation, TopicPage, TopicWritebackKind, TopicWritebackMaterial,
-    TopicWritebackPassage, TopicWritebackRequest,
+    TopicDraftCitation, TopicDraftImportRequest, TopicImportSource, TopicPage, TopicWritebackKind,
+    TopicWritebackMaterial, TopicWritebackPassage, TopicWritebackRequest,
 };
 
 const MAX_PASSAGES: usize = 16;
@@ -44,7 +44,20 @@ impl BookWikiService {
         let original =
             self.store
                 .topic_revision(base_id, page_id, &request.expected_revision_id)?;
-        let (_, original_citations) = self.writeback_citation_keys(base_id, &original.run_id)?;
+        let original_citations = if original.run_id.is_empty() {
+            self.store
+                .list_topic_revision_citations(base_id, &original.id)?
+                .into_iter()
+                .map(|citation| {
+                    (
+                        citation.citation_index,
+                        (citation.span_id, citation.version_id),
+                    )
+                })
+                .collect()
+        } else {
+            self.writeback_citation_keys(base_id, &original.run_id)?.1
+        };
         let mut citations = DraftCitations::default();
         let mut markdown = citations.remap(
             original.markdown.trim_end(),
@@ -100,12 +113,39 @@ impl BookWikiService {
                 "合并后的 Markdown 改变了引用，请换一个片段".into(),
             ));
         }
-        self.store.save_topic_writeback_draft(
+        let page = self.store.topic_page(base_id, page_id)?;
+        let mut sources = Vec::new();
+        let mut numbers = citations.numbers.into_iter().collect::<Vec<_>>();
+        numbers.sort_by_key(|(_, number)| *number);
+        for ((span_id, version_id), _) in numbers {
+            let excerpt = self
+                .store
+                .topic_excerpt(base_id, &span_id, 0, 12_001)?
+                .filter(|excerpt| {
+                    excerpt.version_id == version_id && excerpt.content.chars().count() <= 12_000
+                })
+                .ok_or_else(|| {
+                    SkerryError::KnowledgeConflict(
+                        "整理片段的原文已变化或过长，请显式导入较小的来源范围".into(),
+                    )
+                })?;
+            sources.push(TopicImportSource {
+                document_id: excerpt.document_id,
+                span_id,
+                version_id,
+                offset: 0,
+                length: excerpt.content.chars().count(),
+            });
+        }
+        self.import_topic_draft(
             base_id,
-            page_id,
-            &request,
-            &markdown,
-            &citations.origins,
+            TopicDraftImportRequest {
+                page_id: Some(page_id.into()),
+                expected_revision_id: Some(request.expected_revision_id),
+                title: page.page.title,
+                markdown,
+                sources,
+            },
         )
     }
 

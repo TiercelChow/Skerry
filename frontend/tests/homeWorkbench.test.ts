@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { readingPosition, wikiItemRoute, wikiStatus, mergeHomeOverview, shouldPollHome, formatUptime, recentReadLabel } from '../src/utils/homeWorkbench.ts'
+import { readingPosition, wikiItemRoute, wikiStatus, mergeHomeOverview, formatUptime, recentReadLabel } from '../src/utils/homeWorkbench.ts'
 import type { HomeBook, HomeWikiItem, HomeOverview } from '../src/api/home'
 
 test('reading preserves chapter vs PDF page semantics, never fabricates book percent', () => {
@@ -24,14 +24,11 @@ test('Wiki links only inspect, never run or cancel work and distinguish partial 
   assert.equal(wikiStatus({...item, kind:'compile', status:'partial'}), '部分完成')
   assert.equal(wikiStatus({...item, artifact_state:'ready'}), '报告与 PPT 已就绪')
 })
-test('section failures retain last success explicitly and polling requires visible running Wiki', () => {
+test('section failures retain last success explicitly', () => {
   const old = { tasks:{data:{active_count:7},error:null}, wiki:{data:{running_count:2},error:null} } as HomeOverview
   const fresh = { tasks:{data:null,error:'不可用'},reading:{data:[],error:null},memos:{data:null,error:null},wiki:{data:{running_count:0},error:null},storage:{data:null,error:null} } as HomeOverview
   const merged = mergeHomeOverview(old, fresh)
   assert.equal(merged.tasks.data?.active_count, 7)
   assert.equal(merged.tasks.error, '不可用')
-  assert.equal(shouldPollHome(old, true), true)
-  assert.equal(shouldPollHome(old, false), false)
-  assert.equal(shouldPollHome(merged, true), false)
   assert.equal(formatUptime(86461), '1 天 0 小时')
 })

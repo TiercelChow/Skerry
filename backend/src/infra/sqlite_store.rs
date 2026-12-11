@@ -400,6 +400,11 @@ const MIGRATIONS: &[Migration] = &[
         description: "reader-oriented report editing and reviewed presentation storyboards",
         sql: include_str!("../../migrations/070_research_editorial_workflow.sql"),
     },
+    Migration {
+        version: 71,
+        description: "native knowledge draft imports",
+        sql: include_str!("../../migrations/071_native_knowledge_drafts.sql"),
+    },
 ];
 
 #[cfg(test)]
@@ -982,7 +987,7 @@ impl SqliteStore {
             .map_err(|e| SkerryError::Internal(format!("迁移事务开始失败: {e}")))?;
 
         for migration in &pending {
-            if migration.version == 61 {
+            if matches!(migration.version, 61 | 71) {
                 // Earlier migrations rely on cascades (notably Skill cleanup),
                 // so only the parent rebuild runs with enforcement suspended.
                 conn.execute_batch("COMMIT; PRAGMA foreign_keys=OFF;")?;
@@ -1065,7 +1070,7 @@ impl SqliteStore {
                     migration.version
                 )));
             }
-            if migration.version == 61 {
+            if matches!(migration.version, 61 | 71) {
                 check_migration_foreign_keys(&conn)?;
                 conn.execute_batch("COMMIT;")?;
                 drop(_foreign_keys.take());
@@ -2143,7 +2148,7 @@ mod tests {
                 // Match deployed compacted databases: only the published v4
                 // remains, rather than a freshly seeded post-upgrade v3 body.
                 conn.execute("DELETE FROM skill_versions WHERE id='skill-version-book-research-v3'",[])?;
-                conn.execute("DELETE FROM _migrations WHERE version=70",[])?;Ok(())
+                conn.execute("DELETE FROM _migrations WHERE version>=70",[])?;Ok(())
             }).unwrap();
             drop(store);
             let upgraded = SqliteStore::new(&path).unwrap();
@@ -2164,7 +2169,7 @@ mod tests {
         let path = dir.path().join("editorial-workflow-upgrade.db");
         let store = SqliteStore::new(&path).unwrap();
         let unchanged=store.with_connection(|conn| {
-            conn.execute("DELETE FROM _migrations WHERE version=70",[])?;
+            conn.execute("DELETE FROM _migrations WHERE version>=70",[])?;
             conn.execute("UPDATE skill_files SET content_text='former prompt',content_hash='former',size_bytes=13
                 WHERE relative_path='SKILL.md' AND skill_version_id IN
                 ('skill-version-book-research-v3','skill-version-book-presentation-v3')",[])?;

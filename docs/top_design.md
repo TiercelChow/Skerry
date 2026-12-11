@@ -2,6 +2,10 @@
 
 > **版本**: v1.5 | **最后更新**: 2026-10-04 | **状态**: 持续演进
 
+## 原生 Agent 边界（2026-12-11）
+
+Wiki 的问答、研究、报告和演示执行交由官方 dsh Web Host，Skerry 集成其原生界面，提供独立知识检索 MCP 与文件式 Skills 管理。Skerry 不再创建按次 ACP 会话、编排研究阶段或双写会话和运行轨迹。来源同步、知识版本、引用、显式草稿导入与审核仍由 Skerry 负责。实现与验收合同见[原生集成设计](development/2026-12-11-dsh-native-wiki-integration.md)。下文关于服务端 Agent 队列、模型预算和阶段调度的内容属于历史设计。
+
 ## 当前存储边界（优先于下文历史设计）
 
 系统已移除 Obsidian Local REST API、Vault 同步和旧笔记搜索/记忆服务。阅境轩读取用户选定的本地书籍；小记、任务、Book Wiki、书架和配置由 SQLite 管理。时光机原图保存到数据库同级 `timeline/images/`，缩略图位于 `timeline/cache/`，默认容量 256 MiB，按字节 LRU 淘汰。

@@ -1,12 +1,10 @@
+// Historical persistence APIs remain for existing user records; no execution worker consumes them.
+#[allow(dead_code)]
 pub mod book_wiki_store;
-pub mod credential_store;
-pub mod deepseek_harness;
 pub mod epub;
 #[allow(dead_code)]
 pub mod file_watcher;
 pub mod home_store;
-#[allow(dead_code)]
-pub mod llm_client;
 pub mod reader_bookmark_store;
 pub mod reader_progress_store;
 #[allow(dead_code)]

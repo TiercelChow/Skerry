@@ -125,8 +125,8 @@ const navGroups = [
     items: [
       { path: '/knowledge', label: '书籍知识库', icon: Notebook },
       { path: '/knowledge/wiki', label: 'Wiki 工作台', icon: Document },
-      { path: '/knowledge/chat', label: '知识问答', icon: ChatDotRound },
-      { path: '/knowledge/tasks', label: '研究任务', icon: Operation },
+      { path: '/knowledge/agent', label: '原生工作台', icon: ChatDotRound },
+      { path: '/knowledge/tasks', label: '历史成果', icon: Operation },
       { path: '/knowledge/settings', label: 'Wiki 配置', icon: Setting },
     ],
   },

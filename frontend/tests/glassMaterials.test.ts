@@ -108,25 +108,22 @@ test('primary actions share neutral optical controls without filtering every but
 })
 
 test('page sidebars opt into structure, with modal sidebars avoiding a second filter', async () => {
-  for (const [file, cls] of [['views/Reader.vue', 'pane pane-left'], ['views/Reader.vue', 'pane pane-right'], ['views/Tasks.vue', 'task-list-panel glass-surface'], ['views/Timeline.vue', 'time-nav'], ['views/knowledge/WikiTopics.vue', 'topic-directory knowledge-surface'], ['views/knowledge/KnowledgeChat.vue', 'chat-context knowledge-surface'], ['views/knowledge/WikiSettings.vue', 'settings-nav knowledge-surface'], ['views/knowledge/WikiSettings.vue', 'skill-detail-sidebar']]) {
+  for (const [file, cls] of [['views/Reader.vue', 'pane pane-left'], ['views/Reader.vue', 'pane pane-right'], ['views/Tasks.vue', 'task-list-panel glass-surface'], ['views/Timeline.vue', 'time-nav'], ['views/knowledge/WikiTopics.vue', 'topic-directory knowledge-surface']]) {
     assert.match(await source(file), new RegExp(`class="${cls}"[^>]*data-glass="structural"`), `${file}: ${cls}`)
   }
   assert.match(await source('styles/materials.css'), /\.knowledge-modal-card[\s\S]+?\[data-glass="structural"\][\s\S]+?--material-filter:\s*none/)
 })
 
-test('Wiki settings fields shrink within their own grid and Skill file buttons expose state', async () => {
+test('native Skill file controls preserve state and fit their container', async () => {
   const settings = await source('views/knowledge/WikiSettings.vue')
-  assert.match(settings, /\.provider-mode\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/)
-  assert.match(settings, /\.usage-filters\s+\.knowledge-select\s*\{[^}]*width:\s*100%/)
-  assert.match(settings, /\.skill-file-tabs button\s*\{[^}]*max-width:\s*100%/)
-  assert.match(settings, /:aria-pressed="file.relative_path === activeSkillFilePath"/)
-  assert.match(settings, /:title="file.relative_path"/)
-  assert.match(settings, /class="skill-file-button"[^>]*data-glass-action/)
+  assert.match(settings, /:aria-pressed="detail\?\.skill.slug === skill.slug"/)
+  assert.match(settings, /:disabled="skillBusy \|\| dirty"/)
+  assert.match(settings, /minmax\(0, 1fr\)/)
 })
 
 test('file uploads expose styled triggers rather than unstyled native file buttons', async () => {
   const settings = await source('views/knowledge/WikiSettings.vue')
-  for (const ref of ['skillArchiveInput']) {
+  for (const ref of ['importInput']) {
     const input = settings.match(new RegExp(`<input ref="${ref}"[^>]+>`))?.[0] || ''
     assert.match(input, /\s+hidden(?:\s|\/?>)/, `${ref}: native picker is hidden`)
     assert.match(settings, new RegExp(`<(?:el-button|UiAction)[^>]*@click="${ref}\\?\\.click\\(\\)"`), `${ref}: system styled trigger remains available`)

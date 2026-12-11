@@ -27,16 +27,18 @@ const router = createRouter({
       redirect: to => ({ path: '/knowledge/wiki', query: to.query }),
     },
     {
-      path: '/knowledge/chat',
-      name: 'KnowledgeChat',
-      component: () => import('@/views/knowledge/KnowledgeChat.vue'),
-      meta: { title: '知识问答' },
+      path: '/knowledge/agent',
+      alias: '/wiki/agent',
+      name: 'KnowledgeAgent',
+      component: { render: () => null },
+      meta: { title: '原生工作台' },
     },
+    { path: '/knowledge/chat', redirect: to => ({ path: '/knowledge/agent', query: to.query }) },
     {
       path: '/knowledge/tasks',
       name: 'KnowledgeTasks',
       component: () => import('@/views/knowledge/KnowledgeTasks.vue'),
-      meta: { title: '研究任务' },
+      meta: { title: '历史成果' },
     },
     {
       path: '/knowledge/settings',
@@ -47,7 +49,7 @@ const router = createRouter({
     { path: '/memory', redirect: '/knowledge' },
     { path: '/wiki-dashboard', redirect: '/knowledge' },
     { path: '/wiki', redirect: '/knowledge/wiki' },
-    { path: '/explore', redirect: '/knowledge/chat' },
+    { path: '/explore', redirect: '/knowledge/agent' },
     { path: '/ingest', redirect: '/knowledge/tasks' },
     {
       path: '/reader',

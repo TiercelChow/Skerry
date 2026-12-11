@@ -1,26 +1,21 @@
 use std::sync::Arc;
 
 use axum::extract::DefaultBodyLimit;
-use axum::routing::{get, post};
+use axum::routing::{any, get, post};
 use axum::Router;
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::trace::TraceLayer;
 
-use crate::api::handlers::agent_mcp::agent_mcp;
 use crate::api::handlers::health::health_check;
-use crate::api::handlers::knowledge_artifact::{
-    download_knowledge_artifact, edit_presentation_page, preview_presentation_outline,
-    read_presentation_outline,
-};
+use crate::api::handlers::knowledge_artifact::download_knowledge_artifact;
 use crate::api::handlers::knowledge_backup::{
     download_knowledge_backup, upload_and_restore_knowledge_backup,
 };
-use crate::api::handlers::knowledge_chat::stream_knowledge_chat;
 use crate::api::handlers::knowledge_export::download_book_wiki_export;
-use crate::api::handlers::knowledge_skill::upload_wiki_skill_archive;
 use crate::api::handlers::reader_file::{reader_locations, serve_reader_file};
 use crate::api::handlers::tool_handler::{call_tool, list_tools};
 use crate::api::handlers::upload::{serve_image, serve_thumbnail, upload_images};
+use crate::api::handlers::{knowledge_mcp, native_dsh, native_skills};
 use crate::frontend_assets;
 use crate::AppContext;
 
@@ -73,8 +68,14 @@ pub fn create_router(ctx: Arc<AppContext>) -> Router {
             get(crate::api::handlers::task_attachment::download)
                 .delete(crate::api::handlers::task_attachment::remove),
         )
-        .route("/knowledge/agent-mcp", post(agent_mcp))
-        .route("/knowledge/chat/stream", post(stream_knowledge_chat))
+        .route(
+            "/knowledge/agent-mcp",
+            any(native_dsh::retired_agent_endpoint),
+        )
+        .route(
+            "/knowledge/chat/stream",
+            any(native_dsh::retired_agent_endpoint),
+        )
         .nest(
             "/knowledge/bases/:base_id/topics",
             crate::api::handlers::wiki_topics::routes(),
@@ -85,13 +86,11 @@ pub fn create_router(ctx: Arc<AppContext>) -> Router {
         )
         .route(
             "/knowledge/artifacts/:artifact_id/presentation",
-            get(read_presentation_outline)
-                .post(edit_presentation_page)
-                .layer(DefaultBodyLimit::max(16 * 1024)),
+            any(native_dsh::retired_agent_endpoint),
         )
         .route(
             "/knowledge/tasks/:task_id/presentation-outline",
-            post(preview_presentation_outline).layer(DefaultBodyLimit::max(2 * 1024)),
+            any(native_dsh::retired_agent_endpoint),
         )
         .route(
             "/knowledge/backups/:filename",
@@ -106,18 +105,58 @@ pub fn create_router(ctx: Arc<AppContext>) -> Router {
             "/knowledge/bases/:base_id/export/:format",
             get(download_book_wiki_export),
         )
-        .route("/knowledge/skills/import", post(upload_wiki_skill_archive))
+        .route(
+            "/knowledge/skills/import",
+            any(native_dsh::retired_agent_endpoint),
+        )
+        .route("/dsh", get(native_dsh::status).put(native_dsh::connect))
+        .route("/dsh/start", post(native_dsh::start))
+        .route("/dsh/mcp-config", get(native_dsh::mcp_config))
+        .route("/dsh/skills", get(native_skills::list))
+        .route(
+            "/dsh/skills/import",
+            post(native_skills::import).layer(DefaultBodyLimit::max(32 * 1024 * 1024)),
+        )
+        .route(
+            "/dsh/skills/:slug",
+            get(native_skills::get)
+                .put(native_skills::save)
+                .layer(DefaultBodyLimit::max(8 * 1024 * 1024)),
+        )
+        .route("/dsh/skills/:slug/export", get(native_skills::export))
+        .route("/dsh/skills/:slug/rollback", post(native_skills::rollback))
+        .route("/mcp/knowledge", any(knowledge_mcp::knowledge_mcp))
+        .route(
+            "/mcp/connections",
+            get(knowledge_mcp::list_connections).post(knowledge_mcp::create_connection),
+        )
+        .route(
+            "/mcp/connections/:id",
+            axum::routing::delete(knowledge_mcp::revoke_connection),
+        )
+        .route(
+            "/mcp/connections/:id/rotate",
+            post(knowledge_mcp::rotate_connection),
+        )
         .with_state(ctx.clone());
 
     // Compose the main router with middleware.
+    let dsh_proxy = Router::new()
+        .route("/dsh", get(native_dsh::bare_mount))
+        .route("/dsh/", any(native_dsh::proxy))
+        .route("/dsh/*path", any(native_dsh::proxy))
+        .with_state(ctx.clone());
     let app = Router::new()
+        .merge(dsh_proxy)
         .nest(
             "/v1/offline",
             crate::api::handlers::offline::router(ctx.clone()),
         )
         .nest("/v1", api_routes)
         .layer(cors)
-        .layer(TraceLayer::new_for_http());
+        .layer(TraceLayer::new_for_http().make_span_with(|request: &axum::extract::Request| {
+            tracing::info_span!("http", method = %request.method(), path = request.uri().path())
+        }));
 
     // Serve embedded frontend assets as the fallback (SPA routing).
     tracing::info!("Serving embedded frontend assets");

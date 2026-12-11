@@ -107,7 +107,8 @@ async fn test_config_sanitizes_old_connection_and_preserves_unrelated_settings()
     let config = call(&app, "get_config", json!({})).await;
     assert!(config["result"].get("vault").is_none());
     assert!(config["result"].get("obsidian").is_none());
-    assert_eq!(config["result"]["llm"]["api_key"], "");
+    assert!(config["result"].get("llm").is_none());
+    assert!(!config.to_string().contains("llm-test-secret"));
     assert_eq!(
         call(
             &app,
@@ -138,4 +139,44 @@ async fn test_config_sanitizes_old_connection_and_preserves_unrelated_settings()
             .cache_limit_bytes,
         1024 * 1024
     );
+}
+
+#[tokio::test]
+async fn test_retired_model_settings_reject_before_mutating_local_settings() {
+    let (ctx, _dir, _) = crate::AppContext::for_test();
+    crate::tools::handlers::register_all_tools(&ctx.tool_registry, ctx.clone()).await;
+    let initial = ctx
+        .memo_manager
+        .images
+        .stats()
+        .await
+        .unwrap()
+        .cache_limit_bytes;
+    let app = crate::api::router::create_router(ctx.clone());
+    let result = call(
+        &app,
+        "save_config",
+        json!({
+            "timeline": {"cache_limit_mb": 1},
+            "llm": {"model": "retired-model", "api_key": "never-save-this"}
+        }),
+    )
+    .await;
+    assert_eq!(result["status"], "error");
+    assert_eq!(result["error"]["code"], "CONFIG_ERROR");
+    assert_eq!(
+        ctx.memo_manager
+            .images
+            .stats()
+            .await
+            .unwrap()
+            .cache_limit_bytes,
+        initial
+    );
+    assert!(ctx
+        .db
+        .get_state("timeline_cache_limit_bytes")
+        .unwrap()
+        .is_none());
+    assert!(ctx.db.get_state("system_config").unwrap().is_none());
 }

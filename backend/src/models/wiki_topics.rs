@@ -341,3 +341,40 @@ pub(crate) struct TopicSectionMatch {
     pub title: String,
     pub section: TopicSection,
 }
+
+/// Explicit native-workspace draft package; source order assigns [S1], [S2], ...
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TopicDraftImportRequest {
+    #[serde(default)]
+    pub page_id: Option<String>,
+    #[serde(default)]
+    pub expected_revision_id: Option<String>,
+    pub title: String,
+    pub markdown: String,
+    pub sources: Vec<TopicImportSource>,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TopicImportSource {
+    pub document_id: String,
+    pub span_id: String,
+    pub version_id: String,
+    #[serde(default)]
+    pub offset: usize,
+    pub length: usize,
+}
+#[derive(Clone, Debug, Serialize)]
+pub struct TopicRevisionCitation {
+    pub citation_index: usize,
+    pub document_id: String,
+    pub span_id: String,
+    pub version_id: String,
+    pub relative_path: String,
+    pub heading: String,
+    pub offset: usize,
+    pub length: usize,
+    pub content_md: String,
+    pub line_start: Option<i64>,
+    pub line_end: Option<i64>,
+}

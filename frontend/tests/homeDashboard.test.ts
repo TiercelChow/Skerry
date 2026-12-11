@@ -16,7 +16,7 @@ test('home is a status dashboard without the retired system configuration cards 
   }
 })
 
-test('photo controls remain available in Timeline and model settings remain in Wiki', async () => {
+test('photo controls remain available in Timeline and native connection settings remain in Wiki', async () => {
   const [timeline, panel, wiki, api] = await Promise.all([
     source('views/Timeline.vue'), source('components/timeline/TimelineStoragePanel.vue'),
     source('views/knowledge/WikiSettings.vue'), source('api/index.ts'),
@@ -24,7 +24,7 @@ test('photo controls remain available in Timeline and model settings remain in W
   assert.match(timeline, /<TimelineStoragePanel/)
   assert.match(panel, /saveConfig\(\{ timeline: \{ cache_limit_mb:/)
   assert.match(panel, /clearTimelineImageCache\(/)
-  assert.match(wiki, /Agent Runtime/)
+  assert.match(wiki, /dsh 原生工作台/)
   assert.match(api, /export function saveConfig\(/)
   assert.doesNotMatch(api, /export function getConfig\(/)
 })

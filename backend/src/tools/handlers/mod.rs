@@ -17,9 +17,7 @@ use std::sync::Arc;
 
 use crate::tools::handlers::book_wiki_handlers::*;
 use crate::tools::handlers::code_repo_handlers::*;
-use crate::tools::handlers::config_handlers::{
-    GetConfigHandler, SaveConfigHandler, VerifyLlmHandler,
-};
+use crate::tools::handlers::config_handlers::{GetConfigHandler, SaveConfigHandler};
 use crate::tools::handlers::reader_bookmark_handlers::*;
 use crate::tools::handlers::reader_handlers::*;
 use crate::tools::handlers::task_handlers::*;
@@ -75,7 +73,6 @@ pub async fn register_all_tools(registry: &ToolRegistry, _ctx: Arc<AppContext>) 
     // System config
     registry.register(Arc::new(GetConfigHandler)).await;
     registry.register(Arc::new(SaveConfigHandler)).await;
-    registry.register(Arc::new(VerifyLlmHandler)).await;
 
     // Database-native, per-book knowledge bases
     registry
@@ -97,12 +94,6 @@ pub async fn register_all_tools(registry: &ToolRegistry, _ctx: Arc<AppContext>) 
         .register(Arc::new(DeleteBookKnowledgeBaseHandler))
         .await;
     registry
-        .register(Arc::new(CompileBookKnowledgeBaseHandler))
-        .await;
-    registry
-        .register(Arc::new(CancelBookKnowledgeCompileHandler))
-        .await;
-    registry
         .register(Arc::new(ListKnowledgeEntriesHandler))
         .await;
     registry.register(Arc::new(GetKnowledgeEntryHandler)).await;
@@ -115,26 +106,7 @@ pub async fn register_all_tools(registry: &ToolRegistry, _ctx: Arc<AppContext>) 
     registry
         .register(Arc::new(GetKnowledgeConversationHandler))
         .await;
-    registry
-        .register(Arc::new(ListUnfinishedQaRunsHandler))
-        .await;
-    registry
-        .register(Arc::new(RecoverCompletedQaAnswerHandler))
-        .await;
-    registry.register(Arc::new(AskBookKnowledgeHandler)).await;
     registry.register(Arc::new(ListKnowledgeTasksHandler)).await;
-    registry
-        .register(Arc::new(CreateKnowledgeTaskHandler))
-        .await;
-    registry
-        .register(Arc::new(UpdateKnowledgeTaskBriefHandler))
-        .await;
-    registry
-        .register(Arc::new(RegenerateKnowledgePresentationHandler))
-        .await;
-    registry
-        .register(Arc::new(PreviewKnowledgeTaskBriefHandler))
-        .await;
     registry
         .register(Arc::new(GetKnowledgeTaskResultHandler))
         .await;
@@ -148,15 +120,6 @@ pub async fn register_all_tools(registry: &ToolRegistry, _ctx: Arc<AppContext>) 
         .register(Arc::new(GetKnowledgeResearchUnpublishedOutputHandler))
         .await;
     registry
-        .register(Arc::new(ExecuteKnowledgeTaskHandler))
-        .await;
-    registry
-        .register(Arc::new(CancelKnowledgeTaskHandler))
-        .await;
-    registry
-        .register(Arc::new(GetBookWikiSettingsHandler))
-        .await;
-    registry
         .register(Arc::new(ListKnowledgeBackupsHandler))
         .await;
     registry
@@ -164,29 +127,6 @@ pub async fn register_all_tools(registry: &ToolRegistry, _ctx: Arc<AppContext>) 
         .await;
     registry
         .register(Arc::new(RestoreKnowledgeBackupHandler))
-        .await;
-    registry.register(Arc::new(ListWikiSkillsHandler)).await;
-    registry.register(Arc::new(GetWikiSkillDetailHandler)).await;
-    registry
-        .register(Arc::new(SaveCustomWikiSkillHandler))
-        .await;
-    registry
-        .register(Arc::new(EvaluateWikiSkillVersionHandler))
-        .await;
-    registry
-        .register(Arc::new(StartWikiSkillBenchmarkHandler))
-        .await;
-    registry
-        .register(Arc::new(GetWikiSkillBenchmarkHandler))
-        .await;
-    registry
-        .register(Arc::new(PublishWikiSkillVersionHandler))
-        .await;
-    registry
-        .register(Arc::new(RollbackWikiSkillVersionHandler))
-        .await;
-    registry
-        .register(Arc::new(SetWikiSkillBindingHandler))
         .await;
     registry.register(Arc::new(GetAgentRunEventsHandler)).await;
     registry
@@ -198,18 +138,8 @@ pub async fn register_all_tools(registry: &ToolRegistry, _ctx: Arc<AppContext>) 
     registry
         .register(Arc::new(GetKnowledgeTaskActivityHandler))
         .await;
-    registry.register(Arc::new(GetAgentUsageStatsHandler)).await;
     registry
         .register(Arc::new(SaveBookWikiConfigDocumentHandler))
-        .await;
-    registry
-        .register(Arc::new(SaveAgentRuntimeProfileHandler))
-        .await;
-    registry.register(Arc::new(VerifyAgentRuntimeHandler)).await;
-    registry.register(Arc::new(ListModelProvidersHandler)).await;
-    registry.register(Arc::new(SaveModelProviderHandler)).await;
-    registry
-        .register(Arc::new(DeleteModelProviderHandler))
         .await;
 
     // Reader (filesystem-scoped, powers the Markdown Reader UI)

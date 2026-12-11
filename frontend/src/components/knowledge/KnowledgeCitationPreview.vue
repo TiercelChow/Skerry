@@ -29,14 +29,14 @@ import { Close, Loading } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 import MotionModal from '@/components/motion/MotionModal.vue'
 import KnowledgeAnswerMarkdown from '@/components/knowledge/KnowledgeAnswerMarkdown.vue'
-import { getAgentRunCitation, getKnowledgeEntry, type AgentRunCitationPreview, type KnowledgeEntrySummary } from '@/api/knowledge'
+import { getHistoricalCitation, getKnowledgeEntry, type HistoricalCitationPreview, type KnowledgeEntrySummary } from '@/api/knowledge'
 import { loadKnowledgeCitationPreview } from '@/utils/knowledgeCitationPreview'
 
 const props = defineProps<{ modelValue: boolean; entry: KnowledgeEntrySummary | null; runId?: string; sourceIndex: number }>()
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 const router = useRouter()
 const visible = computed({ get: () => props.modelValue, set: value => emit('update:modelValue', value) })
-const preview = ref<AgentRunCitationPreview | null>(null)
+const preview = ref<HistoricalCitationPreview | null>(null)
 const loading = ref(false)
 const error = ref('')
 let requestId = 0
@@ -48,10 +48,10 @@ async function load(runId?: string) {
   error.value = ''
   loading.value = true
   try {
-    let result: AgentRunCitationPreview
-    if (props.entry) result = await loadKnowledgeCitationPreview(props.entry, runId, props.sourceIndex, { snapshot: getAgentRunCitation, current: getKnowledgeEntry })
+    let result: HistoricalCitationPreview
+    if (props.entry) result = await loadKnowledgeCitationPreview(props.entry, runId, props.sourceIndex, { snapshot: getHistoricalCitation, current: getKnowledgeEntry })
     else {
-      const response = await getAgentRunCitation(runId!, props.sourceIndex)
+      const response = await getHistoricalCitation(runId!, props.sourceIndex)
       if (response.status !== 'success' || !response.result) throw new Error(response.error?.message || '历史来源读取失败')
       result = response.result
     }

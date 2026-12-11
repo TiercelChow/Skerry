@@ -65,14 +65,6 @@ test('clear layers own background filters, accessibility disables the whole lens
   assert.doesNotMatch(css, /(?:^|[;\n])\s*filter:\s*url/)
 })
 
-test('chat scrolls beneath the lens but reserves enough room to reach the final answer', async () => {
-  const chat = await readFile(new URL('../src/views/knowledge/KnowledgeChat.vue', import.meta.url), 'utf8')
-  assert.match(chat, /<form v-glass-lens class="chat-composer" data-glass-rim/)
-  assert.match(chat, /\.chat-panel\s*\{[^}]+display:\s*grid/)
-  assert.match(chat, /\.message-list\s*\{[^}]+padding:[^;]+100px;[^}]+scroll-padding-bottom:\s*100px/)
-  assert.match(chat, /\.chat-composer\s*\{[^}]+grid-area:\s*1\s*\/\s*1;[^}]+align-self:\s*end/)
-})
-
 test('fullscreen title optics follow the active article and are released on leave and unmount', async () => {
   const reader = await readFile(new URL('../src/views/Reader.vue', import.meta.url), 'utf8')
   assert.match(reader, /watch\(isFullscreen,\s*\(\) => syncTitleLens\(\)/)

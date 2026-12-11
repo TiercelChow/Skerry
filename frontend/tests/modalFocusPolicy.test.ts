@@ -19,8 +19,8 @@ test('shared overlays, reader search, and background pollers respect the focus p
   assert.ok(modal.includes('!canFocusDocument(document) || !panel'))
   assert.ok(modal.includes('if (canFocusDocument(document) && target?.isConnected) target.focus'))
   assert.match(reader, /fileSearchOpen\.value && canFocusDocument\(document\)/)
-  assert.ok(bases.includes('if (!canFocusDocument(document)) return'))
-  assert.ok(tasks.includes('if (!canFocusDocument(document)) continue'))
+  assert.doesNotMatch(bases, /setInterval|startTopicBookBuild/)
+  assert.doesNotMatch(tasks, /setInterval|executeKnowledgeTask/)
 })
 
 test('an outgoing sheet cannot restore background focus over a newer modal', async () => {

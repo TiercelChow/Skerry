@@ -7,7 +7,7 @@
       已用模型核对 {{ report.reviewed_pages }}/{{ report.published_pages }} 篇已发布主题，
       共 {{ report.reviewed_passages }}/{{ report.eligible_passages }} 段可核查正文。
     </p>
-    <el-button v-else size="small" :disabled="!canRun || loading" :loading="running" @click="review">用模型核对结论与冲突</el-button>
+    <p v-else class="topic-note">暂无历史模型体检。新的内容核对请在原生 dsh 工作台中完成。</p>
     <p v-if="report && findings.length === 0" class="topic-note">所查范围暂未发现待核对项。</p>
     <ul v-if="findings.length">
       <li v-for="(finding, index) in findings" :key="index">
@@ -29,16 +29,15 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { getTopicReview, runTopicReview, type TopicReviewIssue, type TopicReviewReport } from '@/api/wikiTopicReview'
+import { getTopicReview, type TopicReviewIssue, type TopicReviewReport } from '@/api/wikiTopicReview'
 import { topicErrorMessage } from '@/api/wikiTopics'
 
-const props = defineProps<{ baseId: string; canRun: boolean; revisionKey: string }>()
+const props = defineProps<{ baseId: string; revisionKey: string }>()
 defineEmits<{ 'open-page': [pageId: string] }>()
 
 const suspected = ref<TopicReviewIssue[]>([])
 const report = ref<TopicReviewReport | null>(null)
 const loading = ref(false)
-const running = ref(false)
 const expanded = ref(false)
 const error = ref('')
 const findings = computed(() => [...suspected.value, ...(report.value?.issues ?? [])])
@@ -69,7 +68,7 @@ async function refresh() {
 
 function onToggle(event: Event) {
   expanded.value = (event.currentTarget as HTMLDetailsElement).open
-  if (expanded.value && !running.value) void refresh()
+  if (expanded.value) void refresh()
 }
 
 watch(() => [props.baseId, props.revisionKey], () => {
@@ -77,25 +76,10 @@ watch(() => [props.baseId, props.revisionKey], () => {
   error.value = ''
   suspected.value = []
   report.value = null
-  running.value = false
   loading.value = false
-  if (expanded.value && !running.value) void refresh()
+  if (expanded.value) void refresh()
 })
 
-async function review() {
-  ++generation
-  const current = generation
-  running.value = true
-  error.value = ''
-  try {
-    const result = await runTopicReview(props.baseId)
-    if (current === generation) report.value = result
-  } catch (failure) {
-    if (current === generation) error.value = topicErrorMessage(failure)
-  } finally {
-    if (current === generation) running.value = false
-  }
-}
 </script>
 
 <style scoped>

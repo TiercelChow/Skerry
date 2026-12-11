@@ -17,13 +17,12 @@ test('floating media icons keep a separate glass host while the buttons remain b
 
 test('phone settings explicitly flatten their layout shell and use one content surface per card', async () => {
   const settings = await source('views/knowledge/WikiSettings.vue')
-  assert.match(settings, /class="settings-main knowledge-surface"[^>]*:data-glass="isMobile \? 'flat' : 'card'"/)
-  assert.equal((settings.match(/class="settings-card"[^>]*:data-glass="isMobile \? 'card' : 'flat'"/g) || []).length, 5)
+  assert.equal((settings.match(/class="settings-card knowledge-surface" data-glass="card"/g) || []).length, 3)
   assert.match(await source('styles/materials.css'), /\[data-glass="flat"\]\s*\{[^}]*--material-fill:\s*transparent;[^}]*--material-filter:\s*none;[^}]*--material-shadow:\s*none;/)
 })
 
 test('segmented choices and moving indicators share paint without owning geometry or adding filters', async () => {
-  for (const file of ['views/Tasks.vue', 'views/Reader.vue', 'views/knowledge/KnowledgeTasks.vue', 'components/controls/AppDatePicker.vue']) {
+  for (const file of ['views/Tasks.vue', 'views/Reader.vue', 'components/controls/AppDatePicker.vue']) {
     assert.match(await source(file), /data-glass="inset"/, file)
   }
   assert.match(await source('views/Tasks.vue'), /class="switch-indicator"[^>]*data-glass-indicator/)

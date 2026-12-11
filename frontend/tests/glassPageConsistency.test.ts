@@ -37,8 +37,8 @@ test('each product page explicitly marks its principal content surfaces', async 
     ['views/CodeRepo.vue', ['repo-card']],
     ['views/knowledge/KnowledgeBases.vue', ['overview-strip knowledge-surface', 'book-wiki-card knowledge-surface']],
     ['views/knowledge/WikiTopics.vue', ['topic-content knowledge-surface']],
-    ['views/knowledge/KnowledgeChat.vue', ['chat-panel knowledge-surface']],
-    ['views/knowledge/KnowledgeTasks.vue', ['research-task knowledge-surface']],
+    ['views/knowledge/KnowledgeAgent.vue', ['native-connection knowledge-surface']],
+    ['views/knowledge/KnowledgeTasks.vue', ['history-result knowledge-surface']],
   ] as const) {
     const template = (await source(file)).split('<script')[0]
     for (const cls of classes) assert.match(template, new RegExp(`class="${cls}"[^>]*data-glass="card"`), `${file}: ${cls}`)
@@ -48,36 +48,9 @@ test('each product page explicitly marks its principal content surfaces', async 
   assert.match(calendar, /class="agenda"[^>]*:data-glass="compact \? 'flat' : 'subcard'"/)
 })
 
-test('configuration feed and nested cards have explicit weights without adding background observers', async () => {
+test('native configuration uses one content surface per section', async () => {
   const settings = await source('views/knowledge/WikiSettings.vue')
-  assert.match(settings, /:data-glass="isMobile \? 'flat' : 'card'"/)
-  assert.equal((settings.match(/:data-glass="isMobile \? 'card' : 'flat'"/g) || []).length, 5)
-  assert.match(settings, /class="runtime-card"[^>]*data-glass="flat"/)
-  for (const cls of ['provider-card', 'skill-card']) assert.match(settings, new RegExp(`class="${cls}"[^>]*data-glass="subcard"`))
+  assert.equal((settings.match(/class="settings-card knowledge-surface" data-glass="card"/g) || []).length, 3)
   const css = await source('styles/materials.css')
-  assert.match(css, /\[data-glass="subcard"\]\s*\{[^}]*--material-filter:\s*none/)
   assert.match(css, /\[data-glass="card"\] \[data-glass="card"\][^{]*\{[^}]*--material-filter:\s*none/)
-})
-
-test('runtime settings reuse their section surface instead of nesting another framed card', async () => {
-  const settings = await source('views/knowledge/WikiSettings.vue')
-  const runtime = settings.match(/\.runtime-card\s*\{([^}]+)\}/)?.[1] ?? ''
-  assert.match(runtime, /padding:\s*0;/)
-  assert.match(runtime, /border:\s*0;/)
-  assert.doesNotMatch(runtime, /border-radius:|background:|box-shadow:/)
-  assert.doesNotMatch(settings, /\.runtime-card, \.provider-card\s*\{[^}]*padding:/)
-  assert.match(settings, /v-model="item.profile.executable"/)
-  assert.match(settings, /v-model="item.profile.provider_id"/)
-  assert.match(settings, /@click="saveRuntime\(item.profile\)"/)
-})
-
-test('Wiki details, citations, reports, usage metrics and conversation surfaces share nested glass', async () => {
-  const css = await source('styles/materials.css')
-  const nested = css.match(/:root\[data-theme\] :is\(\s*\.structure-card,[\s\S]*?\)\s*\{([^}]+)\}/)?.[0] || ''
-  for (const selector of ['.citation-card', '.review-change', '.artifact-card', '.usage-metrics > article', '.run-inspector-section', '.adaptive-metrics > div', '.research-scope', '.evidence-grid > button']) assert.ok(nested.includes(selector), selector)
-  assert.match(nested, /backdrop-filter:\s*none/)
-  const chat = await source('views/knowledge/KnowledgeChat.vue')
-  assert.match(chat, /<KnowledgeAnswerMarkdown\s+v-else-if="message.content"\s+data-glass="subcard"/)
-  assert.match(chat, /\.message\.user p\s*\{[^}]*var\(--glass-action-fill\)[^}]*color:\s*var\(--text-primary\)/)
-  assert.doesNotMatch(chat, /radial-gradient/)
 })

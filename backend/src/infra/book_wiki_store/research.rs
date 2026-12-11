@@ -20,12 +20,9 @@ mod author;
 mod presentation_recovery;
 #[path = "report_review.rs"]
 mod report_review;
-pub(crate) use author::{
-    ResearchAuthorCheckpoint, ResearchAuthorSource, ResearchChapter, ResearchManuscript,
-};
-pub(crate) use report_review::{
-    apply_report_review_edits, ReportReviewApproval, ReportReviewEdit, ReportReviewReplay,
-};
+#[cfg(test)]
+pub(crate) use author::{ResearchChapter, ResearchManuscript};
+pub(crate) use report_review::ReportReviewApproval;
 
 /// A stage completion must still own this exact attempt and claim. A stale
 /// worker cannot save after lease recovery even if its model eventually returns.
@@ -2548,78 +2545,6 @@ mod tests {
         assert!(store
             .read_research_section_page(&task, "not-planned", 0, 12000)
             .is_err());
-        let capability = store
-            .issue_agent_run_capability(
-                &run,
-                std::slice::from_ref(&base),
-                &[
-                    "knowledge_get_research_section".into(),
-                    "knowledge_get_research_manifest".into(),
-                ],
-                300,
-            )
-            .unwrap();
-        let tool = crate::core::agent_tool_gateway::call_agent_knowledge_tool;
-        let read = tool(
-            &store,
-            &capability.token,
-            "knowledge_get_research_section",
-            json!({"question_id":"mechanism","max_chars":10}),
-        )
-        .unwrap();
-        assert_eq!(read["has_more"], true);
-        let full_matrix_page = tool(
-            &store,
-            &capability.token,
-            "knowledge_get_research_manifest",
-            json!({"question_id":"mechanism","max_chars":10}),
-        )
-        .unwrap();
-        assert_eq!(full_matrix_page["has_more"], true);
-        assert!(tool(
-            &store,
-            &capability.token,
-            "knowledge_get_research_manifest",
-            json!({"task_id":"spoofed"})
-        )
-        .is_err());
-        let section_run = store
-            .start_agent_run(
-                &base,
-                "deepseek_harness",
-                "knowledge_task_research",
-                &json!({"knowledge_task_id":task,"research_stage_key":"section:mechanism"}),
-            )
-            .unwrap();
-        let section_capability = store
-            .issue_agent_run_capability(
-                &section_run.id,
-                std::slice::from_ref(&base),
-                &["knowledge_get_research_manifest".into()],
-                300,
-            )
-            .unwrap();
-        assert!(tool(
-            &store,
-            &section_capability.token,
-            "knowledge_get_research_manifest",
-            json!({"question_id":"mechanism"})
-        )
-        .is_err());
-        assert!(tool(
-            &store,
-            &capability.token,
-            "knowledge_get_research_section",
-            json!({"question_id":"mechanism","task_id":"spoofed"})
-        )
-        .is_err());
-        assert!(tool(
-            &store,
-            &capability.token,
-            "knowledge_get_research_section",
-            json!({"question_id":"other-task-section"})
-        )
-        .is_err());
         assert!(store.list_agent_run_citations(&run).unwrap().is_empty());
         let mut checks = manifest["sections"]
             .as_array()
@@ -3239,46 +3164,6 @@ mod tests {
             .claim_research_stage(&task, "section:mechanism")
             .unwrap();
         let run = attach(&store, &base, &task, &section);
-        let token = store
-            .issue_agent_run_capability(
-                &run,
-                std::slice::from_ref(&base),
-                &["knowledge_get_research_baseline".into()],
-                300,
-            )
-            .unwrap();
-        let tool = crate::core::agent_tool_gateway::call_agent_knowledge_tool;
-        assert_eq!(
-            tool(
-                &store,
-                &token.token,
-                "knowledge_get_research_baseline",
-                json!({"entry_id":entry.id,"metadata_offset":16,"source_basis_index":0})
-            )
-            .unwrap()["claim_count"],
-            30
-        );
-        assert!(tool(
-            &store,
-            &token.token,
-            "knowledge_get_research_baseline",
-            json!({"entry_id":"cross-book"})
-        )
-        .is_err());
-        assert!(tool(
-            &store,
-            &token.token,
-            "knowledge_get_research_baseline",
-            json!({"entry_id":entry.id,"task_id":"spoofed"})
-        )
-        .is_err());
-        assert!(tool(
-            &store,
-            &token.token,
-            "knowledge_get_research_baseline",
-            json!({"entry_id":entry.id,"question_id":"boundary"})
-        )
-        .is_err());
         assert!(store.list_agent_run_citations(&run).unwrap().is_empty());
         store
             .record_visible_agent_evidence(
@@ -3308,40 +3193,6 @@ mod tests {
         complete_section_only(&store, &base, &task, "section:boundary");
         let synthesis_claim = store.claim_research_stage(&task, "synthesis").unwrap();
         let synthesis_run = attach(&store, &base, &task, &synthesis_claim);
-        let synthesis_token = store
-            .issue_agent_run_capability(
-                &synthesis_run,
-                std::slice::from_ref(&base),
-                &["knowledge_get_research_baseline".into()],
-                300,
-            )
-            .unwrap();
-        let historical = tool(
-            &store,
-            &synthesis_token.token,
-            "knowledge_get_research_baseline",
-            json!({"entry_id":entry.id,"question_id":"mechanism","source_basis_index":0}),
-        )
-        .unwrap();
-        assert_eq!(historical["historical_baseline"], true);
-        assert!(historical["source_basis_page"]["baseline_source_content"]
-            .as_str()
-            .unwrap()
-            .contains("正文"));
-        assert_eq!(historical["source_basis"][0]["source_basis_index"], 0);
-        for args in [
-            json!({"entry_id":entry.id}),
-            json!({"entry_id":entry.id,"question_id":"boundary"}),
-            json!({"entry_id":"cross-book","question_id":"mechanism"}),
-        ] {
-            assert!(tool(
-                &store,
-                &synthesis_token.token,
-                "knowledge_get_research_baseline",
-                args
-            )
-            .is_err());
-        }
         assert!(store
             .list_agent_run_citations(&synthesis_run)
             .unwrap()

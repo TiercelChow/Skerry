@@ -29,17 +29,12 @@
 - 旧图片只复制迁入、不改动旧库；缺图保留小记并提供重试入口，不再依赖 Obsidian 或插件
 
 ### 阅境轩·书籍知识库（Book Wiki）
-- 阅境轩书架中的每个 Markdown 文集都可建立一个相互隔离的知识库；PDF 继续用于阅读，不进入 Book Wiki
-- Markdown 文件夹先同步为不可变来源版本和章节证据，再由智能编译跨章节归并概念、论断、关系与别名；原始文件保持只读
-- 智能编译只生成候选变更，用户审核后才会原子写入正式 Wiki；revision、引用与历史版本均可追溯
-- Wiki 工作台支持检索主题与来源章节，并查看实体正文、论断、关系、引用、别名和版本历史；知识体检可发现缺失引用与重复主题
-- 书籍问答优先召回语义 Wiki、再以章节证据兜底，通过 DeepSeek Harness ACP 生成带 `[S#]` 引用的 Markdown 回答；会话可恢复、来源原位预览、有价值的回答可保存为待审核知识候选
-- 研究任务通过持久化后台队列执行，支持离开页面后继续、取消、失败重试、报告恢复，并可选择生成真实可编辑的 `.pptx` 文件
-- 专题研究可逐任务显式授权外部 HTTPS 文本：必须指定域名与次数，默认无网络权限，访问记录可审计
-- Wiki 配置集中管理 Runtime Profile、Token 用量、每本书的 Purpose / Schema 配置文档，以及版本化的内置/自定义/ZIP 导入 Skill；候选 Skill 支持结构评测和当前版/候选版真实模型基准
-- Wiki 配置集中管理运行环境、模型供应商、Token 用量、书籍规则与 Skills；内置 Skill 覆盖跨章综合和 Markdown 汇编
-
-> 当前边界：Markdown 的“来源 → 语义 Wiki → 审核 → 问答/研究 → PPTX/知识回写”闭环已经可用。问答通过 ACP 原生文本增量流式显示；PPTX 完成 OOXML 结构校验后即可下载，不提供应用内预览。脚本型 Skill 在独立沙箱、审批和资源配额完成前不可执行。
+- 为 Markdown 文集建立知识库，保留来源版本、章节定位、知识正文、引用和审核历史；原书只读
+- 通过独立标准 MCP 向原生 dsh 提供知识检索、正文和原文读取，不依赖聊天页面或 Agent Run
+- 原生工作台集成官方 dsh Web，连续会话、模型、工具、审批、子代理和历史均由 dsh 管理
+- Skills 管理完整文件包，支持指令、参考资料、脚本、资源、ZIP 导入导出与版本回滚；Skerry 导入包时不执行脚本
+- 编译由原生 dsh Skill 生成草稿，用户显式导入后审核发布；Skerry 只做版本、结构和引用校验
+- 研究、报告与 PPT 在原生会话中完成；旧研究成果只读保留，不再启动旧研究队列
 
 ### 任务中枢
 - 短期待办记录标题、描述、日期和重要程度
@@ -88,7 +83,7 @@ git clone https://github.com/TiercelChow/Skerry.git
 Set-Location Skerry\frontend
 npm ci
 npx vue-tsc -b
-npx vite build --outDir dist_new --emptyOutDir
+npm run build
 Set-Location ..\backend
 cargo build --release
 ```
@@ -177,60 +172,25 @@ npm run dev
 
 官网由 `.github/workflows/deploy-pages.yml` 自动构建并发布到 GitHub Pages。首次发布前需在仓库的 **Settings → Pages** 中将 Source 设置为 **GitHub Actions**。
 
-### 启用书籍知识库与 DeepSeek Harness
+### 启用书籍知识库与原生 dsh
 
-1. 在阅境轩把 Markdown 文件夹加入书架。PDF 仍可正常阅读，但不会出现在 Book Wiki 中。
-2. 打开“书籍知识库”，为目标 Markdown 文集初始化知识库；来源会立即扫描并写入 SQLite。
-3. 确保本机可以运行 `npx`。模型既可以使用 Harness 默认供应商，也可以在 Wiki 配置中接入 OpenAI Chat Completions、OpenAI Responses 或 Anthropic Messages 兼容接口。API Key 只通过环境变量交给启动进程，不写入数据库。
+1. 将 Markdown 文件夹加入阅境轩书架，在“书籍知识库”初始化并同步来源。
+2. 打开“Wiki 配置”，粘贴现有 dsh Web 的本机地址或登录链接；也可启动一个常驻原生实例。应用锁定 `@deepseek-ai/dsh@0.2.2-rc.5`，启动需要 Node.js 与 `npx`。
+3. 在“原生工作台”使用 dsh 的模型设置、工作区和会话。原生历史只保存在 dsh；Skerry 不再重复保存聊天、Prompt 或工具轨迹。刷新或离开 Skerry 页面不取消原生任务。
+4. 对独立运行的 dsh，在 Wiki 配置中显式展开“知识 MCP 配置”，复制生成的连接与 Skills 配置。连接入口为 `http://127.0.0.1:9876/v1/mcp/knowledge`，需要本地连接凭据。自建连接可限定知识库范围并撤销或轮换。
+5. 在原生会话中使用 `skerry-*` Skills 检索、研究、写作或生成演示。用户自己的 Skills 和原生工具继续有效，审批由 dsh 处理。
+6. 如需发布知识，把 dsh 生成的草稿导入 Wiki 工作台，检查引用和来源版本，再审核发布。历史研究页只用于读取已有报告和成果文件。
 
-例如接入阿里云百炼兼容接口时，先在本机设置自定义凭据变量：
+独立启动 dsh Web 的例子：
 
 ```bash
-export CUSTOM_LLM_API_KEY="你的百炼 Key"
-skerry start
+npx -y @deepseek-ai/dsh@0.2.2-rc.5 --profile web --no-open
 ```
 
-Windows PowerShell：
+使用生成的配置补丁时，启动器参数 `--patch` 必须位于 Web 参数 `--no-open` 等之前。模型供应商与本地密钥以 dsh 原生设置为准，不使用钥匙串；已有 Skerry 配置在首次协助启动原生实例时进行一次性导入，保留原生已有路由和密钥。
 
-```powershell
-$env:CUSTOM_LLM_API_KEY = "你的百炼 Key"
-skerry.exe start
-```
+知识 MCP 只提供读取能力；知识发布是单独的显式领域操作，不会因为一次聊天完成而自动写入。MCP 的知识范围不改变用户给 dsh 的原生文件和其他工具权限。
 
-4. 在“Wiki 配置 → Agent Runtime”中启用“第三方模型供应商”，填写供应商、协议、Base URL、模型 ID 和环境变量名，再保存配置。阿里云百炼示例：
-
-```text
-供应商名称：阿里云百炼
-供应商 ID：aliyun-bailian
-API 协议：OpenAI Chat Completions
-API Base URL：https://dashscope.aliyuncs.com/compatible-mode/v1
-模型 ID：glm-5.2
-API Key 环境变量：CUSTOM_LLM_API_KEY
-```
-
-默认 Harness 启动命令固定为：
-
-```text
-npx -y @deepseek-ai/dsh@0.1.5-rc.1 --profile acp
-```
-
-保存后再点击“验证已保存配置”，该操作会发起一次最小模型请求。
-
-5. 在“书籍问答”选择知识库进行带引用问答，或在“研究任务”创建并显式运行一项单书研究任务。
-
-6. 对 Markdown 知识库，可在“书籍知识库”点击“智能编译”。系统会分批读取全部当前来源并生成跨章节候选；进入 Wiki 工作台检查差异，点击“批准并应用”后才会写入正式主题、论断、关系、引用和版本。
-
-7. 在“Wiki 配置 → Skills”为当前书启用问答/研究 Skill，也可以导入根目录含 `SKILL.md` 的 ZIP。内置候选版本需依次通过“固定评测”和“真实基准”后才能发布；真实基准会在无工具权限的只读 Harness Run 中对比当前版与候选版。为保证安全，当前只接受 UTF-8 指令与参考文本，不执行包内脚本；Skill 本身不能授予 Shell、文件系统或网络权限。
-
-8. 在“研究任务”把交付物设为“PPTX 演示文稿”并运行。任务会先产出完整研究报告，再通过独立的结构化策划 Run 组织受众、主线、多版式页面和逐页证据；报告存在可靠数据或概念连接时，还可以生成可编辑的数据图与关系图，最后由本地受控渲染器生成 PPTX。任务进入本地持久化队列；刷新或离开页面不会丢失状态。完成后可查看 Markdown 报告、页数/构图/引用覆盖等质量检查、演示策划运行记录并下载 PPTX，也能单独审核研究结论是否写回 Wiki。
-
-9. 只有确需补充书外资料时，才在创建“专题研究”任务时开启“授权外部资料研究”，填写允许域名和最多读取次数。后端只允许 HTTPS 文本，不跟随重定向，并拒绝本机、内网、IP 直连和超额请求；不开启时 Harness 不会看到外部读取工具。
-
-10. 在“Wiki 配置”按时间范围和调用方查看 Token 用量；调整书籍规则与 Skills 后，可在运行检查器核对实际使用的配置。
-
-Harness 只接收后端召回的当前书籍证据。默认安全 Patch 会关闭文件系统、Shell、Web 和子 Agent 等能力；正式知识实体仍由 Rust 服务与 SQLite 管理。
-
-> 旧版说明：原“知识库 / Wiki 看板 / Wiki 工作台 / 知识探索 / 外部摄入”实现已经退役，旧地址暂时跳转到新的 Book Wiki 页面。Vault 中既有的 `Wiki/*.md` 不会被删除，也不会自动导入或与 SQLite 双写。
 
 ## 配置
 
@@ -251,12 +211,6 @@ Harness 只接收后端召回的当前书籍证据。默认安全 Patch 会关�
 | `server.host` | `config set server.host "0.0.0.0"` | 绑定地址。`0.0.0.0` 允许局域网访问，`127.0.0.1` 仅本机 | `0.0.0.0` |
 | `server.port` | `config set server.port 9876` | 服务端口 | `9876` |
 | `storage.db_path` | `config set storage.db_path "/path/to/skerry.db"` | SQLite 数据库路径 | `~/.skerry/skerry.db` |
-| `llm.provider` | `config set llm.provider "openai"` | LLM 提供商（`openai` 或 `ollama`） | `openai` |
-| `llm.model` | `config set llm.model "gpt-4o-mini"` | 模型名称 | `gpt-4o-mini` |
-| `llm.api_key` | `config set llm.api_key "sk-xxx"` | LLM API Key | 空 |
-| `llm.base_url` | `config set llm.base_url "https://..."` | API Base URL（第三方兼容服务） | 空（用官方） |
-| `llm.max_tokens` | `config set llm.max_tokens 2048` | 最大 Token | `2048` |
-| `llm.temperature` | `config set llm.temperature 0.7` | 温度 | `0.7` |
 
 ### 配置命令
 
@@ -265,15 +219,14 @@ Harness 只接收后端召回的当前书籍证据。默认安全 Patch 会关�
 skerry config show
 
 # 获取单个配置项
-skerry config get llm.model
+skerry config get server.port
 
 # 设置配置项（持久化到数据库，重启后生效）
 skerry config set server.host "0.0.0.0"
-skerry config set llm.api_key "sk-xxx"
-skerry config set llm.model "gpt-4o-mini"
+skerry config set server.port 9876
 ```
 
-时光机「图片存储」可查看原图目录、缓存用量、缺图和清理状态；保存缓存上限立即生效（0–4096 MiB，0 表示不缓存）。首页已移除本地图片与通用 LLM 的配置卡片；Book Wiki 的模型供应商在 Wiki 配置页面管理，已有配置不会因入口移除而删除。
+时光机「图片存储」可查看原图目录、缓存用量、缺图和清理状态；保存缓存上限立即生效（0–4096 MiB，0 表示不缓存）。模型供应商和密钥统一在原生 dsh 设置中管理；原有 Skerry 配置只作为首次启动时的一次性导入来源。
 
 ### 局域网访问
 
@@ -321,10 +274,10 @@ Skerry/
 │   │   ├── frontend_assets.rs  # rust-embed 嵌入前端
 │   │   ├── api/                # HTTP 路由 + 工具调用
 │   │   ├── core/               # 业务逻辑（Book Wiki, timeline, tasks, reader...）
-│   │   ├── infra/              # SQLite、本地图片/LRU 缓存、LLM 客户端、Harness ACP 适配器
+│   │   ├── infra/              # SQLite、本地图片/LRU 缓存、来源与知识索引
 │   │   └── tools/              # Tool 注册 + 各模块 handler
 │   ├── migrations/             # SQLite schema（编译时嵌入）
-│   └── config/                 # Harness 安全 Patch 等运行配置
+│   └── config/                 # 应用默认配置
 ├── frontend/
 │   ├── src/
 │   │   ├── views/              # 页面与知识工作台
@@ -333,7 +286,7 @@ Skerry/
 │   │   ├── workers/            # Markdown 后台解析 Worker
 │   │   ├── composables/        # useMarkdownRender（异步渲染与懒增强管线）
 │   │   └── stores/             # Pinia（主题、滚动状态）
-│   ├── dist_new/               # 前端构建产物（rust-embed 编译时嵌入）
+│   ├── dist/                   # 前端构建产物（rust-embed 编译时嵌入）
 │   └── vite.config.ts
 ├── Makefile                    # build / install / clean
 └── docs/                       # 设计文档
@@ -379,9 +332,9 @@ SKERRY_DATA_DIR=/path/to/skerry-data skerry start
 
 ## 项目结构
 
-本项目采用前后端一体化架构：Rust 后端编译时将 Vue 前端嵌入二进制（`rust-embed`），核心工作台分发时只需一个可执行文件；只有启用默认 Harness sidecar 时才额外依赖 npm / npx。
+本项目采用前后端一体化架构：Rust 后端编译时将 Vue 前端嵌入二进制（`rust-embed`），核心工作台分发时只需一个可执行文件；协助启动原生 dsh Web 时额外依赖 Node.js / npx，连接已运行的实例无需 Skerry 按次启动进程。
 
-前端统一通过 Tool API 调用 Rust 后端。Book Wiki 由后端限定知识库边界、召回数据库证据并审计运行，再通过 ACP 调用可替换的 Agent Runtime；Runtime 不直接操作正式数据库或原始书籍。
+业务页面通过 HTTP API 调用 Rust 后端；原生工作台通过 `/dsh/` 连接官方 Web Host。dsh 自行执行模型与工具调用，通过独立知识 MCP 读取来源和 Wiki；Skerry 校验显式导入的草稿并保留审核发布流程。
 
 ## License
 

@@ -2,7 +2,7 @@
 
 > 本文件是 Codex 在本项目中工作时的核心指导。所有开发活动必须遵循本文档的规范。
 >
-> 当前实现以 SQLite 与本地受管附件为事实来源，不再连接 Obsidian 或 Local REST API。运行入口统一为 `skerry`，只接受 `SKERRY_DATA_DIR` 与 `SKERRY__…` 环境配置；默认数据为 `~/.skerry/skerry.db`，模型凭据为同级 `model-credentials.json` 本地明文文件。下文未清理的旧 Memory/Obsidian 流程仅为历史材料，不得据此重新引入退役依赖。
+> 当前实现以 SQLite 与本地受管附件为事实来源，不再连接 Obsidian 或 Local REST API。运行入口统一为 `skerry`，只接受 `SKERRY_DATA_DIR` 与 `SKERRY__…` 环境配置；默认数据为 `~/.skerry/skerry.db`，模型配置与凭据由原生 dsh 的设置和本地文件提供者管理，不使用钥匙串；原 `model-credentials.json` 仅作为一次性升级导入来源。Skerry 只提供知识检索 MCP、文件式 Skills 和原生界面集成，不得重新引入服务端 Agent Loop、ACP 按次会话或会话记录双写。下文未清理的旧 Memory/Obsidian 流程仅为历史材料，不得据此重新引入退役依赖。
 
 ---
 

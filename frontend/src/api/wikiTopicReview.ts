@@ -33,4 +33,3 @@ interface TopicReviewStatus {
 const reviewUrl = (baseId: string) => `/knowledge/bases/${encodeURIComponent(baseId)}/topics/semantic-review`
 
 export const getTopicReview = (baseId: string) => api.get<unknown, TopicReviewStatus>(reviewUrl(baseId))
-export const runTopicReview = (baseId: string) => api.post<unknown, TopicReviewReport>(reviewUrl(baseId))

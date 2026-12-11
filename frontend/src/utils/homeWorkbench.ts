@@ -14,13 +14,13 @@ export function wikiItemRoute(item: HomeWikiItem) {
 }
 export function wikiStatus(item: HomeWikiItem): string {
   if (item.kind === 'review') return '等待审核'
-  if (item.kind === 'compile') return ({ failed: '编译失败', partial: '部分完成' } as Record<string, string>)[item.status] || '编译中'
+  if (item.kind === 'compile') return ({ failed: '编译失败', partial: '部分完成' } as Record<string, string>)[item.status] || '历史编译未完成'
   if (item.status === 'completed') {
     if (item.artifact_state === 'failed') return '报告已完成 · PPT 失败'
-    if (item.artifact_state === 'pending') return '报告已完成 · PPT 准备中'
+    if (item.artifact_state === 'pending') return '历史报告已完成 · PPT 未完成'
     return item.artifact_state === 'ready' ? '报告与 PPT 已就绪' : '报告已完成'
   }
-  return ({ queued: '排队中', running: '研究中', failed: '研究失败', cancelled: '已取消' } as Record<string,string>)[item.status] || '待处理'
+  return ({ queued: '历史待运行', running: '历史未完成', failed: '研究失败', cancelled: '已取消' } as Record<string,string>)[item.status] || '待处理'
 }
 /** Keep the last successful section visible, but never hide its fresh error. */
 export function mergeHomeOverview(old: HomeOverview | null, fresh: HomeOverview): HomeOverview {
@@ -31,9 +31,6 @@ export function mergeHomeOverview(old: HomeOverview | null, fresh: HomeOverview)
     }
   }
   return merged
-}
-export function shouldPollHome(data: HomeOverview | null, visible: boolean): boolean {
-  return visible && !!data?.wiki.data && !data.wiki.error && data.wiki.data.running_count > 0
 }
 export function formatHomeBytes(value: number): string {
   if (value >= 1024 ** 3) return `${(value / 1024 ** 3).toFixed(1)} GB`

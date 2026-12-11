@@ -6,10 +6,10 @@ use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use rust_embed::Embed;
 
-// Rebuild the binary after `dist_new` changes so release builds carry the
+// Rebuild the binary after `dist` changes so release builds carry the
 // matching SPA and its route chunks.
 #[derive(Embed)]
-#[folder = "../frontend/dist_new/"]
+#[folder = "../frontend/dist/"]
 struct FrontendAssets;
 
 /// Serve a file from the embedded frontend assets.
@@ -41,4 +41,30 @@ pub fn serve_asset(path: &str) -> Response {
     }
 
     (StatusCode::NOT_FOUND, "Not found").into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn test_embedded_frontend_contains_native_workbench_routes() {
+        let index = FrontendAssets::get("index.html").expect("build frontend before backend");
+        let html = String::from_utf8_lossy(index.data.as_ref());
+        let path = regex::Regex::new(r#"src="(/assets/[^"]+\.js)""#)
+            .unwrap()
+            .captures(&html)
+            .unwrap()[1]
+            .trim_start_matches('/')
+            .to_owned();
+        let script = FrontendAssets::get(&path).expect("index must name a bundled asset");
+        let script = String::from_utf8_lossy(script.data.as_ref());
+        assert!(
+            script.contains("/knowledge/agent"),
+            "backend must ship the current native workbench frontend"
+        );
+        assert!(
+            !script.contains("KnowledgeChat.vue"),
+            "retired chat must not be bundled"
+        );
+    }
 }

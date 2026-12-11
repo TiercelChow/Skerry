@@ -21,11 +21,13 @@ use crate::config::AppConfig;
 use crate::core::book_wiki::BookWikiService;
 use crate::core::code_repo::manager::{RepoManager, RepoManagerConfig};
 use crate::core::code_repo::note_linker::NoteLinker;
+use crate::core::knowledge_mcp::KnowledgeMcpService;
+use crate::core::native_dsh::NativeDsh;
+use crate::core::native_skills::NativeSkillStore;
 use crate::core::tasks::TaskService;
 use crate::core::timeline::store::TimelineStore;
 use crate::core::timeline::{MemoManager, TimelineConfig, TimelineService};
 use crate::infra::book_wiki_store::BookWikiStore;
-use crate::infra::deepseek_harness::DeepSeekHarnessRuntime;
 use crate::infra::sqlite_store::SqliteStore;
 use crate::infra::task_index_store::SqliteTaskIndexStore;
 use crate::infra::timeline_images::{TimelineImages, DEFAULT_CACHE_BYTES};
@@ -45,8 +47,34 @@ pub struct AppContext {
     pub memo_manager: Arc<MemoManager>,
     pub task_service: Arc<TaskService>,
     pub book_wiki_service: Arc<BookWikiService>,
+    pub native_dsh: Arc<NativeDsh>,
+    pub knowledge_mcp: Arc<KnowledgeMcpService>,
+    pub native_skills: Arc<NativeSkillStore>,
     /// Server start time — used to compute uptime in health endpoint.
     pub start_time: chrono::DateTime<chrono::Utc>,
+}
+
+struct NativeServices {
+    dsh: Arc<NativeDsh>,
+    mcp: Arc<KnowledgeMcpService>,
+    skills: Arc<NativeSkillStore>,
+}
+
+impl NativeServices {
+    fn new(db: Arc<SqliteStore>) -> Result<Self, error::SkerryError> {
+        let directory = db
+            .database_path()
+            .parent()
+            .ok_or_else(|| error::SkerryError::ConfigError("数据目录无效".into()))?;
+        let store = BookWikiStore::new(db.clone());
+        let skills = Arc::new(NativeSkillStore::new(directory.join("skills"))?);
+        skills.migrate_legacy(&store)?;
+        Ok(Self {
+            dsh: Arc::new(NativeDsh::new(directory)?),
+            mcp: Arc::new(KnowledgeMcpService::new(store, directory)?),
+            skills,
+        })
+    }
 }
 
 /// Tracks which components are operational.
@@ -459,16 +487,8 @@ async fn run_server_async(
     let task_service = Arc::new(TaskService::new(Arc::new(SqliteTaskIndexStore::new(
         db.clone(),
     ))));
-    let book_wiki_service = Arc::new(
-        BookWikiService::new(
-            BookWikiStore::new(db.clone()),
-            Arc::new(DeepSeekHarnessRuntime::default()),
-        )
-        .with_agent_tool_gateway(format!(
-            "http://127.0.0.1:{}/v1/knowledge/agent-mcp",
-            addr.port()
-        )),
-    );
+    let book_wiki_service = Arc::new(BookWikiService::new(BookWikiStore::new(db.clone())));
+    let native = NativeServices::new(db.clone())?;
 
     // Build context + register tools
     let tool_registry = Arc::new(ToolRegistry::new());
@@ -483,9 +503,11 @@ async fn run_server_async(
         memo_manager,
         task_service,
         book_wiki_service,
+        native_dsh: native.dsh,
+        knowledge_mcp: native.mcp,
+        native_skills: native.skills,
         start_time,
     });
-    ctx.book_wiki_service.clone().start_task_worker()?;
     register_all_tools(&tool_registry, ctx.clone()).await;
     tracing::info!("已注册 {} 个工具", ctx.tool_registry.count().await);
 
@@ -703,10 +725,8 @@ mod test_helpers {
             let task_service = Arc::new(TaskService::new(Arc::new(SqliteTaskIndexStore::new(
                 db.clone(),
             ))));
-            let book_wiki_service = Arc::new(BookWikiService::new(
-                BookWikiStore::new(db.clone()),
-                Arc::new(DeepSeekHarnessRuntime::default()),
-            ));
+            let book_wiki_service = Arc::new(BookWikiService::new(BookWikiStore::new(db.clone())));
+            let native = NativeServices::new(db.clone()).expect("native integration files");
 
             let ctx = Arc::new(AppContext {
                 config: Arc::new(config),
@@ -719,6 +739,9 @@ mod test_helpers {
                 memo_manager,
                 task_service,
                 book_wiki_service,
+                native_dsh: native.dsh,
+                knowledge_mcp: native.mcp,
+                native_skills: native.skills,
                 start_time: chrono::Utc::now(),
             });
 

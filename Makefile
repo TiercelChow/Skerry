@@ -1,15 +1,15 @@
 .PHONY: build frontend backend clean install uninstall build-windows
 
 # User-local install prefix (~/.local/bin is on PATH, so install needs no sudo —
-# running make under sudo is what used to leave dist_new root-owned).
+# running make under sudo can leave generated assets root-owned).
 PREFIX ?= $(HOME)/.local
 
 # Build everything — frontend first (rust-embed needs the dist at compile time).
 build: frontend backend
 
-# Build the Vue frontend (output to dist_new, read by rust-embed at compile time).
+# Build and type-check the Vue frontend (canonical dist, embedded by the backend).
 frontend:
-	cd frontend && npx vite build --outDir dist_new --emptyOutDir
+	cd frontend && npm run build
 
 # Build the Rust backend in release mode.
 backend:

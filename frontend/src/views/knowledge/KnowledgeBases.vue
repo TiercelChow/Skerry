@@ -4,7 +4,7 @@
       <UiAction :icon="Refresh" label="刷新书籍知识库" :loading="loading" @click="loadCards()" />
     </template>
 
-    <div v-if="runningOnly || attentionOnly" class="activity-context knowledge-toolbar"><span>首页 · {{ attentionOnly ? '需要检查的知识编译' : '运行中的知识编译' }}</span><RouterLink :to="{path:'/knowledge/tasks',query:{status:attentionOnly ? 'attention' : 'running'}}">{{ attentionOnly ? '查看失败的研究 / PPT 任务' : '查看排队 / 运行中的研究任务' }}</RouterLink><button type="button" @click="router.replace('/knowledge')">显示全部知识库</button></div>
+    <div v-if="runningOnly || attentionOnly" class="activity-context knowledge-toolbar"><span>首页 · {{ attentionOnly ? '需要检查的知识编译' : '未完成的历史知识编译' }}</span><RouterLink :to="{path:'/knowledge/tasks',query:{status:attentionOnly ? 'attention' : 'running'}}">查看历史成果</RouterLink><button type="button" @click="router.replace('/knowledge')">显示全部知识库</button></div>
     <div class="mobile-base-actions">
       <span>{{ cards.length }} 本 Markdown 书籍</span>
       <button data-icon-only type="button" class="ui-icon-action" :disabled="loading" aria-label="刷新书籍知识库" title="刷新" @click="loadCards()"><el-icon :class="{ 'is-loading': loading }"><Refresh /></el-icon></button>
@@ -70,11 +70,11 @@
           <div v-if="card.knowledge_base" class="book-stats">
             <span><strong>{{ card.knowledge_base.source_count }}</strong> 来源</span>
             <span><strong>{{ card.knowledge_base.entry_count }}</strong> 原文章节</span>
-            <span><strong>{{ card.knowledge_base.task_count }}</strong> 任务</span>
+            <span><strong>{{ card.knowledge_base.task_count }}</strong> 历史成果</span>
           </div>
           <div v-if="card.topic_build?.status === 'running' || card.topic_build?.status === 'partial' || card.topic_build?.status === 'failed'" class="topic-card-progress">
             <span>{{ card.topic_build.source_count }} 份来源 · {{ card.topic_build.ready_pages }}/{{ card.topic_build.total_pages }} 篇主题已生成</span>
-            <button v-if="card.knowledge_base" type="button" @click="openWiki(card.knowledge_base.id)">查看全库编译</button>
+            <button v-if="card.knowledge_base" type="button" @click="openWiki(card.knowledge_base.id)">查看历史知识</button>
           </div>
           <div v-if="!card.knowledge_base" class="book-uninitialized">
             尚未建立知识库
@@ -91,7 +91,7 @@
           <div class="book-utility-actions" role="group" :aria-label="`${card.book.name} · 书籍操作`">
             <UiAction :icon="Reading" label="阅读原书" @click="$router.push({ path: '/reader', query: { book: card.book.id } })" />
             <template v-if="card.knowledge_base">
-              <UiAction :icon="Refresh" label="同步知识库来源" :loading="busyBookId === card.book.id" :disabled="card.knowledge_base.lifecycle !== 'active' || !card.knowledge_base.source_available || card.topic_build?.status === 'running'" @click="sync(card)" />
+              <UiAction :icon="Refresh" label="同步知识库来源" :loading="busyBookId === card.book.id" :disabled="card.knowledge_base.lifecycle !== 'active' || !card.knowledge_base.source_available" @click="sync(card)" />
               <UiAction :icon="Setting" label="管理知识库" @click="openManage(card)" />
             </template>
           </div>
@@ -106,8 +106,8 @@
               <el-button
                 v-if="card.book.kind === 'folder'"
                 :icon="MagicStick"
-                :disabled="card.knowledge_base.lifecycle !== 'active' || !card.knowledge_base.source_available || card.topic_build?.status === 'running'"
-                :loading="compilingBaseId === card.knowledge_base.id"
+                :disabled="card.knowledge_base.lifecycle !== 'active' || !card.knowledge_base.source_available"
+
                 @click="compileWiki(card)"
               >{{ compileActionLabel(card) }}</el-button>
               <el-button type="primary" @click="openWiki(card.knowledge_base.id)">打开 Wiki</el-button>
@@ -117,7 +117,7 @@
       </article>
     </TransitionGroup>
 
-    <div v-else-if="runningOnly || attentionOnly" class="knowledge-empty knowledge-surface"><strong>{{ attentionOnly ? '没有失败的知识编译' : '没有正在执行的知识编译' }}</strong><RouterLink :to="{path:'/knowledge/tasks',query:{status:attentionOnly ? 'attention' : 'running'}}">查看研究任务</RouterLink></div>
+    <div v-else-if="runningOnly || attentionOnly" class="knowledge-empty knowledge-surface"><strong>{{ attentionOnly ? '没有失败的知识编译' : '没有未完成的历史编译' }}</strong><RouterLink :to="{path:'/knowledge/tasks',query:{status:attentionOnly ? 'attention' : 'running'}}">查看历史成果</RouterLink></div>
     <div v-else class="knowledge-empty knowledge-surface">
       <div class="empty-orb"><el-icon><Collection /></el-icon></div>
       <strong>书架还是空的</strong>
@@ -130,8 +130,8 @@
         <header class="knowledge-modal-head"><h3>知识库操作</h3><p>{{ actionCard.book.name }}</p></header>
         <div class="knowledge-modal-body book-action-sheet">
           <template v-if="actionCard.knowledge_base">
-            <el-button v-if="actionCard.book.kind === 'folder'" :disabled="actionCard.knowledge_base.lifecycle !== 'active' || !actionCard.knowledge_base.source_available || actionCard.topic_build?.status === 'running'" :loading="compilingBaseId === actionCard.knowledge_base.id" @click="actionSheetVisible = false; compileWiki(actionCard)"><el-icon><MagicStick /></el-icon>{{ compileActionLabel(actionCard) }}</el-button>
-            <el-button :disabled="actionCard.knowledge_base.lifecycle !== 'active' || !actionCard.knowledge_base.source_available || actionCard.topic_build?.status === 'running'" :loading="busyBookId === actionCard.book.id" @click="actionSheetVisible = false; sync(actionCard)"><el-icon><Refresh /></el-icon>同步来源</el-button>
+            <el-button v-if="actionCard.book.kind === 'folder'" :disabled="actionCard.knowledge_base.lifecycle !== 'active' || !actionCard.knowledge_base.source_available"  @click="actionSheetVisible = false; compileWiki(actionCard)"><el-icon><MagicStick /></el-icon>{{ compileActionLabel(actionCard) }}</el-button>
+            <el-button :disabled="actionCard.knowledge_base.lifecycle !== 'active' || !actionCard.knowledge_base.source_available" :loading="busyBookId === actionCard.book.id" @click="actionSheetVisible = false; sync(actionCard)"><el-icon><Refresh /></el-icon>同步来源</el-button>
             <el-button @click="actionSheetVisible = false; openManage(actionCard)">管理知识库</el-button>
           </template>
           <el-button v-else type="primary" :loading="busyBookId === actionCard.book.id" @click="actionSheetVisible = false; initialize(actionCard)">建立知识库</el-button>
@@ -167,7 +167,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Collection, FolderOpened, Loading, MagicStick, MoreFilled, Reading, Refresh, Setting } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
@@ -176,8 +176,7 @@ import MotionModal from '@/components/motion/MotionModal.vue'
 import UiAction from '@/components/motion/UiAction'
 import { usePhoneViewport } from '@/composables/usePhoneViewport'
 import { freezeCollectionLeave, resetCollectionEnter } from '@/utils/collectionMotion'
-import { canFocusDocument } from '@/utils/modalFocusPolicy'
-import { startTopicBookBuild, topicErrorMessage } from '@/api/wikiTopics'
+
 import {
   deleteBookKnowledgeBase,
   initializeBookKnowledgeBase,
@@ -200,7 +199,6 @@ const visibleCards = computed(() => cards.value.filter(card => {
 }))
 const loading = ref(false)
 const busyBookId = ref('')
-const compilingBaseId = ref('')
 const manageVisible = ref(false)
 const managedCard = ref<BookKnowledgeCard | null>(null)
 const actionSheetVisible = ref(false)
@@ -208,7 +206,6 @@ const actionBookId = ref('')
 const actionCard = computed(() => cards.value.find(card => card.book.id === actionBookId.value))
 const deleteConfirmation = ref('')
 const managing = ref(false)
-let pollingTimer: number | undefined
 
 const initializedCount = computed(() => cards.value.filter(card => card.knowledge_base).length)
 const entryCount = computed(() => cards.value.reduce((sum, card) => sum + (card.knowledge_base?.entry_count ?? 0), 0))
@@ -263,20 +260,8 @@ async function sync(card: BookKnowledgeCard) {
   }
 }
 
-async function compileWiki(card: BookKnowledgeCard) {
-  if (!card.knowledge_base) return
-  const base = card.knowledge_base.id
-  compilingBaseId.value = base
-  try {
-    await startTopicBookBuild(base)
-    ElMessage.success('全库编译任务已进入后台，可以离开当前页面')
-    await router.push({ path: '/knowledge/wiki', query: { base } })
-  } catch (error) {
-    ElMessage.error(topicErrorMessage(error))
-    await loadCards(true)
-  } finally {
-    compilingBaseId.value = ''
-  }
+function compileWiki(card: BookKnowledgeCard) {
+  if (card.knowledge_base) void router.push({ path: '/knowledge/agent', query: { base: card.knowledge_base.id } })
 }
 
 function openWiki(baseId: string) {
@@ -340,35 +325,19 @@ function sourceStatusClass(card: BookKnowledgeCard) {
   return card.knowledge_base ? `is-${card.knowledge_base.sync_state}` : 'is-draft'
 }
 
-function compileActionLabel(card: BookKnowledgeCard) {
-  if (card.topic_build?.status === 'running') return '全库编译中'
-  if (card.topic_build?.status === 'failed' || card.topic_build?.status === 'partial') return '继续全库编译'
-  return card.topic_build ? '更新全库 Wiki' : '编译整个知识库'
-}
+function compileActionLabel(_card: BookKnowledgeCard) { return '在 dsh 中编译' }
 
 function topicBuildLabel(card: BookKnowledgeCard) {
   const build = card.topic_build
   if (!build) return '待编译'
-  if (build.status === 'running') return '全库编译中'
+  if (build.status === 'running') return '历史编译未完成'
   if (build?.outdated) return '有新来源'
   if (build?.status === 'partial') return '部分完成'
   if (build?.status === 'failed') return '全库编译失败'
   return '已编译'
 }
 
-onMounted(() => {
-  void loadCards()
-  pollingTimer = window.setInterval(() => {
-    if (!canFocusDocument(document)) return
-    if (cards.value.some(card => card.topic_build?.status === 'running')) {
-      void loadCards(true)
-    }
-  }, 2500)
-})
-
-onBeforeUnmount(() => {
-  if (pollingTimer !== undefined) window.clearInterval(pollingTimer)
-})
+onMounted(() => { void loadCards() })
 </script>
 
 <style scoped>

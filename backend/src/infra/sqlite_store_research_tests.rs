@@ -99,6 +99,14 @@ fn assert_research_upgrade_preserves_data(legacy_constraint: bool) {
         }
         Ok(())
     }).unwrap();
+    // This fixture is completed historical work. Migration 071 intentionally
+    // retires unfinished Runs; its separate v70 cutover regression verifies
+    // that their partial outputs survive while operational leases are released.
+    // Completing this Run keeps this test's byte-for-byte archive guarantee
+    // focused on finished history rather than contradicting that cutover rule.
+    store
+        .complete_agent_run(&run.id, &serde_json::json!({"report":"已有完整成果"}))
+        .unwrap();
     db.with_connection(|conn| {
         conn.execute_batch("ALTER TABLE knowledge_tasks DROP COLUMN brief_json;")?;
         Ok(())

@@ -1,4 +1,4 @@
-import type { AgentRunCitationPreview, KnowledgeEntryDetail, KnowledgeEntrySummary } from '../api/knowledge'
+import type { HistoricalCitationPreview, KnowledgeEntryDetail, KnowledgeEntrySummary } from '../api/knowledge'
 
 interface PreviewResponse<T> { status: string; result?: T; error?: { message: string } }
 
@@ -8,10 +8,10 @@ export async function loadKnowledgeCitationPreview(
   runId: string | undefined,
   sourceIndex: number,
   loaders: {
-    snapshot(runId: string, sourceIndex: number): Promise<PreviewResponse<AgentRunCitationPreview>>
+    snapshot(runId: string, sourceIndex: number): Promise<PreviewResponse<HistoricalCitationPreview>>
     current(entryId: string): Promise<PreviewResponse<KnowledgeEntryDetail>>
   },
-): Promise<AgentRunCitationPreview> {
+): Promise<HistoricalCitationPreview> {
   if (runId) {
     const response = await loaders.snapshot(runId, sourceIndex)
     if (response.status !== 'success' || !response.result) throw new Error(response.error?.message || '历史证据快照读取失败')

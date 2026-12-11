@@ -31,7 +31,8 @@
         @scroll="onMainScroll"
       >
         <div class="route-stage">
-          <router-view v-slot="{ Component, route }">
+          <KnowledgeAgent v-if="nativeVisited" v-show="isNativeAgent" :active="isNativeAgent" />
+          <router-view v-if="!isNativeAgent" v-slot="{ Component, route }">
             <transition name="page-slide" @before-enter="enableEnteringPage" @before-leave="disableLeavingPage">
               <component :is="Component" :key="route.path" />
             </transition>
@@ -56,6 +57,7 @@ import { computed, nextTick, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from './stores/app'
 import Sidebar from './components/Sidebar.vue'
+import KnowledgeAgent from './views/knowledge/KnowledgeAgent.vue'
 import MobileDock from './components/MobileDock.vue'
 import { shouldLockMobileReaderOuterScroll, shouldLockMobileTaskOuterScroll } from './utils/mobileLayoutPolicy'
 import { getMobileNavSection, getMobileRouteRedirect, isMobileFocusRoute } from './utils/mobileNavigationPolicy'
@@ -67,6 +69,9 @@ import { dockGeometry } from './utils/mobileDockMotion'
 
 const route = useRoute()
 const router = useRouter()
+const isNativeAgent = computed(() => route.path === '/knowledge/agent' || route.path === '/wiki/agent')
+const nativeVisited = ref(isNativeAgent.value)
+watch(isNativeAgent, active => { if (active) nativeVisited.value = true })
 const appStore = useAppStore()
 // Reset scroll state when navigating between pages.
 watch(() => route.path, async path => {
@@ -81,7 +86,17 @@ watch(() => route.path, async path => {
 const isCollapsed = computed(() => appStore.sidebarCollapsed)
 const currentTitle = computed(() => (route.meta?.title as string) || '')
 const appShellRef = ref<HTMLElement | null>(null)
-const mobileSubnav = provideMobileSubnav()
+const registeredMobileSubnav = provideMobileSubnav()
+const mobileSubnav = computed(() => isNativeAgent.value ? {
+  label: '书籍知识功能',
+  items: [
+    { id: '/knowledge', label: '知识库', to: '/knowledge', active: false },
+    { id: '/knowledge/wiki', label: 'Wiki', to: '/knowledge/wiki', active: false },
+    { id: '/knowledge/agent', label: '工作台', to: '/knowledge/agent', active: true },
+    { id: '/knowledge/tasks', label: '历史成果', compactLabel: '成果', to: '/knowledge/tasks', active: false },
+    { id: '/knowledge/settings', label: '配置', to: '/knowledge/settings', active: false },
+  ],
+} : registeredMobileSubnav.value)
 const mobilePageAction = provideMobilePageAction()
 
 // Mobile detection
@@ -103,7 +118,7 @@ const { progress: dockProgress, keyboardOpen: dockKeyboardOpen, expand: expandDo
 )
 // Only a bounded chat viewport reclaims space; scrolling lists keep a stable reserve.
 const mobileChatDockStyle = computed(() => {
-  if (!isMobile.value || route.path !== '/knowledge/chat') return undefined
+  if (!isMobile.value || !isNativeAgent.value) return undefined
   const geometry = dockGeometry(mobileSubnav.value?.items.length ? dockProgress.value : 0)
   return {
     '--chat-dock-sink': geometry.sink,

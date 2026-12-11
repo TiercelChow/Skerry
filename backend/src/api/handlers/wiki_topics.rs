@@ -8,22 +8,19 @@ use serde::Deserialize;
 use crate::error::SkerryError;
 use crate::models::book_wiki::SourceDocumentSummary;
 use crate::models::wiki_topics::{
-    TopicBookBuild, TopicCompileRequest, TopicPage, TopicPageSummary, TopicRevision,
+    TopicBookBuild, TopicDraftImportRequest, TopicPage, TopicPageSummary, TopicRevision,
     TopicSourceSection, TopicWikiIndex, TopicWritebackMaterial, TopicWritebackRequest,
 };
 use crate::AppContext;
 
 pub fn routes() -> Router<Arc<AppContext>> {
     Router::new()
-        .route("/", get(list_pages).post(compile))
-        .route("/build", get(read_build).post(start_build))
-        .route("/build/:attempt_id/stop", post(stop_build))
+        .route("/", get(list_pages))
+        .route("/import", post(import_draft))
+        .route("/build", get(read_build))
         .route("/build/:attempt_id/publish", post(publish_build))
         .route("/index", get(read_index))
-        .route(
-            "/semantic-review",
-            get(super::wiki_topic_review::read).post(super::wiki_topic_review::run),
-        )
+        .route("/semantic-review", get(super::wiki_topic_review::read))
         .route("/sources", get(list_sources))
         .route("/sources/:document_id", get(list_source_sections))
         .route("/writeback-material/:run_id", get(read_writeback_material))
@@ -59,27 +56,6 @@ async fn read_build(
     ))
 }
 
-async fn start_build(
-    State(ctx): State<Arc<AppContext>>,
-    Path(base_id): Path<String>,
-) -> Result<(axum::http::StatusCode, Json<TopicBookBuild>), SkerryError> {
-    Ok((
-        axum::http::StatusCode::ACCEPTED,
-        Json(ctx.book_wiki_service.enqueue_topic_book_build(&base_id)?),
-    ))
-}
-
-async fn stop_build(
-    State(ctx): State<Arc<AppContext>>,
-    Path((base_id, attempt_id)): Path<(String, String)>,
-) -> Result<Json<TopicBookBuild>, SkerryError> {
-    Ok(Json(
-        ctx.book_wiki_service
-            .store()
-            .request_topic_book_stop(&base_id, &attempt_id)?,
-    ))
-}
-
 async fn publish_build(
     State(ctx): State<Arc<AppContext>>,
     Path((base_id, attempt_id)): Path<(String, String)>,
@@ -97,19 +73,6 @@ async fn list_pages(
     Ok(Json(
         ctx.book_wiki_service.store().list_topic_pages(&base_id)?,
     ))
-}
-
-async fn compile(
-    State(ctx): State<Arc<AppContext>>,
-    Path(base_id): Path<String>,
-    Json(request): Json<TopicCompileRequest>,
-) -> Result<Json<TopicPage>, SkerryError> {
-    let service = ctx.book_wiki_service.clone();
-    // A page draft can finish after the client navigates away.
-    let page = tokio::spawn(async move { service.compile_topic(&base_id, request).await })
-        .await
-        .map_err(|error| SkerryError::Internal(format!("主题编译执行中断: {error}")))??;
-    Ok(Json(page))
 }
 
 async fn list_sources(
@@ -244,4 +207,15 @@ async fn resolve_question(
         &page_id,
         &question_id,
     )?))
+}
+
+async fn import_draft(
+    State(ctx): State<Arc<AppContext>>,
+    Path(base_id): Path<String>,
+    Json(request): Json<TopicDraftImportRequest>,
+) -> Result<Json<TopicPage>, SkerryError> {
+    Ok(Json(
+        ctx.book_wiki_service
+            .import_topic_draft(&base_id, request)?,
+    ))
 }

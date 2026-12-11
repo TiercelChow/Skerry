@@ -15,7 +15,7 @@ test('all icon-only actions use vectors rather than close, plus or zoom font cha
       if (action.textGlyphs.length) textGlyphs.push(`${file}:${action.line} ${action.textGlyphs.join(' ')}`)
     }
   }
-  assert.ok(count > 85, 'audit actual pages and components, not just a new helper')
+  assert.ok(count > 60, 'audit actual pages and components, not just a new helper')
   assert.deepEqual(textGlyphs, [])
 })
 
@@ -30,9 +30,6 @@ test('all standalone icon shells and library close controls share baseline-indep
 })
 
 test('research disclosures and task state glyphs do not rely on font glyph placement either', async () => {
-  const research = await source('components/knowledge/KnowledgeResearchWorkspace.vue')
-  assert.match(research, /class="ui-chevron stage-directory-icon"/)
-  assert.doesNotMatch(research, /summary::after\s*\{[^}]*content:\s*['"][+−]/)
   const tree = await source('components/tasks/TaskTree.vue')
   assert.match(tree, /<TaskStatusMark/)
   const mark = await source('components/tasks/TaskStatusMark.vue')

@@ -215,7 +215,7 @@ fn write_json_export(
         archive,
         options,
         "topics.jsonl",
-        "SELECT p.id, p.title, r.id, r.markdown, r.run_id, r.published_at
+        "SELECT p.id, p.title, r.id, r.markdown, COALESCE(r.run_id,''), r.published_at
          FROM wiki_topic_pages p JOIN wiki_topic_revisions r ON r.id = p.published_id
          WHERE p.knowledge_base_id = ?1 ORDER BY p.title, p.id",
         &manifest.base_id,
@@ -238,7 +238,12 @@ fn write_json_export(
          JOIN source_spans s ON s.id = c.object_id AND s.source_version_id = c.version_id
          JOIN source_versions v ON v.id = s.source_version_id
          JOIN source_documents d ON d.id = v.source_document_id
-         WHERE p.knowledge_base_id = ?1 ORDER BY p.id, c.citation_index",
+         WHERE p.knowledge_base_id = ?1
+         UNION ALL SELECT p.id,r.id,c.citation_index,c.source_span_id,c.source_version_id,d.relative_path,s.heading
+         FROM wiki_topic_pages p JOIN wiki_topic_revisions r ON r.id=p.published_id
+         JOIN wiki_topic_revision_citations c ON c.revision_id=r.id JOIN source_spans s ON s.id=c.source_span_id
+         JOIN source_documents d ON d.id=c.source_document_id WHERE p.knowledge_base_id=?1
+         ORDER BY 1,3",
         &manifest.base_id,
         |row| {
             Ok(
@@ -529,7 +534,7 @@ fn write_topics_markdown(
     base_id: &str,
 ) -> Result<(), SkerryError> {
     let mut statement = conn.prepare(
-        "SELECT p.id, p.title, r.markdown, r.run_id, r.id
+        "SELECT p.id, p.title, r.markdown, COALESCE(r.run_id,''), r.id
          FROM wiki_topic_pages p JOIN wiki_topic_revisions r ON r.id = p.published_id
          WHERE p.knowledge_base_id = ?1 ORDER BY p.title, p.id",
     )?;
@@ -538,7 +543,10 @@ fn write_topics_markdown(
          FROM agent_run_citations c JOIN source_spans s ON s.id = c.object_id AND s.source_version_id = c.version_id
          JOIN source_versions v ON v.id = s.source_version_id
          JOIN source_documents d ON d.id = v.source_document_id
-         WHERE c.run_id = ?1 AND c.kind = 'source_span' ORDER BY c.citation_index",
+         WHERE c.run_id = ?1 AND c.kind = 'source_span'
+         UNION ALL SELECT c.citation_index,d.relative_path,s.heading,s.line_start
+         FROM wiki_topic_revision_citations c JOIN source_spans s ON s.id=c.source_span_id
+         JOIN source_documents d ON d.id=c.source_document_id WHERE c.revision_id=?2 ORDER BY 1",
     )?;
     let rows = statement.query_map([base_id], |row| {
         Ok((
@@ -554,7 +562,7 @@ fn write_topics_markdown(
         let filename = format!("{}.md", safe_component(&id));
         start_file(archive, &format!("topics/{filename}"), options)?;
         writeln!(archive, "# {title}\n\n{markdown}\n\n## 原文出处\n")?;
-        let mut rows = citations.query([run_id])?;
+        let mut rows = citations.query(rusqlite::params![run_id, revision_id])?;
         while let Some(row) = rows.next()? {
             let number = row.get::<_, i64>(0)?;
             let path = row.get::<_, String>(1)?;
