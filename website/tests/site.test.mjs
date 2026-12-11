@@ -15,7 +15,7 @@ test('product site contains the complete introduction and onboarding journey', a
     assert.match(html, new RegExp(`id=["']${id}["']`), `missing #${id}`)
   }
 
-  for (const moduleName of ['阅境轩', '时光机', '任务中枢', '书籍知识库', 'Wiki 工作台', '书籍问答', '研究任务', 'Wiki 配置']) {
+  for (const moduleName of ['阅境轩', '时光机', '任务中枢', '书籍知识库', 'Wiki 工作台', '原生工作台', '历史成果', '连接与 Skills']) {
     assert.match(html, new RegExp(moduleName), `missing ${moduleName}`)
   }
 })
@@ -23,7 +23,7 @@ test('product site contains the complete introduction and onboarding journey', a
 test('product site describes installation, configuration and module usage', async () => {
   const html = `${await read('index.html')}\n${await read('manual/index.html')}`
 
-  for (const phrase of ['make build', 'skerry start', '不再需要 Obsidian 或 Local REST API 插件', 'DeepSeek Harness', 'CUSTOM_LLM_API_KEY', '局域网访问']) {
+  for (const phrase of ['make build', 'skerry start', '不再需要 Obsidian 或 Local REST API 插件', 'dsh', 'DSH_HOME', '局域网访问']) {
     assert.match(html, new RegExp(phrase), `missing usage phrase: ${phrase}`)
   }
 })
@@ -31,7 +31,7 @@ test('product site describes installation, configuration and module usage', asyn
 test('product site describes the database-native Book Wiki workflow and current limits', async () => {
   const html = await read('index.html')
 
-  for (const phrase of ['每本书一个独立知识库', '跨章节归并', '人工审核', 'PPTX', 'SQLite', '外部研究默认关闭', '授权域名']) {
+  for (const phrase of ['每本书一个独立知识库', '跨章节归并', '人工审核', 'PPTX', 'SQLite', '只读知识服务', '原生配置与审批']) {
     assert.match(html, new RegExp(phrase), `missing Book Wiki phrase: ${phrase}`)
   }
 
@@ -40,7 +40,7 @@ test('product site describes the database-native Book Wiki workflow and current 
   assert.doesNotMatch(html, /Claude Code/)
   assert.doesNotMatch(html, /观察领域分布、孤岛、枢纽、尘封和新生内容/)
   assert.match(html, /href="\.\/manual\/#wiki"/)
-  assert.match(await read('manual/index.html'), /7 个内置 Skill/)
+  assert.match(await read('manual/index.html'), /完整文件式 Skills/)
 })
 
 test('site assets use repository-relative paths and never call the local API', async () => {

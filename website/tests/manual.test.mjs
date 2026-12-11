@@ -28,18 +28,13 @@ test('wiki manual explains the complete reviewable workflow and configuration li
   const html = await read('manual/index.html')
   const wiki = html.match(/<section id="wiki"[\s\S]*?<\/section>\s*<!-- current-manual:end -->/)?.[0]
   assert.ok(wiki, 'Wiki chapter should be part of the maintained manual')
-  for (const phrase of [
-    'Markdown 文件夹', '建立知识库', '同步', '智能编译', '审核', '批准并应用',
-    'Wiki 工作台', '知识问答', '来源预览', '研究任务', 'PPTX',
-    'Agent Runtime', '验证已保存配置', 'Skills', 'book-ingest', '仅智能编译',
-    '运行检查器', 'Token 用量', 'SQLite', '完整系统数据目录',
-  ]) {
-    assert.match(wiki, new RegExp(phrase), `missing Wiki guidance: ${phrase}`)
+  for (const phrase of ['Markdown 文件夹', '建立知识库', '同步', '原生工作台', '只读保留', '导入草稿', '审核通过并发布', 'Streamable', 'Skills', 'scripts', '回滚', 'DSH_HOME', '完整系统数据目录']) {
+    assert.ok(wiki.includes(phrase), phrase)
   }
-  assert.match(wiki, /外部研究[^。]*默认关闭/)
-  assert.match(wiki, /问答与研究[^。]*启用/)
-  assert.match(wiki, /来源变更|指纹变化/)
-  assert.match(wiki, /不会[^。]*直接[^。]*原书/)
+  assert.match(wiki, /连接操作不会发送消息或创建会话/)
+  assert.match(wiki, /模型.*本地文件凭据/)
+  assert.match(wiki, /不能把架构切换当成答案或 PPT 质量保证/)
+  assert.doesNotMatch(wiki, /--profile acp|验证已保存配置|book-ingest|knowledge_get_research_manifest|受限的 Markdown ZIP/)
   assert.doesNotMatch(wiki, /配置 → 数据保护|数据保护区|数据保护<|RESTORE/)
   assert.match(wiki, /先退出应用[^。]*复制完整系统数据目录/)
 })
@@ -69,12 +64,13 @@ test('manual records the current storage and interaction boundaries', async () =
 
 test('manual covers native macOS architectures and Windows x86_64 installation', async () => {
   const html = await read('manual/index.html')
-  for (const phrase of ['Apple Silicon（arm64）', 'Intel（x86_64）', 'Windows 10 / 11', 'x86_64-pc-windows-msvc', 'make install', 'frontend/dist_new/', 'skerry.exe', 'http://localhost:9876']) {
+  for (const phrase of ['Apple Silicon（arm64）', 'Intel（x86_64）', 'Windows 10 / 11', 'x86_64-pc-windows-msvc', 'make install', 'frontend/dist/', 'skerry.exe', 'http://localhost:9876']) {
     assert.match(html, new RegExp(phrase.replace(/[/.]/g, '\\$&')), `missing installation fact: ${phrase}`)
   }
   assert.match(html, /从源码构建的安装方式/)
   assert.match(html, /npm ci/)
   assert.match(html, /Windows ARM64 当前没有经过构建和运行验证/)
+  assert.doesNotMatch(html, /dist_new/)
 })
 
 test('manual is a standalone Pages entry with current homepage navigation', async () => {

@@ -31,7 +31,7 @@ test('all homepage manual links land at a real handbook heading', async () => {
 
 test('handbook follows the current icons, five-tab Dock and service-backed reading state', async () => {
   const manual = await read('manual/index.html')
-  for (const phrase of ['从这里开始', '首次使用', '铅笔', '五个', '搜索当前目录文件', '约 1.5 秒', '服务端 SQLite', '本地文件', 'model-credentials.json', '环境变量模式', '模型供应商', '＋', 'npm ci']) assert.ok(manual.includes(phrase), phrase)
+  for (const phrase of ['从这里开始', '首次使用', '铅笔', '五个', '搜索当前目录文件', '约 1.5 秒', '服务端 SQLite', '本地文件', '原生工作台', 'dsh', 'MCP', '＋', 'npm ci']) assert.ok(manual.includes(phrase), phrase)
   assert.doesNotMatch(manual, /系统凭据库|不会自动同步到另一台设备|直接输入本地文件夹路径|点击「＋ 添加」|点击右上角「写小记」|API Key[^。]*只通过环境变量/)
 })
 

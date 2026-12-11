@@ -3,7 +3,8 @@
  * No production API, shelves, databases, credentials or model calls.
  * Run npm run build first, then:
  * PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs node scripts/verify-wiki-architecture.mjs
- * Optional PLAYWRIGHT_CHANNEL=chromium uses an already installed full Chromium.
+ * Optional PLAYWRIGHT_EXECUTABLE points to an installed browser.
+ * PLAYWRIGHT_CHANNEL selects a channel when no executable is supplied.
  */
 import assert from 'node:assert/strict'
 import { mkdtemp } from 'node:fs/promises'
@@ -28,7 +29,9 @@ let browser
 try {
   browser = await chromium.launch({
     headless: true,
-    ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}),
+    ...(process.env.PLAYWRIGHT_EXECUTABLE
+      ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE }
+      : process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}),
   })
   for (const viewport of [
     { width: 1440, height: 1000 }, { width: 1024, height: 900 },
@@ -50,7 +53,7 @@ try {
     await page.goto(pageUrl, { waitUntil: 'networkidle' })
     await page.evaluate(() => document.fonts.ready)
     assert.equal(await page.locator('.manual-section').count(), 11)
-    assert.equal(await page.locator('.diagram').count(), 10)
+    assert.equal(await page.locator('.diagram').count(), 3)
     assert.equal(await page.locator('.site-nav a[aria-current="page"]').textContent(), 'LLM Wiki')
 
     for (const theme of ['light', 'dark', 'eye-care']) {
@@ -82,7 +85,7 @@ try {
       await page.locator('.mobile-chapters a[href="#budgets"]').click()
       await page.waitForFunction(() => location.hash === '#budgets')
       assert.equal(await page.locator('.mobile-chapters').getAttribute('open'), null)
-      assert.match(await page.locator('[data-current-chapter]').textContent(), /预算/)
+      assert.match(await page.locator('[data-current-chapter]').textContent(), /MCP/)
       const figure = page.locator('#budgets .diagram')
       await figure.evaluate(element => { element.scrollLeft = element.scrollWidth })
       assert.ok(await figure.evaluate(element => element.scrollLeft > 0), 'wide diagrams can be read to the right')

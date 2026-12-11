@@ -19,11 +19,11 @@ export const scenarios = {
   ],
   knowledge: [
     { label: '同步来源', detail: '每本 Markdown 书籍建立独立知识库，原文保持只读。' },
-    { label: '知识编译', detail: '跨章节整理主题、论断与关系，生成带引用的知识候选。' },
-    { label: '人工审核', detail: '核对正文、引用与变更，批准后写入正式 Wiki。' },
-    { label: '引用问答', detail: '围绕所选书籍连续提问，回答关联本轮读取的证据。' },
+    { label: '原生编译', detail: '在 dsh 工作区整理跨章节主题，生成带版本化来源的 JSON 草稿。' },
+    { label: '人工审核', detail: '用户显式导入草稿，核对正文、版本与引用，再审核发布正式 Wiki。' },
+    { label: '原生问答', detail: '在同一个 dsh 原生会话中追问，知识 MCP 读取显式范围的资料。' },
     { label: '来源预览', detail: '在原位查看引用片段与位置，核对回答依据。' },
-    { label: '研究交付', detail: '分阶段形成研究报告；PPTX 生成后可下载使用。' },
+    { label: '研究交付', detail: '由原生 dsh 在所选工作区生成报告或 PPT；历史成果保留只读下载。' },
   ],
 }
 

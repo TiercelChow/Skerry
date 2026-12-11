@@ -69,7 +69,7 @@
         <a class="docs-back" href="../">← 产品首页</a>
         <div class="docs-title-row"><div><span class="section-label">SKERRY / HANDBOOK</span><h1>使用手册</h1></div><img src="../skerry-icon-192.png" width="72" height="72" alt="" /></div>
         <p class="docs-lead">本手册涵盖安装配置、文档阅读、图文记录、个人任务与书籍 Wiki，提供完整操作路径和数据管理说明。</p>
-        <div class="version-notice"><span class="version-badge">当前版本</span><p><strong>已按现有实现核实</strong> · 功能部分介绍阅境轩、时光机、任务中枢和书籍 Wiki，另附 macOS 与 Windows 安装说明。</p></div>
+        <div class="version-notice"><span class="version-badge">当前版本</span><p><strong>按当前界面与接口更新</strong> · 功能部分介绍阅境轩、时光机、任务中枢和书籍 Wiki，另附 macOS 与 Windows 安装说明。</p></div>
       </header>
       <details class="mobile-chapters" data-glass="floating" data-glass-rim>
         <summary>浏览章节 <span data-current-chapter>从这里开始</span><svg aria-hidden="true"><use href="#icon-chevron" /></svg></summary>
@@ -107,22 +107,22 @@
             <li><span>1</span><div><strong><a href="#install">安装并启动</a></strong><p>选择 macOS Apple Silicon、Intel 或 Windows x86_64 的步骤，启动后打开 <code>http://localhost:9876</code>。首页会显示你的任务、最近阅读、小记、Wiki 状态和系统信息；初次使用没有数据是正常的。</p></div></li>
             <li><span>2</span><div><strong><a href="#reader">先读一本书</a></strong><p>进入阅境轩，在书架点「＋」，登记本地文件夹或 PDF 的绝对路径。点封面阅读，再回书架打开它，确认能继续上次位置。</p></div></li>
             <li><span>3</span><div><strong><a href="#timeline">留下小记</a>，或<a href="#tasks">创建待办</a></strong><p>时光机点「＋」写一条文字或图片记录；任务中枢点列表中的「＋」安排标题、日期和重要程度。这两步都不产生模型费用。</p></div></li>
-            <li><span>4</span><div><strong>需要 AI 时再开启 Wiki</strong><p>先<a href="#wiki-setup">配置并验证模型</a>，再为一本 Markdown 文件夹<a href="#wiki-compile">建立知识库、同步、编译并审核</a>。然后<a href="#wiki-query">提问</a>，或<a href="#wiki-research">生成报告 / PPTX</a>。</p></div></li>
+            <li><span>4</span><div><strong>需要 AI 时再开启 Wiki</strong><p>先<a href="#wiki-setup">连接原生 dsh</a>，再为一本 Markdown 文件夹<a href="#wiki-compile">建立知识库、同步、导入草稿并审核</a>。然后<a href="#wiki-query">提问</a>，或<a href="#wiki-research">生成报告 / PPTX</a>。</p></div></li>
           </ol>
           <h3>按钮与手机导航怎么认</h3>
           <ul class="manual-points">
             <li><strong>常用图标：</strong>「＋」用于新增；铅笔用于编辑；垃圾桶进入删除确认；放大镜用于搜索；「…」打开更多功能。电脑悬停可查看按钮名称，手机在操作抽屉中查看行名称。保存、取消、付费运行和破坏性确认仍保留文字。</li>
             <li><strong>手机五个主入口：</strong>底部 Dock 按「首页 → 阅境轩 → 时光机 → 任务中枢 → Wiki」排列。Wiki 各页面由上方子 Dock 切换；任务子 Dock 提供任务 / 日历、搜索、筛选。阅读或任务详情使用页内返回 / 书架入口离开。</li>
-            <li><strong>首页快捷进入：</strong>点击某项任务进入详情，点最近阅读继续阅读，点小记定位原记录，点 Wiki 动态进入运行或审核。不是只有统计数字。</li>
+            <li><strong>首页快捷进入：</strong>点击某项任务进入详情，点最近阅读继续阅读，点小记定位原记录，点 Wiki 动态进入历史成果或审核。不是只有统计数字。</li>
             <li><strong>电脑端代码仓：</strong>在「日常 → 代码仓」点「＋」，登记 Git 仓库名称和路径。眼睛图标查看分支、最近提交和语言统计，打开图标在 VSCode 打开仓库；手机端不展示。</li>
           </ul>
-          <div class="callout subtle"><span class="callout-icon">ⓘ</span><span>「个人长期任务」是你手动推进的计划；「Wiki 研究任务」是 Agent 执行的研究。它们不是同一个列表，小记也不会自动变成 Wiki 知识。当前没有个人任务提醒、重复规则或外部日历同步。</span></div>
+          <div class="callout subtle"><span class="callout-icon">ⓘ</span><span>「个人长期任务」是你手动推进的计划；新的研究在原生 dsh 会话中执行，旧「Wiki 研究任务」只读保留。它们不是同一个列表，小记也不会自动变成 Wiki 知识。当前没有个人任务提醒、重复规则或外部日历同步。</span></div>
         </section>
 
         <section id="install" class="manual-section">
           <span class="chapter-kicker">00 / INSTALL</span>
           <h2>安装与启动</h2>
-          <p>下面介绍在目标电脑上从源码构建的安装方式；若使用发布包，请以对应 <a href="https://github.com/tiercelchow/Skerry/releases" target="_blank" rel="noopener noreferrer">GitHub Release</a> 的安装说明为准。前端会嵌入最终的单个可执行文件，构建完成后基础功能不再需要 Node.js 或 Rust；若启用默认的 DeepSeek Harness 书籍智能功能，则需保留可用的 npm / npx。</p>
+          <p>下面介绍在目标电脑上从源码构建的安装方式；若使用发布包，请以对应 <a href="https://github.com/tiercelchow/Skerry/releases" target="_blank" rel="noopener noreferrer">GitHub Release</a> 的安装说明为准。前端会嵌入最终的单个可执行文件，构建完成后基础功能不再需要 Node.js 或 Rust；若由 Skerry 启动 dsh Web，则需保留可用的 npm / npx；连接已有实例时以该实例的运行要求为准。</p>
 
           <table class="info-table platform-table">
             <thead><tr><th>系统</th><th>处理器</th><th>当前方式</th><th>最终文件</th></tr></thead>
@@ -158,14 +158,14 @@ make install</code></pre>
           <p>Windows 使用下面的 PowerShell 源码流程。请先安装 Git、Node.js 22.18 或更新版本、Rust stable，以及 Visual Studio Build Tools 的「使用 C++ 的桌面开发」工作负载（包含 MSVC、Windows SDK 和 CMake 工具）。</p>
           <ol class="manual-steps">
             <li><span>1</span><div><strong>准备工具链</strong><p>安装 <a href="https://nodejs.org/" target="_blank" rel="noreferrer">Node.js</a>、<a href="https://rust-lang.org/tools/install/" target="_blank" rel="noreferrer">Rustup</a> 和 <a href="https://visualstudio.microsoft.com/visual-cpp-build-tools/" target="_blank" rel="noreferrer">Visual Studio Build Tools</a>。Rustup 使用默认的 <code>x86_64-pc-windows-msvc</code> 工具链。</p></div></li>
-            <li><span>2</span><div><strong>构建嵌入式前端</strong><p>先把 Vue 前端生成到后端要求的 <code>frontend/dist_new/</code>，再编译 release 可执行文件。</p></div></li>
+            <li><span>2</span><div><strong>构建嵌入式前端</strong><p>先把 Vue 前端生成到后端要求的 <code>frontend/dist/</code>，再编译 release 可执行文件。</p></div></li>
           </ol>
           <pre class="command-block"><code>git clone https://github.com/TiercelChow/Skerry.git
 Set-Location Skerry
 Set-Location frontend
 npm ci
 npx vue-tsc -b
-npx vite build --outDir dist_new --emptyOutDir
+npm run build
 Set-Location ..\backend
 cargo build --release</code></pre>
           <ol class="manual-steps" start="3">
@@ -369,116 +369,45 @@ cargo build --release</code></pre>
         </section>
 
         <section id="wiki" class="manual-section">
-          <span class="chapter-kicker">04 / UNDERSTAND</span>
-          <h2>书籍 Wiki — 从来源到可审核的知识</h2>
-          <p>为阅境轩书架中的每个 Markdown 文件夹建立一个独立知识库。同步先建立章节来源索引；智能编译再尝试跨章节归并概念、论断与关系。原始 Markdown 文件保持只读，结构化实体、引用、版本、审核记录和运行状态保存在本机 SQLite。单个 PDF 目前不能建立 Wiki。</p>
-
-          <nav class="manual-subsections" aria-label="Wiki 操作步骤">
-            <a href="#wiki-setup">① 模型与密钥</a><a href="#wiki-compile">② 建库与编译</a><a href="#wiki-workspace">③ 浏览与审核</a><a href="#wiki-query">④ 连续问答</a><a href="#wiki-research">⑤ 报告与 PPT</a><a href="#wiki-skills">规则与 Skills</a><a href="#wiki-backup">用量与排错</a>
-          </nav>
-          <table class="info-table">
-            <thead><tr><th>页面</th><th>你在这里做什么</th><th>完成后看到什么</th></tr></thead>
-            <tbody>
-              <tr><td>书籍知识库</td><td>建立每书一库，同步原文，运行智能编译</td><td>来源数量、运行阶段、待审核候选、失败原因</td></tr>
-              <tr><td>Wiki 工作台</td><td>搜索主题、阅读正文、查看引用、审核修改</td><td>主题知识、论断、关系和版本历史</td></tr>
-              <tr><td>知识问答</td><td>围绕同一本书连续提问，并核对答案依据</td><td>Markdown 回答、可打开的来源、保存的会话</td></tr>
-              <tr><td>研究任务</td><td>交给 Agent 一个需要分阶段回答的问题</td><td>阶段成果、完整报告或可下载 PPTX</td></tr>
-              <tr><td>Wiki 配置</td><td>配置模型、密钥、书籍规则与 Skill，查看用量</td><td>可验证的连接、可查看的指令与调用统计</td></tr>
-            </tbody>
-          </table>
-
-          <div class="flow-diagram" aria-label="书籍 Wiki 工作流程">
-            <div class="flow-step"><span class="flow-icon">01</span><strong class="flow-label">建立知识库</strong><small class="flow-desc">从阅境轩书架选择 Markdown 书籍</small></div>
-            <div class="flow-step"><span class="flow-icon">02</span><strong class="flow-label">同步来源</strong><small class="flow-desc">建立章节和可追溯的原文证据</small></div>
-            <div class="flow-step"><span class="flow-icon">03</span><strong class="flow-label">智能编译</strong><small class="flow-desc">生成待审核的主题知识候选</small></div>
-            <div class="flow-step"><span class="flow-icon">04</span><strong class="flow-label">审核应用</strong><small class="flow-desc">确认引用与变更后写入正式 Wiki</small></div>
-            <div class="flow-step"><span class="flow-icon">05</span><strong class="flow-label">问答研究</strong><small class="flow-desc">带引用回答、报告与 PPTX</small></div>
-          </div>
-
-          <h3 id="wiki-setup">开始前：配置 Agent Runtime 与模型</h3>
-          <p>智能编译、知识问答和研究任务需要可用的 Agent Runtime。当前只支持通过 ACP 接入 DeepSeek Harness；这里的 “DeepSeek” 指运行时，不要求使用 DeepSeek 的模型 API。你可以配置兼容协议的其他模型供应商。</p>
+          <span class="chapter-kicker">04 / BOOK WIKI</span>
+          <h2>书籍 Wiki — 原生工作台与可审核知识</h2>
+          <p>为阅境轩中的 Markdown 文件夹建立每书独立知识库。Skerry 管理来源索引、知识、引用、版本与审核；dsh 原生工作台负责会话、模型请求、工具、审批和成果文件。同步不会发起模型请求，原书保持只读。</p>
+          <nav class="manual-subsections" aria-label="书籍 Wiki 操作路径"><a href="#wiki-setup">① 连接 dsh</a><a href="#wiki-compile">② 建库与草稿导入</a><a href="#wiki-workspace">③ 浏览与审核</a><a href="#wiki-query">④ 原生会话</a><a href="#wiki-research">⑤ 研究与成果</a><a href="#wiki-skills">文件式 Skills</a><a href="#wiki-backup">故障与备份</a></nav>
+          <h3 id="wiki-setup">连接已有 dsh，或启动常驻实例</h3>
           <ol class="manual-steps">
-            <li><span>1</span><div><strong>添加模型供应商</strong><p>进入「Wiki 配置 → 模型供应商」，点「＋」。填写名称、协议、Base URL 与模型 ID，和供应商提供的信息保持一致。可以保存多个供应商，后续用铅笔修改。</p></div></li>
-            <li><span>2</span><div><strong>配置 API Key</strong><p>选择「本地文件」时，在页面密码输入框填写密钥，保存到数据目录的 <code>model-credentials.json</code>；数据库只记录配置元数据。选择<strong>环境变量模式</strong>时，填写变量名，例如 <code>CUSTOM_LLM_API_KEY</code>，再在启动后端的进程环境设置其值。不要把密钥放进 Skill、书籍文档或截图。</p></div></li>
-            <li><span>3</span><div><strong>声明模型能力</strong><p>按供应商说明填写上下文窗口、最大输出与推理策略；不清楚时不要猜一个很大的值。声明只用于请求规划，不能让模型超出实际能力。启用并保存供应商。</p></div></li>
-            <li><span>4</span><div><strong>绑定执行器</strong><p>电脑需要有可执行的 <code>npx</code>。进入「Agent Runtime」，检查 ACP 启动命令，例如 <code>npx -y @deepseek-ai/dsh@0.1.5-rc.1 --profile acp</code>，选择刚保存的第三方模型供应商、启用并保存 Runtime。首次启动可能下载依赖；不选择供应商则使用 Harness 默认 Profile。</p></div></li>
-            <li><span>5</span><div><strong>验证已保存配置</strong><p>点击「验证已保存配置」，检查执行器能否实际启动并完成模型请求。只有显示「连接已验证」才继续编译或问答；修改供应商或 Runtime 后重新保存、验证。这个步骤会调用模型，可能产生费用。</p></div></li>
+            <li><span>1</span><div><strong>打开「连接与 Skills」</strong><p>把 dsh Web 自身监听的地址或原生登录链接粘贴到密码输入框，点击「连接此实例」。不能填写 Skerry 自己的地址。登录令牌用于连接，保存后不回显；连接操作不会发送消息或创建会话。</p></div></li>
+            <li><span>2</span><div><strong>没有实例时再启动</strong><p>点击「启动 dsh Web」请求启动一个常驻 Host。当前锁定发布版本为 <code>0.2.2-rc.5</code>；首次运行可能需要 npm / npx 下载组件。启动遵守已有 DSH_HOME，不按消息、页面或研究阶段创建进程。</p></div></li>
+            <li><span>3</span><div><strong>在原生界面设置模型</strong><p>进入「原生工作台」，或点击「独立页面打开」，在 dsh 原生设置中管理供应商、模型和本地文件凭据。Skerry 旧的 Runtime、模型、密钥和 Token 用量配置已退出正式入口。迁移结果以原生设置和实际连接为准。</p></div></li>
+            <li><span>4</span><div><strong>连接独立知识 MCP</strong><p>知识服务使用 Streamable HTTP。点击「显示本地连接配置」，复制 MCP 插件片段到 dsh 当前生效预设的插件列表。配置可能含本地连接凭据，只交给可信客户端。Skill 目录插件另列；追加时保留原有插件、Skill 目录和默认根。外部 dsh 使用 MCP 时无需打开 Skerry 工作台。</p></div></li>
           </ol>
-          <div class="callout subtle"><span class="callout-icon">ⓘ</span><span>如果系统提示「未找到可执行文件」，先检查服务进程能否找到 <code>npx</code> 或你填写的 ACP 程序；如果模型请求失败，检查 API Key 所在环境变量是否对<strong>后端进程</strong>可见，以及 Base URL、模型 ID、协议是否匹配供应商。更改环境变量后需要重新启动服务。</span></div>
-
-          <h3 id="wiki-compile">从书架建立知识库</h3>
+          <div class="callout subtle"><span class="callout-icon">ⓘ</span><span>正式地址为 <code>/knowledge/agent</code>，<code>/wiki/agent</code> 是别名，旧 <code>/knowledge/chat</code> 会跳转。嵌入和独立页面均通过 <code>/dsh/</code> 连接同一原生 Host。浏览器阻止嵌入或登录时，可使用独立页面入口。</span></div>
+          <h3 id="wiki-compile">建立知识库、同步与显式草稿导入</h3>
           <ol class="manual-steps">
-            <li><span>1</span><div><strong>添加 Markdown 书籍</strong><p>先在「阅境轩 → 书架」添加一个 Markdown 文件夹。书籍知识库按书架中的每本文件夹书籍隔离；PDF 可以继续阅读，但暂不进入 Wiki 工作流。</p></div></li>
-            <li><span>2</span><div><strong>建立知识库</strong><p>进入「知识 → 书籍知识库」，找到对应书籍，点击「建立知识库」。这一步创建知识库及默认配置文档，<strong>不会自动完成来源同步</strong>。</p></div></li>
-            <li><span>3</span><div><strong>同步</strong><p>点击同步图标（手机在「…」操作抽屉选择「同步来源」），读取 Markdown，建立章节来源与检索索引。同步不调用模型，只产生章节证据，不等于已经生成主题 Wiki；原书修改后也需要重新同步。</p></div></li>
-            <li><span>4</span><div><strong>智能编译</strong><p>来源同步完成后，点击「智能编译」。页面会显示运行阶段、来源与批次进度；离开页面不会取消后台任务，需要时可主动停止。编译生成主题知识候选，而不是立即改写正式 Wiki。</p></div></li>
-            <li><span>5</span><div><strong>审核并发布</strong><p>运行结束后点击「查看并审核」，逐项核对新增、更新或争议候选的正文、引用、影响范围和前后差异。确认无误再点「批准并应用」；不合适的候选可驳回并注明原因。</p></div></li>
+            <li><span>1</span><div><strong>建立每书一库</strong><p>在阅境轩登记 Markdown 文件夹，再从「书籍知识库」点击「建立知识库」。同步来源索引是确定性维护，不等于完成语义编译。单个 PDF 与 EPUB 继续用于阅读，不进入书籍知识库。</p></div></li>
+            <li><span>2</span><div><strong>在 dsh 中编译</strong><p>点击「在 dsh 中编译」，由你在原生会话中选择工作区并输入需求。可用 skerry-ingest Skill 通过只读 MCP 读取当前知识与资料，在工作区生成 JSON 草稿包；快捷入口不会代发 Prompt。</p></div></li>
+            <li><span>3</span><div><strong>导入审核草稿</strong><p>在「主题 Wiki」选择知识库并点「导入草稿」，粘贴 JSON 或选择文件，再点「校验并创建审核草稿」。服务检查结构、引用范围、来源版本和主题版本。导入只形成草稿，不会自动发布或改动原书。</p></div></li>
           </ol>
-          <div class="callout"><span class="callout-icon">↻</span><span><strong>什么时候再编译：</strong>书籍来源变更后先同步，再做增量编译；模型、配置或生效 Skill 的指纹变化，可能让系统重新分析更多甚至全部来源。同步后的章节证据仍可作为兜底，智能编译没有产生有效候选时也不会伪造待审核内容。</span></div>
-
-          <h3 id="wiki-workspace">在 Wiki 工作台查看与维护</h3>
-          <p>进入「知识 → Wiki 工作台」，选择一本书后按标题、摘要或正文搜索实体。打开实体可以查看 Markdown 正文、论断、关系、原文引用和版本历史；引用包含来源路径、行号与摘录。关系洞察帮助浏览知识之间的连接，「知识体检」用于检查缺少来源或重复主题，不调用模型，也不会自动修改数据。</p>
-          <ul class="manual-points">
-            <li><strong>审核队列：</strong>「审核」入口集中展示待决候选；批准时服务端再次校验来源和引用，再原子写入正式知识。</li>
-            <li><strong>人工调整：</strong>编辑、合并或拆分实体会形成高风险候选，需要回到审核队列确认，不能绕过审核直接覆盖正式版。</li>
-            <li><strong>同步来源：</strong>工作台也提供同步入口；来源变更后应重新同步并按需重新编译。</li>
-            <li><strong>暂停与归档：</strong>在「书籍知识库 → 管理」调整书籍状态。暂停或归档后知识库只读；删除生成知识会移除该书的 Wiki 产物，但不会删除书架条目或原书。</li>
+          <p>草稿包含 <code>title</code>、<code>markdown</code> 与版本化 <code>sources</code>。每项来源提供 document_id、span_id、version_id、length，可附 offset；正文 [S1] 对应第一项来源。更新已有主题还需 page_id 与 expected_revision_id。最多 12 项来源、合计 20000 字符，正文最多 12000 字符。</p>
+          <h3 id="wiki-workspace">浏览、编辑与审核发布</h3>
+          <p>「主题 Wiki」提供全书导览、主题目录、来源索引、结构检查与历史内容体检。打开主题可读已发布版、待审核草稿、版本历史和已有引用。来源变更时提示复核；新的模型体检在原生 dsh 中执行，历史体检只读展示。</p>
+          <p>可手动编辑 Markdown 并保存审核草稿，核对正文与来源后点击「审核通过并发布」。服务重新校验引用和版本，失败时保留现有正式知识。结构校验通过不等于事实正确。</p>
+          <h3 id="wiki-query">连续问答由原生会话管理</h3>
+          <p>进入「原生工作台」，使用 dsh 的新建会话、工作区、历史和模型设置。首次进入只加载界面，不自动调用 session.create。Skerry 不再双写聊天、Prompt 或工具轨迹，也不保存书籍到会话的映射。</p>
+          <p>问题涉及哪些书籍，由 MCP 请求中的显式知识库范围决定，不受另一页面选书影响。搜索结果是定位预览，需要继续读取正文。工具结果保留版本、来源路径和实际行号；当前来源链接打开当前本地文件，不代表历史快照。</p>
+          <p>离开工作台不会由 Skerry 取消原生任务，刷新不会自动重放最后一条输入。审批、用户提问、子代理、文件预览和会话锁由原生 dsh 处理；具体嵌入兼容性需要在所用版本和浏览器中验收。</p>
+          <h3 id="wiki-research">研究、报告与 PPT</h3>
+          <p>在原生会话中说明受众、用途、工作区和交付格式。dsh 与选定 Skills 决定怎样研究、取证、修改和生成报告 / PPTX，文件位于你选定的工作区。Skerry 不再强制固定阶段、逐章审稿或 JSON 故事板。</p>
+          <p>「历史成果」只读保留旧研究任务、已保存报告、引用与下载。旧任务不再创建、重试或恢复执行。研究与任务中枢里的个人待办独立。生成质量和 Office 工具可用性仍需真实任务验证，不能把架构切换当成答案或 PPT 质量保证。</p>
+          <h3 id="wiki-skills">完整文件式 Skills</h3>
+          <p>在「连接与 Skills」管理文件式 Skills，默认位于 <code>~/.skerry/skills/&lt;slug&gt;/SKILL.md</code> 及包内资源，实际路径以页面显示为准。当前事实来源是真实文件目录。可导入完整 ZIP 包、查看来源与版本、编辑 SKILL.md、references、scripts 等文本文件并保留可执行权限；导出和回滚操作完整包，二进制 assets 随包保留。</p>
+          <p>导入本身不会执行脚本，ZIP 路径穿越和覆盖保护继续生效。通过 dsh 有效预设中的文件发现插件注册目录，保留用户既有 Skills、默认根与工具；文件变化按所用版本的原生发现规则刷新。Skill 是可选择的方法，不是服务端强制执行合同。</p>
+          <h3 id="wiki-backup">故障处理与完整备份</h3>
+          <ul class="manual-list">
+            <li><strong>连接失败：</strong>检查 Host 地址、原生登录和启动错误；检查连接不会发出模型请求。嵌入受限时用独立页面入口，不通过新建替代会话掩盖认证或写锁错误。</li>
+            <li><strong>MCP 失败：</strong>权限、来源版本失效和读取失败显式返回错误，不能当成空搜索或没有证据。是否重试由原生会话与用户决定。</li>
+            <li><strong>备份：</strong>先退出应用，再复制完整系统数据目录。SQLite 一致快照不包含工作区报告、PPTX、照片、附件和 Skill 文件，需要同时保留相关目录。dsh 的原生历史和本地文件凭据在自身用户目录，单独备份。</li>
+            <li><strong>历史数据：</strong>切换架构不会自动清除旧记录，也不修改 dsh 私有会话日志。Skerry 退出不应终止用户独立启动的外部 Host。</li>
           </ul>
-
-          <h3 id="wiki-query">知识问答：带着来源追问</h3>
-          <p>进入「知识问答」，选择一本书后提问。Agent 按问题决定是否检索，优先选择已编译的主题知识；证据不足时继续读取相关实体或原文。工具目录与检索候选用于定位，不直接当成已读证据。回答以流式 Markdown 显示，引用标记对应本轮实际读取的材料；回答结束后页面在下方展示来源卡片。</p>
-          <ol class="manual-steps">
-            <li><span>1</span><div><strong>问一个具体问题</strong><p>例如「这本书如何解释缓存命中率？有哪些影响因素？」。问题可以包含比较对象、期望深度和适用条件；没有这些内容的书不能凭空给出依据。</p></div></li>
-            <li><span>2</span><div><strong>在同一会话继续追问</strong><p>例如「刚才第二个因素有哪些反例？」。最近会话帮助理解指代，不代替本轮证据；长对话不保证保留全部旧内容，必要时重新说明关键限制。</p></div></li>
-            <li><span>3</span><div><strong>打开来源预览</strong><p>点击回答中的 <code>[S1]</code> 或末尾来源卡片，弹窗核对本轮引用的正文与位置，不直接跳走。再点「打开当前版本」才进入工作台；当前版本可能与引用时的快照不同。</p></div></li>
-            <li><span>4</span><div><strong>决定怎么处理答案</strong><p>回答下方眼睛查看本轮运行，保存图标生成 Wiki 待审核候选，研究图标把问题带到研究任务创建界面。手机通过会话设置查看历史，点「＋」新建会话；中文输入法确认候选不会直接发送。</p></div></li>
-          </ol>
-          <ul class="manual-points">
-            <li><strong>证据不足：</strong>先确认已同步、书籍选择正确，或换一个更贴近原文的关键词；不要把没有引用的回答当作已核实结论。</li>
-            <li><strong>保存回答：</strong>「保存到 Wiki」只创建待审核候选，不会立即把模型回答写入正式知识库。</li>
-            <li><strong>边界：</strong>一次问答限定在所选书籍；不同书籍的来源不会混入同一个回答。</li>
-          </ul>
-
-          <h3 id="wiki-research">研究任务：报告和可下载 PPTX</h3>
-          <p>适合需要比较多个概念、分阶段整理证据、形成完整成果的问题。研究报告与 PPTX 都以所选书籍为主要依据；它与任务中枢里的个人待办不同。</p>
-          <ol class="manual-steps">
-            <li><span>1</span><div><strong>说明任务</strong><p>在「研究任务」点「＋」，选择书籍、任务类型和交付物。专题研究用于深入分析，知识刷新用于重新核验已有知识，事实审核用于检查具体主张。</p></div></li>
-            <li><span>2</span><div><strong>把交付要求说清楚</strong><p>例如「比较书中三种缓存策略，说明适用负载、成本和失败场景；面向有基础的工程师，用 10 页 PPTX 汇报，只用书内依据」。先分析诉求再确认简报，也可以跳过分析直接确认；分析本身可能调用模型。</p></div></li>
-            <li><span>3</span><div><strong>确认并启动</strong><p>核对研究深度、受众和材料偏好，创建后启动任务。任务进入本地持久化队列，离开页面不会取消，但运行服务的电脑必须保持开机。启动任务可能产生模型费用。</p></div></li>
-            <li><span>4</span><div><strong>查看阶段，而不是只等最终结果</strong><p>打开任务或阶段的查看图标，切换「阶段 / 报告 / 运行检查器」。阶段成果保留；错误页会指出停在哪一步，可取消或恢复未完成阶段，不能把部分输出当作完整交付。</p></div></li>
-            <li><span>5</span><div><strong>阅读报告或下载 PPTX</strong><p>报告在页面以 Markdown 展示。PPTX 先形成研究报告再编排幻灯片，生成后通过下载图标取得文件，用 PowerPoint 或其他兼容软件打开；当前没有应用内幻灯片预览。PPT 生成失败时，已完成的研究报告仍可查看。</p></div></li>
-          </ol>
-          <ul class="manual-points">
-            <li><strong>外部资料：</strong>外部研究默认关闭。只有专题研究任务中你明确开启，并指定允许的域名和请求次数后，才会读取受限的 HTTPS 文本；这些外部参考与书内引用分开标识。</li>
-            <li><strong>检查实际执行：</strong>在任务详情打开「运行检查器」，查看本次生效的 Prompt、Skill 快照、配置、工具白名单与事件时间线，便于追查任务为什么得出某个结果。</li>
-            <li><strong>写回知识：</strong>研究结果如需进入正式 Wiki，同样先形成候选并由你审核，不会直接修改原书或绕过审核。</li>
-          </ul>
-
-          <h3 id="wiki-skills">配置文档与 Skills</h3>
-          <p>「Wiki 配置 → 配置文档」先选择书籍，编辑领域、术语、边界等规则并保存。配置文档说明这本书的约束；Skill 说明某类工作如何做，两者作用不同。修改只影响后续运行，已经生成的报告不会自动重写。</p>
-          <p>在「Skills」选择同一本书，用眼睛查看完整正文、文件和来源；内置正文只读，需要改时点「复制为自定义」，再用铅笔编辑。不要仅凭名称判断能力，也不要把普通 Markdown 指令当作可以执行任意脚本的插件。</p>
-          <table class="info-table">
-            <thead><tr><th>内置 Skill</th><th>用途</th></tr></thead>
-            <tbody>
-              <tr><td><code>book-ingest</code></td><td>智能编译：从来源提取并整合可追溯的主题知识</td></tr>
-              <tr><td><code>book-query</code></td><td>问答：按证据回答、处理冲突与不确定性</td></tr>
-              <tr><td><code>book-research</code></td><td>研究：规划问题、整理证据并形成报告</td></tr>
-              <tr><td><code>book-lint</code></td><td>质量检查：诊断引用、论断与知识结构问题</td></tr>
-              <tr><td><code>book-presentation</code></td><td>演示交付：组织可生成 PPTX 的结构化内容</td></tr>
-              <tr><td><code>book-synthesis</code></td><td>跨章节综合：归并主题、别名与关系</td></tr>
-              <tr><td><code>markdown-collection</code></td><td>Markdown 文集：适配非传统章节式资料</td></tr>
-            </tbody>
-          </table>
-          <p>7 个内置 Skill 保留当前发布内容，不要求用户从旧版本中挑选。自定义 Skill 可通过上传图标导入受限的 Markdown ZIP。先选择书籍，再启用 Skill 并设置「问答与研究」「仅问答」「仅研究」「仅智能编译」或「全部场景」；问答与研究只有对当前书籍启用且范围匹配时才加载。<code>book-ingest</code> 是智能编译兜底，PPT 任务有内置演示 Skill 兜底，所以关闭自定义 Skill 不等于关闭所有规则。</p>
-          <div class="callout subtle"><span class="callout-icon">🔎</span><span>先用一小份资料验证改动是否符合预期。页面提供自定义候选的评测、基准和发布状态，但这些状态不意味着任意新问题都能保证回答正确；内置正文也不冒充经过完整质量评测。</span></div>
-
-          <h3 id="wiki-backup">Token 用量与排错</h3>
-          <ul class="manual-points">
-            <li><strong>Token 用量：</strong>在「配置 → Token 用量」按时间范围和调用方查看。没有供应商精确明细时标为估算，通常只覆盖初始 Prompt 和最终输出，不包含 Agent 内部多轮、压缩和推理的全部消耗，不能当作账单。上下文占用也不等于计费 Token。</li>
-            <li><strong>本地数据：</strong>如需手动备份，请先退出应用，再复制完整系统数据目录，包括数据库、<code>timeline/images/</code> 原图与 <code>artifacts/</code> 研究成果；原书目录另行备份。迁移与删库前的自动安全快照只包含数据库，不是完整备份。</li>
-            <li><strong>编译卡住或失败：</strong>先看书籍知识库的阶段和最后错误，再检查 Runtime 连通性、来源同步状态；研究任务则可用「运行检查器」核对本次配置与事件。重新编译前不必删除原书或知识库。</li>
-          </ul>
-          <div class="callout"><span class="callout-icon">🔒</span><span><strong>数据边界：</strong>Wiki 的实体、引用、候选、审计和任务元数据存在本机 SQLite，PPTX 文件保存在系统数据目录。模型会接收到任务所需的检索片段，因此使用第三方供应商时请自行确认其数据政策。智能编译和研究流程不会直接写回或更改原书 Markdown 文件。</span></div>
         </section>
 <!-- current-manual:end -->
           <div class="docs-end"><span>你已读完全部章节</span><p>使用手册现已独立于应用，可在这里随时查阅。</p><a class="button button-secondary" href="../">返回产品首页 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a></div>
