@@ -10,7 +10,7 @@ export default defineConfig({
       '/dsh': { target: 'http://127.0.0.1:9876', changeOrigin: false, ws: true },
       '/v1': {
         target: 'http://127.0.0.1:9876',
-        changeOrigin: true,
+        changeOrigin: false,
       },
     },
   },

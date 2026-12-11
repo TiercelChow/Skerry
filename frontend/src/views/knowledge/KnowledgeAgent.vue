@@ -1,39 +1,49 @@
 <template>
-  <KnowledgePageShell title="原生工作台">
-    <template #actions><a class="native-open" href="/dsh/" target="_blank" rel="noopener">在独立页面打开 dsh ↗</a></template>
-    <div class="native-toolbar">
-      <span role="status">{{ status?.connected ? '已连接 dsh' : '等待连接 dsh' }}<small v-if="status?.version"> · {{ status.version }}</small></span>
-      <div><el-button :loading="loading" @click="refresh">检查连接</el-button><el-button v-if="frameMounted" @click="reloadFrame">重新载入界面</el-button><el-button @click="$router.push('/knowledge/settings')">连接与 Skills</el-button></div>
-    </div>
-    <p v-if="contextLabel" class="native-context">{{ contextLabel }}。在 dsh 中选择工作区并输入需求；此入口不会自动发送消息。</p>
+  <section class="native-workbench" aria-label="dsh 工作台">
+    <header class="workbench-bar">
+      <div class="workbench-identity">
+        <el-button data-icon-only class="app-navigation-toggle" text :aria-label="navigationHidden ? '展开应用导航' : '收起应用导航'" :aria-expanded="!navigationHidden" @click="$emit('toggle-navigation')"><el-icon><Expand v-if="navigationHidden" /><Fold v-else /></el-icon></el-button>
+        <img src="/skerry-icon-64.png" alt="" width="22" height="22" />
+        <h1>工作台</h1>
+        <span class="host-status" :class="{ connected: status?.connected }" role="status"><i aria-hidden="true" />{{ status?.connected ? '已连接' : loading ? '连接中' : '未连接' }}</span>
+      </div>
+      <div class="workbench-actions">
+        <a v-if="status?.connected" href="/dsh/" target="_blank" rel="noopener" class="workbench-link" aria-label="独立打开 dsh"><el-icon><TopRight /></el-icon><span>独立打开</span></a>
+        <RouterLink to="/knowledge/settings" class="workbench-link" aria-label="连接设置"><el-icon><Setting /></el-icon><span>连接设置</span></RouterLink>
+        <el-dropdown trigger="click" @command="handleCommand">
+          <el-button data-icon-only text circle aria-label="工作台选项"><el-icon><MoreFilled /></el-icon></el-button>
+          <template #dropdown><el-dropdown-menu><el-dropdown-item command="check">检查连接</el-dropdown-item><el-dropdown-item v-if="frameMounted" command="reload">重新载入界面</el-dropdown-item></el-dropdown-menu></template>
+        </el-dropdown>
+      </div>
+    </header>
+    <p v-if="status?.connected && status.message" class="native-notice" role="status">{{ status.message }}</p>
     <div class="native-viewport">
-      <!-- App keeps this entire component in the DOM with v-show across routes. -->
+      <!-- App keeps this component mounted across routes; layout changes never create sessions. -->
       <iframe v-if="frameMounted" :key="frameRevision" class="native-frame" src="/dsh/" title="dsh 原生会话工作台" allow="clipboard-read; clipboard-write; fullscreen" @error="frameError = true" />
-      <section v-if="!status?.connected || error || frameError" class="native-connection knowledge-surface" data-glass="card" role="alert">
-        <h2>{{ loading ? '正在检查原生工作台…' : '原生工作台尚未连接' }}</h2>
-        <p>{{ error || (frameError ? '嵌入界面无法载入，请在独立页面打开同一个 dsh 实例。' : status?.message) || '连接已有的 dsh Web 实例，或在设置中启动一个常驻实例。' }}</p>
-        <div><el-button type="primary" @click="$router.push('/knowledge/settings')">打开连接设置</el-button><a class="native-open" href="/dsh/" target="_blank" rel="noopener">在独立页面打开 dsh ↗</a></div>
-      </section>
+      <div v-if="!status?.connected || error || frameError" class="connection-backdrop">
+        <section class="native-connection knowledge-surface" data-glass="card" role="status">
+          <el-icon class="connection-icon"><ChatDotRound /></el-icon>
+          <h2>{{ loading ? '正在连接工作台' : '连接你的 dsh' }}</h2>
+          <p>{{ error || (frameError ? '界面加载失败，可重新载入或独立打开。' : status?.configured ? status.message || '当前实例暂时无法连接，请检查后重试。' : '连接已有实例，或在本机启动，即可继续原生会话。') }}</p>
+          <div class="connection-actions"><el-button type="primary" @click="$router.push('/knowledge/settings')">{{ status?.configured ? '查看连接设置' : '设置连接' }}</el-button><el-button v-if="status?.configured" :loading="loading" @click="frameError ? reloadFrame() : refresh()">重试</el-button></div>
+        </section>
+      </div>
     </div>
-    <p v-if="status?.connected && status.message" class="native-note" role="status">{{ status.message }}</p>
-    <p class="native-note">会话、历史、模型、审批和文件由 dsh 管理。若嵌入页面无法登录或显示，请使用上方独立页面入口连接同一实例。</p>
-  </KnowledgePageShell>
+  </section>
 </template>
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
-import KnowledgePageShell from '@/components/knowledge/KnowledgePageShell.vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
+import { ChatDotRound, Expand, Fold, MoreFilled, Setting, TopRight } from '@element-plus/icons-vue'
 import { dsh, type DshStatus } from '@/api/dsh'
 import { nativeFrameState } from '@/utils/nativeDsh'
-const props = defineProps<{ active: boolean }>()
-const route = useRoute()
+const props = defineProps<{ active: boolean; navigationHidden: boolean }>()
+defineEmits<{ 'toggle-navigation': [] }>()
 const status = ref<DshStatus | null>(null)
 const loading = ref(false)
 const error = ref('')
 const frameError = ref(false)
 const frameMounted = ref(false)
 const frameRevision = ref(0)
-const contextLabel = computed(() => typeof route.query.base === 'string' ? `知识库 ${route.query.base}` : '')
 let pending = false
 async function refresh() {
   if (pending) return
@@ -47,18 +57,42 @@ async function refresh() {
   finally { loading.value = false; pending = false }
 }
 function reloadFrame() { frameError.value = false; frameRevision.value++; void refresh() }
+function handleCommand(command: string) { if (command === 'reload') reloadFrame(); else void refresh() }
 watch(() => props.active, active => { if (active) void refresh() }, { immediate: true })
 const poll = window.setInterval(() => { if (props.active && !document.hidden) void refresh() }, 15000)
 onBeforeUnmount(() => window.clearInterval(poll))
 </script>
 <style scoped>
-.native-toolbar,.native-toolbar > div,.native-connection > div { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-.native-toolbar { justify-content:space-between; margin-bottom:12px; font-size:13px; }
-.native-context,.native-note { color:var(--text-muted); font-size:12px; margin:8px 0; overflow-wrap:anywhere; }
-.native-open { color:var(--accent); font-size:13px; min-height:44px; display:inline-flex; align-items:center; }
-.native-viewport { position:relative; height:max(560px, calc(100dvh - 260px)); border:1px solid var(--border-subtle); border-radius:14px; overflow:hidden; background:var(--bg-base); }
-.native-frame { width:100%; height:100%; border:0; display:block; }
-.native-connection { position:absolute; inset:0; display:flex; flex-direction:column; justify-content:center; padding:24px; gap:14px; }
-.native-connection h2 { font-size:19px; }.native-connection p { color:var(--text-muted); overflow-wrap:anywhere; }
-@media(max-width:768px) { .native-viewport { height:calc(var(--visual-viewport-height, 100dvh) - 240px); min-height:360px; }.native-toolbar > div { width:100%; }.native-toolbar .el-button { margin:0; } }
+.native-workbench { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+.workbench-bar { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 6px 16px; border-bottom: 1px solid var(--border-subtle); }
+.workbench-identity,.workbench-actions { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.workbench-bar :deep(.el-button[data-icon-only]) { width: 36px; height: 36px; flex: none; }
+.workbench-identity h1 { font-size: 14px; font-weight: 650; white-space: nowrap; }
+.workbench-identity img { border-radius: 6px; }
+.host-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+.host-status i { width: 6px; height: 6px; border-radius: 50%; background: var(--text-faint); }
+.host-status.connected i { background: var(--glass-success-label); }
+.workbench-link { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 6px; color: var(--text-muted); text-decoration: none; font-size: 12px; border-radius: 8px; }
+.workbench-link:hover { color: var(--text-primary); background: var(--bg-hover); }
+.native-viewport { flex: 1; min-height: 0; position: relative; }
+.native-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+.connection-backdrop { position: absolute; inset: 0; display: grid; place-items: center; overflow: auto; padding: 24px; background: var(--bg-base); }
+.native-connection { width: 100%; max-width: 440px; padding: 36px; text-align: center; }
+.connection-icon { font-size: 30px; color: var(--text-muted); margin-bottom: 18px; }
+.native-connection h2 { font-size: 21px; font-weight: 650; margin-bottom: 10px; }
+.native-connection p { font-size: 14px; line-height: 1.7; color: var(--text-muted); overflow-wrap: anywhere; }
+.connection-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+.connection-actions .el-button { margin: 0; }
+.native-notice { flex: none; padding: 8px 20px; font-size: 12px; line-height: 1.5; color: var(--text-muted); border-bottom: 1px solid var(--border-subtle); }
+@media (max-width: 768px) {
+  .workbench-bar { padding: calc(6px + var(--safe-top)) 10px 6px; gap: 4px; }
+  .workbench-identity,.workbench-actions { gap: 6px; }
+  .workbench-bar :deep(.el-button[data-icon-only]) { width: 44px; height: 44px; }
+  .app-navigation-toggle { display: none; }
+  .workbench-link { min-height: 44px; padding: 0 8px; }
+  .workbench-link span { display: none; }
+  .workbench-link :deep(.el-icon) { font-size: 18px; }
+  .native-connection { padding: 28px 20px; }
+  .connection-backdrop { padding: 18px; }
+}
 </style>

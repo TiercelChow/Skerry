@@ -6,7 +6,7 @@
     :style="mobileChatDockStyle"
   >
     <!-- Mobile root header: one title. Page-level actions occupy the right slot. -->
-    <div v-if="isMobile && !mobileFocusMode" v-glass-lens="'css'" class="mobile-global-header" data-glass="scroll-edge" :class="{ 'header-scrolled': isScrolled }">
+    <div v-if="isMobile && !mobileFocusMode && !isNativeAgent" v-glass-lens="'css'" class="mobile-global-header" data-glass="scroll-edge" :class="{ 'header-scrolled': isScrolled }">
       <div class="mobile-header-spacer"></div>
       <span class="mobile-page-title">{{ currentTitle }}</span>
       <div class="mobile-header-spacer"></div>
@@ -15,6 +15,7 @@
     <el-container class="app-container">
       <aside
         v-if="!isMobile"
+        v-show="!isNativeAgent || !nativeNavigationHidden"
         class="app-aside"
         :style="{ width: isCollapsed ? '72px' : '230px' }"
       >
@@ -27,11 +28,12 @@
           'mobile-focus': isMobile && mobileFocusMode,
           'reader-scroll-locked': lockMobileReaderOuterScroll,
           'task-scroll-locked': lockMobileTaskOuterScroll,
+          'native-workspace': isNativeAgent,
         }"
         @scroll="onMainScroll"
       >
         <div class="route-stage">
-          <KnowledgeAgent v-if="nativeVisited" v-show="isNativeAgent" :active="isNativeAgent" />
+          <KnowledgeAgent v-if="nativeVisited" v-show="isNativeAgent" :active="isNativeAgent" :navigation-hidden="nativeNavigationHidden" @toggle-navigation="nativeNavigationHidden = !nativeNavigationHidden" />
           <router-view v-if="!isNativeAgent" v-slot="{ Component, route }">
             <transition name="page-slide" @before-enter="enableEnteringPage" @before-leave="disableLeavingPage">
               <component :is="Component" :key="route.path" />
@@ -70,6 +72,7 @@ import { dockGeometry } from './utils/mobileDockMotion'
 const route = useRoute()
 const router = useRouter()
 const isNativeAgent = computed(() => route.path === '/knowledge/agent' || route.path === '/wiki/agent')
+const nativeNavigationHidden = ref(true)
 const nativeVisited = ref(isNativeAgent.value)
 watch(isNativeAgent, active => { if (active) nativeVisited.value = true })
 const appStore = useAppStore()
@@ -87,16 +90,7 @@ const isCollapsed = computed(() => appStore.sidebarCollapsed)
 const currentTitle = computed(() => (route.meta?.title as string) || '')
 const appShellRef = ref<HTMLElement | null>(null)
 const registeredMobileSubnav = provideMobileSubnav()
-const mobileSubnav = computed(() => isNativeAgent.value ? {
-  label: '书籍知识功能',
-  items: [
-    { id: '/knowledge', label: '知识库', to: '/knowledge', active: false },
-    { id: '/knowledge/wiki', label: 'Wiki', to: '/knowledge/wiki', active: false },
-    { id: '/knowledge/agent', label: '工作台', to: '/knowledge/agent', active: true },
-    { id: '/knowledge/tasks', label: '历史成果', compactLabel: '成果', to: '/knowledge/tasks', active: false },
-    { id: '/knowledge/settings', label: '配置', to: '/knowledge/settings', active: false },
-  ],
-} : registeredMobileSubnav.value)
+const mobileSubnav = computed(() => isNativeAgent.value ? null : registeredMobileSubnav.value)
 const mobilePageAction = provideMobilePageAction()
 
 // Mobile detection
@@ -483,6 +477,15 @@ code, pre, .code-block { font-family: var(--font-mono); }
 }
 
 .route-stage > * { width: 100%; }
+
+/* The native app owns scrolling; its frame fills the available workspace. */
+.app-main.native-workspace { padding: 0; overflow: hidden; }
+.app-main.native-workspace .route-stage { height: 100%; min-height: 0; }
+.app-main.native-workspace.mobile-full {
+  padding: 0 0 calc(var(--mobile-navigation-height) + var(--safe-bottom) + 12px);
+  height: var(--visual-viewport-height, 100dvh);
+}
+.mobile-keyboard-open .app-main.native-workspace.mobile-full { padding-bottom: 0; }
 
 /* ── Page Transition — stable cross-fade, without locking navigation ── */
 .page-slide-enter-active {
