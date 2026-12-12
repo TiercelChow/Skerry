@@ -10,11 +10,16 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/dsh-deque": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-typert-protocol": "0.2.2-rc.5",
+    "@deepseek-ai/schemastery": "3.19.0",
     "@element-plus/icons-vue": "^2.3.0",
     "@mermaid-js/layout-elk": "0.1.9",
     "axios": "^1.7.0",
     "element-plus": "^2.7.0",
     "highlight.js": "^11.11.1",
+    "immer": "10.2.0",
     "katex": "^0.17.0",
     "mermaid": "^11.16.0",
     "panzoom": "^9.4.4",
@@ -32,7 +37,9 @@
     "unified": "^11.0.5",
     "unist-util-visit": "^5.1.0",
     "vue": "^3.4.0",
-    "vue-router": "^4.3.0"
+    "vue-router": "^4.3.0",
+    "zod": "4.6.7",
+    "zustand": "4.5.7"
   },
   "devDependencies": {
     "@types/node": "^26.5.0",

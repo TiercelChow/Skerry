@@ -1,0 +1,90 @@
+{
+  "version": "0.2.2-rc.5",
+  "repository": "https://github.com/deepseek-ai/deepseek-harness",
+  "files": [
+    {
+      "file": "connection.js",
+      "origin": "dsh-client-connection/lib/client.node.js",
+      "sourceSha256": "62c25782fbdf395d17107933fc4ff18338b0896513740c5fd8305ed5c90bb039",
+      "sha256": "62c25782fbdf395d17107933fc4ff18338b0896513740c5fd8305ed5c90bb039"
+    },
+    {
+      "file": "gateway.js",
+      "origin": "dsh-api-gateway/lib/client.node.js",
+      "sourceSha256": "3cc1952120444b6853ace5f928983b9d64adf1ad1b6a692e33f3b89c3b0c8a43",
+      "sha256": "3cc1952120444b6853ace5f928983b9d64adf1ad1b6a692e33f3b89c3b0c8a43"
+    },
+    {
+      "file": "registry.js",
+      "origin": "dsh-typert-registry/lib/client.node.js",
+      "sourceSha256": "76519d1568f97f2ba015ac841251a825b9f9f379081eb1d269029356f882112d",
+      "sha256": "76519d1568f97f2ba015ac841251a825b9f9f379081eb1d269029356f882112d"
+    },
+    {
+      "file": "store.js",
+      "origin": "dsh-web-frontend sourcemap: ../../../../packages/client/store/lib/index.js",
+      "sourceSha256": "32b934a5e47f2c1e9a52818b242482627da06ade6c3672b8874347f862dec1a0",
+      "sha256": "32b934a5e47f2c1e9a52818b242482627da06ade6c3672b8874347f862dec1a0"
+    },
+    {
+      "file": "sessions.js",
+      "origin": "dsh-api-session-controller/lib/client.js",
+      "sourceSha256": "e9af25a01168a8405730c107471cbd6befccfab3294e793b10e1467c57255852",
+      "sha256": "49f5beda000867f9911b47e297f856b1410dadd81e686b320a6a24acc432d3b4"
+    },
+    {
+      "file": "uploads.js",
+      "origin": "dsh-client-file-upload/lib/client.js",
+      "sourceSha256": "57e8b8c03c98f1a59b03a0a7b9c8fd0b70d48724961dd68a4aef49c4bf860b96",
+      "sha256": "5697a672f4ea1b20b3024fffd223850515a99e9fcdfebe6416a99397e813c1ae"
+    },
+    {
+      "file": "session-remote.js",
+      "origin": "dsh-api-session-controller/lib/typert.remote-client.js",
+      "sourceSha256": "b8dc596f99a6e92a53a0f6199bf9e57538b9e527afea4efcf5f91691d0239101",
+      "sha256": "b8dc596f99a6e92a53a0f6199bf9e57538b9e527afea4efcf5f91691d0239101"
+    },
+    {
+      "file": "questions-remote.js",
+      "origin": "dsh-user-questions/lib/typert.remote-client.js",
+      "sourceSha256": "bde05a1cdef10b5046392e0bbe064c4afcfb4469ae7b9b6e7e7c876395165c9d",
+      "sha256": "bde05a1cdef10b5046392e0bbe064c4afcfb4469ae7b9b6e7e7c876395165c9d"
+    },
+    {
+      "file": "commands-remote.js",
+      "origin": "dsh-commands/lib/typert.remote-client.js",
+      "sourceSha256": "f317056b4e54dcaea1f20f125bb091a60dbf2fb5aa46274bda0d646473d810d6",
+      "sha256": "f317056b4e54dcaea1f20f125bb091a60dbf2fb5aa46274bda0d646473d810d6"
+    },
+    {
+      "file": "subagents-remote.js",
+      "origin": "dsh-subagent/lib/typert.remote-client.js",
+      "sourceSha256": "d4e999d7e0d1bc4af524e117c2cca2577b724d10485e8bdc7fa0e16969d69db0",
+      "sha256": "d4e999d7e0d1bc4af524e117c2cca2577b724d10485e8bdc7fa0e16969d69db0"
+    },
+    {
+      "file": "workspace-remote.js",
+      "origin": "dsh-api-workspace-controller/lib/typert.remote-client.js",
+      "sourceSha256": "d636a9335d9f46bcafb816db6ce468ed9596acfbd4bcfda13fe77bd14ee78573",
+      "sha256": "d636a9335d9f46bcafb816db6ce468ed9596acfbd4bcfda13fe77bd14ee78573"
+    },
+    {
+      "file": "files-remote.js",
+      "origin": "dsh-api-workspace-files/lib/typert.remote-client.js",
+      "sourceSha256": "41969415031476bd9e2149f95e235f892fb6d884c4179bd1c920f8121b6a0713",
+      "sha256": "41969415031476bd9e2149f95e235f892fb6d884c4179bd1c920f8121b6a0713"
+    },
+    {
+      "file": "upload-remote.js",
+      "origin": "dsh-client-file-upload/lib/typert.remote-client.js",
+      "sourceSha256": "46e9a33b2cbc27eadf66dc6b71e2d795e53ef523478ee767e3cc8053fd721e71",
+      "sha256": "46e9a33b2cbc27eadf66dc6b71e2d795e53ef523478ee767e3cc8053fd721e71"
+    },
+    {
+      "file": "office-remote.js",
+      "origin": "dsh-office-kit/lib/typert.remote-client.js",
+      "sourceSha256": "657603d8634c27ec3ac25ff2cd62e292125e85dbf6356f110aca13efabafc13a",
+      "sha256": "657603d8634c27ec3ac25ff2cd62e292125e85dbf6356f110aca13efabafc13a"
+    }
+  ]
+}
