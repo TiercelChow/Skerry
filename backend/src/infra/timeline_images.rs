@@ -72,6 +72,32 @@ impl TimelineImages {
         Ok(path)
     }
 
+    pub(crate) async fn upload_sync(&self, id: &str, bytes: &[u8]) -> Result<String, SkerryError> {
+        use crate::models::sync::failure;
+        let mime = validate_image(bytes.to_vec())
+            .await
+            .map_err(|_| failure("VALIDATION_FAILED", "图片格式或尺寸无效"))?;
+        let _guard = self.mutation.lock().await;
+        let filename = format!("{id}.{}", extension(&mime));
+        let path = format!("Timeline/images/{filename}");
+        let existing: Option<String> = self.db.with_connection(|c| {
+            Ok(c.query_row(
+                "SELECT path FROM timeline_images WHERE filename GLOB ?1",
+                [format!("{id}.*")],
+                |r| r.get(0),
+            )
+            .optional()?)
+        })?;
+        if let Some(old) = existing {
+            if old == path && tokio::fs::read(self.asset(&old)?.0).await? == bytes {
+                return Ok(old);
+            }
+            return Err(failure("CONFLICT", "原图编号已被占用"));
+        }
+        self.publish(&path, &filename, bytes, &mime, true).await?;
+        Ok(path)
+    }
+
     async fn publish(
         &self,
         path: &str,
@@ -658,6 +684,26 @@ mod tests {
             .write_to(&mut bytes, image::ImageFormat::Png)
             .unwrap();
         bytes.into_inner()
+    }
+
+    #[tokio::test]
+    async fn sync_photo_retry_does_not_reenter_the_image_lock() {
+        let (images, _dir) = store(1024 * 1024);
+        let id = uuid::Uuid::new_v4().to_string();
+        let bytes = png();
+        let first = images.upload_sync(&id, &bytes).await.unwrap();
+        let again = tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            images.upload_sync(&id, &bytes),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(first, again);
+        let mut changed = bytes.clone();
+        changed.push(0);
+        assert!(images.upload_sync(&id, &changed).await.is_err());
+        assert_eq!(images.original(&first).await.unwrap().0, bytes);
     }
 
     #[tokio::test]

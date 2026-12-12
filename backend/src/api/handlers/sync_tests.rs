@@ -1113,3 +1113,119 @@ async fn sync_files_verify_identity_digest_ownership_replay_and_delete() {
         204
     );
 }
+
+#[tokio::test]
+async fn sync_memos_preserve_time_merge_v1_edits_and_never_resurrect() {
+    use crate::models::timeline::MemoCreateRequest;
+    let (ctx, _dir, _) = crate::AppContext::for_test();
+    let app = crate::api::router::create_router(ctx.clone());
+    let device = uuid::Uuid::new_v4().to_string();
+    let (_, hello) = post(&app, "/v2/sync/handshake", handshake(&device)).await;
+    let page =
+        |after: Value| json!({"identity":hello["identity"],"device_id":device,"after":after});
+    let id = uuid::Uuid::new_v4().to_string();
+    let mut op = json!({"operation_id":uuid::Uuid::new_v4(),"kind":"memo.create","entity_id":id,"aggregate_id":format!("memo:{id}"),"base":null,"depends_on":[],"preconditions":{},"client_time":"2026-01-02T01:00:00+08:00","patch":{"content":"a\nb\nc","tags":[],"images":[],"date":"2026-01-02"}});
+    let saved = push_operations(&app, &hello, &device, vec![op.clone()]).await;
+    assert_eq!(saved[0]["status"], "accepted", "{saved}");
+    assert_eq!(
+        push_operations(&app, &hello, &device, vec![op.clone()]).await,
+        saved
+    );
+    let (_, first) = post(&app, "/v2/sync/memos", page(json!("0"))).await;
+    assert_eq!(first["changes"][0]["payload"]["date"], "2026-01-02");
+    assert_eq!(
+        ctx.memo_manager
+            .get_memo(&id)
+            .unwrap()
+            .timestamp
+            .to_rfc3339(),
+        "2026-01-01T17:00:00+00:00"
+    );
+    ctx.memo_manager
+        .update_memo(
+            &id,
+            1,
+            MemoCreateRequest {
+                content: "A\nb\nc".into(),
+                tags: vec!["web".into()],
+                images: vec![],
+            },
+        )
+        .await
+        .unwrap();
+    op["operation_id"] = json!(uuid::Uuid::new_v4());
+    op["kind"] = json!("memo.update");
+    op["base"] = json!({"server_revision":1});
+    op["patch"] = json!({"content":"a\nb\nC","tags":[],"images":[]});
+    let merged = push_operations(&app, &hello, &device, vec![op.clone()]).await;
+    assert_eq!(merged[0]["status"], "accepted", "{merged}");
+    let memo = ctx.memo_manager.get_memo(&id).unwrap();
+    assert_eq!(memo.content, "A\nb\nC");
+    assert_eq!(memo.tags, ["web"]);
+    op["kind"] = json!("memo.delete");
+    op["patch"] = json!({});
+    op["operation_id"] = json!(uuid::Uuid::new_v4());
+    assert_eq!(
+        push_operations(&app, &hello, &device, vec![op.clone()]).await[0]["status"],
+        "conflict"
+    );
+    ctx.memo_manager.delete_memo(&id, 3).await.unwrap();
+    let (_, last) = post(&app, "/v2/sync/memos", page(first["next_cursor"].clone())).await;
+    assert_eq!(last["changes"][0]["deleted"], true);
+    assert_eq!(last["changes"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        push_operations(&app, &hello, &device, vec![op]).await[0]["error_code"],
+        "ENTITY_DELETED"
+    );
+}
+
+#[tokio::test]
+async fn sync_memos_paging_resumes_after_v1_changes_without_stale_duplicates() {
+    use crate::models::timeline::MemoCreateRequest;
+    let (ctx, _dir, _) = crate::AppContext::for_test();
+    let app = crate::api::router::create_router(ctx.clone());
+    let device = uuid::Uuid::new_v4().to_string();
+    let (_, hello) = post(&app, "/v2/sync/handshake", handshake(&device)).await;
+    let page =
+        |after: Value| json!({"identity":hello["identity"],"device_id":device,"after":after});
+    let mut ids = vec![];
+    for n in 0..52 {
+        let memo = ctx
+            .memo_manager
+            .create_memo(MemoCreateRequest {
+                content: n.to_string(),
+                images: vec![],
+                tags: vec![],
+            })
+            .await
+            .unwrap();
+        ids.push(memo.id);
+    }
+    let (_, first) = post(&app, "/v2/sync/memos", page(json!("0"))).await;
+    assert_eq!(first["changes"].as_array().unwrap().len(), 50);
+    assert_eq!(first["has_more"], true);
+    ctx.memo_manager.delete_memo(&ids[50], 1).await.unwrap();
+    ctx.memo_manager
+        .update_memo(
+            &ids[0],
+            1,
+            MemoCreateRequest {
+                content: "updated".into(),
+                images: vec![],
+                tags: vec![],
+            },
+        )
+        .await
+        .unwrap();
+    let (_, next) = post(&app, "/v2/sync/memos", page(first["next_cursor"].clone())).await;
+    assert_eq!(next["changes"].as_array().unwrap().len(), 3);
+    assert_eq!(next["changes"][1]["deleted"], true);
+    assert_eq!(next["changes"][2]["payload"]["content"], "updated");
+    assert_eq!(next["has_more"], false);
+    let (_, empty) = post(&app, "/v2/sync/memos", page(next["next_cursor"].clone())).await;
+    assert_eq!(empty["changes"], json!([]));
+    assert_eq!(empty["next_cursor"], next["next_cursor"]);
+    let mut foreign = page(json!("0"));
+    foreign["identity"]["generation"] = json!(uuid::Uuid::new_v4());
+    assert_ne!(post(&app, "/v2/sync/memos", foreign).await.0, 200);
+}

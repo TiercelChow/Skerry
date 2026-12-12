@@ -54,7 +54,7 @@ impl SyncStore {
         }
         Ok(())
     }
-    fn read_receipt(
+    pub(crate) fn read_receipt(
         conn: &Connection,
         identity: &SyncIdentity,
         device: &str,

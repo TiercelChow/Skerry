@@ -285,6 +285,7 @@ fn identity_for(db: &SqliteStore) -> Result<OfflineIdentity, SkerryError> {
             "mobile_incremental".into(),
             "mobile_reader_depth".into(),
             "local_tasks_v2".into(),
+            "local_memos_v2".into(),
         ],
     })
 }

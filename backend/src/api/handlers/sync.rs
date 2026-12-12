@@ -1,6 +1,8 @@
 //! Device-bound local-first sync.
 #[path = "sync_files.rs"]
 mod files;
+#[path = "sync_memos.rs"]
+mod memos;
 use crate::{
     error::SkerryError,
     infra::{sync_feed::SyncFeedStore, sync_store::SyncStore},
@@ -24,6 +26,16 @@ use std::sync::Arc;
 
 pub fn router(ctx: Arc<AppContext>) -> Router {
     Router::new()
+        .route("/memos", post(memos::pull))
+        .route("/memo-images", get(memos::download))
+        .route(
+            "/memo-images/:id",
+            post(memos::upload).layer(DefaultBodyLimit::max(21 * 1024 * 1024)),
+        )
+        .route(
+            "/memo-images/:id/encoded",
+            post(memos::encoded).layer(DefaultBodyLimit::max(28 * 1024 * 1024)),
+        )
         .route("/handshake", post(handshake))
         .route("/task-files", get(files::list))
         .route(
@@ -196,15 +208,21 @@ async fn push(
     let mut results = Vec::new();
     for operation in request.operations {
         let id = operation.operation_id.clone();
-        match crate::core::tasks::sync::push_task_command(
-            ctx.task_service.clone(),
-            ctx.db.clone(),
-            request.identity.clone(),
-            request.device_id.clone(),
-            operation,
-        )
-        .await
-        {
+        let result = if operation.kind.starts_with("memo.") {
+            ctx.memo_manager
+                .push_sync(&request.identity, &request.device_id, &operation)
+                .await
+        } else {
+            crate::core::tasks::sync::push_task_command(
+                ctx.task_service.clone(),
+                ctx.db.clone(),
+                request.identity.clone(),
+                request.device_id.clone(),
+                operation,
+            )
+            .await
+        };
+        match result {
             Ok(receipt) => results.push(SyncPushResult {
                 operation_id: id,
                 status: "accepted".into(),

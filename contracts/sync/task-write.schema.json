@@ -30,7 +30,8 @@
             "task_document",
             "task",
             "task_progress",
-            "task_audit"
+            "task_audit",
+            "memo"
           ]
         },
         "entity_id": {

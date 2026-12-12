@@ -9,6 +9,9 @@ use crate::infra::sqlite_store::SqliteStore;
 use crate::infra::timeline_images::TimelineImages;
 use crate::models::timeline::{BrowseTimelineRequest, Memo, MemoCreateRequest, MemoQuery};
 
+#[path = "memo_sync.rs"]
+mod sync;
+
 #[cfg(test)]
 #[path = "memo_manager_tests.rs"]
 mod tests;

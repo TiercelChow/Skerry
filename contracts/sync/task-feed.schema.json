@@ -93,11 +93,12 @@
               "task_field_updates",
               "task_creations",
               "task_actions",
-              "task_files"
+              "task_files",
+              "memo_sync"
             ]
           },
           "minItems": 3,
-          "maxItems": 7
+          "maxItems": 8
         },
         "max_page_bytes": {
           "const": 262144

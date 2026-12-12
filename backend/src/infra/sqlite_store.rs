@@ -420,6 +420,11 @@ const MIGRATIONS: &[Migration] = &[
         description: "verified task attachment identities and deletion receipts",
         sql: include_str!("../../migrations/074_sync_task_files.sql"),
     },
+    Migration {
+        version: 75,
+        description: "timeline revision bases and deletion feed",
+        sql: include_str!("../../migrations/075_sync_memos.sql"),
+    },
 ];
 
 #[cfg(test)]
