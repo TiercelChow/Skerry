@@ -101,7 +101,7 @@ pub async fn start(
         .native_dsh
         .status(ctx.config.server.port)
         .await
-        .connected
+        .reachable
     {
         None
     } else {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createDshClient } from '../src/api/dsh.ts'
-import { redactNativeUrl } from '../src/utils/nativeDsh.ts'
+import { nativeConnectionLabel, redactNativeUrl } from '../src/utils/nativeDsh.ts'
 
 test('display URLs never retain native login credentials', () => {
   assert.equal(redactNativeUrl('http://localhost:3000/?token=secret#token=secret'), 'http://localhost:3000/')
@@ -16,7 +16,7 @@ test('connecting configures the host without creating a session or sending a pro
   })
   await client.connect('http://localhost:3000/?token=private')
   await client.status()
-  assert.deepEqual(requests.map(r => [r.url, r.init?.method ?? 'GET']), [['/v1/dsh', 'PUT'], ['/v1/dsh', 'GET']])
+  assert.deepEqual(requests.map(r => [r.url, r.init?.method ?? 'GET']), [['/v1/dsh', 'PUT'], ['/dsh/', 'GET'], ['/v1/dsh', 'GET'], ['/dsh/', 'GET']])
   assert.deepEqual(JSON.parse(String(requests[0].init?.body)), { url: 'http://localhost:3000/?token=private' })
 })
 
@@ -72,4 +72,39 @@ test('MCP setup returns exact native plugins and is fetched only on an explicit 
   assert.deepEqual(calls, [])
   assert.deepEqual(await client.mcpConfig(), config)
   assert.deepEqual(calls, ['/v1/dsh/mcp-config'])
+})
+
+
+test('reachable 401 is consistently presented as requiring login, never connected', async () => {
+  const calls: string[] = []
+  const client = createDshClient(async (url) => {
+    calls.push(String(url))
+    return String(url) === '/dsh/' ? new Response('sign in', { status: 401 })
+      : new Response(JSON.stringify({ configured: true, connected: true, reachable: true, connection_state: 'ready', message: null }))
+  })
+  const status = await client.status()
+  assert.equal(status.connected, false)
+  assert.equal(status.connection_state, 'auth_required')
+  assert.match(status.message!, /401/)
+  assert.equal(nativeConnectionLabel(status), '需要重新登录')
+  assert.deepEqual(calls, ['/v1/dsh', '/dsh/'])
+  const login = await client.login()
+  assert.equal(login.message, status.message)
+})
+
+test('browser with a valid native cookie remains usable despite an old saved login link', async () => {
+  const client = createDshClient(async (url) => String(url) === '/dsh/' ? new Response('native index')
+    : new Response(JSON.stringify({ configured: true, connected: false, reachable: true, connection_state: 'auth_required', message: '401' })))
+  const status = await client.status()
+  assert.equal(status.connected, true)
+  assert.equal(status.connection_state, 'ready')
+  assert.equal(status.message, null)
+  assert.equal(nativeConnectionLabel(status), '登录检查通过')
+})
+
+test('unreachable service does not attempt login or create any session', async () => {
+  const calls: string[] = []
+  const client = createDshClient(async (url) => { calls.push(String(url)); return new Response(JSON.stringify({ configured: true, connected: false, reachable: false, connection_state: 'unreachable' })) })
+  assert.equal((await client.status()).connected, false)
+  assert.deepEqual(calls, ['/v1/dsh'])
 })

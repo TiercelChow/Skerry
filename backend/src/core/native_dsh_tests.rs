@@ -323,3 +323,140 @@ fn test_native_readiness_can_recover_after_skerry_request_or_process_ends() {
     assert!(value.startup_log.is_none());
     assert!(native.describe(true).managed);
 }
+
+#[tokio::test]
+async fn test_native_status_requires_login_and_does_not_launch_another_host() {
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+    let calls = Arc::new(AtomicUsize::new(0));
+    let observed = calls.clone();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let task = tokio::spawn(async move {
+        let app = axum::Router::new().fallback(move |req: Request| {
+            let observed = observed.clone();
+            async move {
+                assert_eq!(req.method(), "GET");
+                assert_eq!(req.uri().path(), "/");
+                observed.fetch_add(1, Ordering::SeqCst);
+                (StatusCode::UNAUTHORIZED, "native sign-in required")
+            }
+        });
+        axum::serve(listener, app).await.unwrap();
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let native = NativeDsh::new(dir.path()).unwrap();
+    native
+        .save_connection(&format!("http://127.0.0.1:{port}/?token=old-token"))
+        .unwrap();
+    std::fs::write(
+        dir.path().join("dsh/model-import.done.json.failed.json"),
+        "{}",
+    )
+    .unwrap();
+    let status = native.status(9876).await;
+    assert!(!status.connected, "401 must never count as logged in");
+    assert!(status.reachable);
+    assert_eq!(status.connection_state, DshConnectionState::AuthRequired);
+    assert!(status.message.unwrap().contains("401"));
+    let status = native
+        .start(
+            9876,
+            dir.path(),
+            "http://127.0.0.1:9876/v1/mcp/knowledge",
+            &BTreeMap::new(),
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(status.connection_state, DshConnectionState::AuthRequired);
+    assert!(!dir.path().join("dsh/native.patch.json").exists());
+    assert!(!serde_json::to_string(&status)
+        .unwrap()
+        .contains("old-token"));
+    assert!(calls.load(Ordering::SeqCst) <= 4);
+    task.abort();
+}
+
+#[tokio::test]
+async fn test_native_status_verifies_login_cookie_instead_of_trusting_redirects() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let task = tokio::spawn(async move {
+        let app = axum::Router::new().fallback(|req: Request| async move {
+            assert_eq!(req.method(), "GET");
+            assert_eq!(req.uri().path(), "/");
+            if req
+                .headers()
+                .get(COOKIE)
+                .is_some_and(|h| h == "dsh-auth-fixture=accepted")
+            {
+                (StatusCode::OK, "native index").into_response()
+            } else if req.uri().query() == Some("token=valid-token") {
+                (
+                    StatusCode::SEE_OTHER,
+                    [
+                        (LOCATION, "./"),
+                        (SET_COOKIE, "dsh-auth-fixture=accepted; Path=/; HttpOnly"),
+                    ],
+                    "",
+                )
+                    .into_response()
+            } else if req.uri().query() == Some("token=redirect-only") {
+                (StatusCode::SEE_OTHER, [(LOCATION, "./")], "").into_response()
+            } else {
+                (StatusCode::UNAUTHORIZED, "not signed in").into_response()
+            }
+        });
+        axum::serve(listener, app).await.unwrap();
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let native = NativeDsh::new(dir.path()).unwrap();
+    native
+        .save_connection(&format!("http://127.0.0.1:{port}/?token=valid-token"))
+        .unwrap();
+    let status = native.status(9876).await;
+    assert!(status.connected);
+    assert_eq!(status.connection_state, DshConnectionState::Ready);
+    native
+        .save_connection(&format!("http://127.0.0.1:{port}/?token=redirect-only"))
+        .unwrap();
+    assert!(!native.status(9876).await.connected);
+    task.abort();
+}
+
+#[tokio::test]
+async fn test_native_status_distinguishes_unavailable_and_unreachable() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let task = tokio::spawn(async move {
+        axum::serve(
+            listener,
+            axum::Router::new().fallback(|| async { StatusCode::SERVICE_UNAVAILABLE }),
+        )
+        .await
+        .unwrap();
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let native = NativeDsh::new(dir.path()).unwrap();
+    native
+        .save_connection(&format!("http://127.0.0.1:{port}/"))
+        .unwrap();
+    let status = native.status(9876).await;
+    assert!(!status.connected);
+    assert!(status.reachable);
+    assert_eq!(status.connection_state, DshConnectionState::Unavailable);
+    task.abort();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let unused = listener.local_addr().unwrap().port();
+    drop(listener);
+    native
+        .save_connection(&format!("http://127.0.0.1:{unused}/"))
+        .unwrap();
+    let status = native.status(9876).await;
+    assert!(!status.connected);
+    assert!(!status.reachable);
+    assert_eq!(status.connection_state, DshConnectionState::Unreachable);
+}

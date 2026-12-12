@@ -117,7 +117,12 @@ export function composePrompt(input: SendWorkbenchMessage): string {
 }
 const controller: WorkbenchController = {
   state, connect, selectSession,
-  async reconnect() { if (!ctx) return connect(); state.connection = 'reconnecting'; ctx.connection.reconnect(); await ctx.sessions.refresh(); syncList() },
+  async reconnect() {
+    if (!ctx) return connect()
+    const login = await dsh.login()
+    if (!login.connected) { state.connection = 'error'; state.error = login.message || '登录检查未通过'; throw new Error(state.error) }
+    state.connection = 'reconnecting'; ctx.connection.reconnect(); await ctx.sessions.refresh(); syncList()
+  },
   newSession() { if (state.sending) return; clearSelection(); sessionStorage.removeItem('skerry.workbench.session') },
   async send(input) {
     if (state.sending) throw new Error('上一条消息仍在确认中，请稍候')

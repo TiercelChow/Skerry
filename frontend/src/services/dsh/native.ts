@@ -1,3 +1,4 @@
+import { dsh } from '@/api/dsh'
 import * as Cordis from '@deepseek-ai/cordis'
 import * as Connection from '@/vendor/dsh/connection.js'
 import * as Gateway from '@/vendor/dsh/gateway.js'
@@ -32,8 +33,8 @@ export async function getNativeContext(): Promise<NativeContext> {
   return pending
 }
 async function createNativeContext(): Promise<NativeContext> {
-  const auth = await fetch('/dsh/', { credentials: 'same-origin', signal: AbortSignal.timeout(15000) })
-  if (!auth.ok) throw new Error('无法登录执行服务，请检查工作台连接设置')
+  const auth = await dsh.login()
+  if (!auth.connected) throw new Error(auth.message || '无法登录执行服务，请检查工作台连接设置')
   const ctx: NativeContext = new Cordis.Context()
   try {
     Registry.apply(ctx)

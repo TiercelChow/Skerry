@@ -1,6 +1,10 @@
+export type DshConnectionState = 'unconfigured' | 'starting' | 'unreachable' | 'auth_required' | 'unavailable' | 'ready'
 export interface DshStatus {
   configured: boolean
   connected: boolean
+  reachable?: boolean
+  connection_state?: DshConnectionState
+  http_status?: number | null
   upstream_url: string | null
   iframe_url: string
   managed: boolean
@@ -44,6 +48,25 @@ export interface NativeSkillEdit {
   files?: Array<{ path: string; content_text: string; executable?: boolean }>
 }
 
+export interface NativeLoginResult {
+  connected: boolean
+  connection_state: DshConnectionState
+  http_status: number | null
+  message: string | null
+}
+
+// The settings page and the native client must test the same browser login.
+// Native cookies are scoped to /dsh/ and cannot be inferred from /v1/dsh alone.
+async function checkNativeLogin(fetcher: typeof fetch): Promise<NativeLoginResult> {
+  try {
+    const response = await fetcher('/dsh/', { credentials: 'same-origin', signal: AbortSignal.timeout(15000) })
+    if (response.ok) return { connected: true, connection_state: 'ready', http_status: response.status, message: null }
+    const auth = response.status === 401 || response.status === 403
+    return { connected: false, connection_state: auth ? 'auth_required' : 'unavailable', http_status: response.status,
+      message: auth ? `服务正在运行，但当前登录未通过（${response.status}）；请在连接设置中重新填写有效的 dsh 登录链接。` : `工作台登录入口不可用（${response.status}），请检查当前实例。` }
+  } catch { return { connected: false, connection_state: 'unreachable', http_status: null, message: '无法连接工作台服务，请检查现有实例后重试。' } }
+}
+
 // Native connection credentials never pass through the general API logger.
 export function createDshClient(fetcher: typeof fetch = (...args) => fetch(...args)) {
   async function request<T>(path = '', init?: RequestInit): Promise<T> {
@@ -73,12 +96,18 @@ export function createDshClient(fetcher: typeof fetch = (...args) => fetch(...ar
     }
     return response.json() as Promise<T>
   }
+  async function checkedStatus(status: DshStatus): Promise<DshStatus> {
+    if (!(status.reachable ?? status.connected)) return status
+    const login = await checkNativeLogin(fetcher)
+    return { ...status, ...login, message: login.connected ? (status.connected ? status.message : null) : login.message }
+  }
   const json = (method: string, body: unknown): RequestInit => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   const skillPath = (slug: string) => `/skills/${encodeURIComponent(slug)}`
   return {
-    status: () => request<DshStatus>(),
-    connect: (url: string) => request<DshStatus>('', json('PUT', { url })),
-    start: () => request<DshStatus>('/start', json('POST', {})),
+    status: () => request<DshStatus>().then(checkedStatus),
+    login: () => checkNativeLogin(fetcher),
+    connect: (url: string) => request<DshStatus>('', json('PUT', { url })).then(checkedStatus),
+    start: () => request<DshStatus>('/start', json('POST', {})).then(checkedStatus),
     mcpConfig: () => request<DshMcpConfig>('/mcp-config'),
     skills: () => request<{ skills: NativeSkill[]; root: string }>('/skills'),
     skill: (slug: string) => request<NativeSkillDetail>(skillPath(slug)),

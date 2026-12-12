@@ -24,7 +24,7 @@ test('photo controls remain available in Timeline and native connection settings
   assert.match(timeline, /<TimelineStoragePanel/)
   assert.match(panel, /saveConfig\(\{ timeline: \{ cache_limit_mb:/)
   assert.match(panel, /clearTimelineImageCache\(/)
-  assert.match(wiki, /dsh 原生工作台/)
+  assert.match(wiki, /工作台连接/)
   assert.match(api, /export function saveConfig\(/)
   assert.doesNotMatch(api, /export function getConfig\(/)
 })

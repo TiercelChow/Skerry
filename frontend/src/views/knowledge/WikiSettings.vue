@@ -5,11 +5,11 @@
     </nav>
 
     <section v-show="activeSection === 'connection'" class="settings-card knowledge-surface" data-glass="card" aria-labelledby="native-settings-title">
-      <header class="settings-section-heading"><div><h2 id="native-settings-title">工作台连接</h2><p>连接 dsh 原生工作台，继续使用已有模型与会话。</p></div><span class="connection-status" :class="{ connected: status?.connected }" role="status"><i aria-hidden="true" />{{ status?.connected ? '已连接' : status?.configured ? '连接不可用' : '未连接' }}</span></header>
+      <header class="settings-section-heading"><div><h2 id="native-settings-title">工作台连接</h2><p>检查服务与登录；会话连接状态以工作台为准。</p></div><span class="connection-status" :class="{ connected: status?.connected }" role="status"><i aria-hidden="true" />{{ nativeConnectionLabel(status) }}</span></header>
       <div v-if="status?.configured" class="current-connection"><div><span>当前实例</span><code>{{ safeUrl }}</code></div><div class="settings-actions"><el-button :loading="busy" @click="refreshStatus">检查连接</el-button><RouterLink v-if="status.connected" to="/knowledge/agent" class="primary-link">进入工作台 <span aria-hidden="true">↗</span></RouterLink></div></div>
       <p v-if="status?.configured && status.message" class="connection-detail" role="status">{{ status.message }}</p>
-      <details class="connection-method" :open="!status?.configured"><summary>{{ status?.configured ? '更换连接' : '连接已有 dsh' }}</summary><form class="connect-form" @submit.prevent="connect"><label for="native-host-url">实例地址或登录链接</label><div class="connection-input-row"><el-input id="native-host-url" v-model="hostUrl" type="password" autocomplete="off" placeholder="http://127.0.0.1:…/" :disabled="busy" /><el-button native-type="submit" type="primary" :disabled="!hostUrl.trim()" :loading="busy">连接</el-button></div><small>粘贴 dsh Web 的本机地址；带令牌的登录链接也可直接使用。</small></form></details>
-      <div v-if="!status?.connected" class="launch-method"><div><h3>还没有运行中的实例？</h3><p>在本机启动 dsh，自动接入知识库与 Skills。</p></div><el-button :loading="starting" :disabled="busy" @click="start">启动 dsh</el-button></div>
+      <details class="connection-method" :open="!status?.configured || status.connection_state === 'auth_required'"><summary>{{ status?.connection_state === 'auth_required' ? '更新登录链接' : status?.configured ? '更换连接' : '连接已有 dsh' }}</summary><form class="connect-form" @submit.prevent="connect"><label for="native-host-url">实例地址或登录链接</label><div class="connection-input-row"><el-input id="native-host-url" v-model="hostUrl" type="password" autocomplete="off" placeholder="http://127.0.0.1:…/" :disabled="busy" /><el-button native-type="submit" type="primary" :disabled="!hostUrl.trim()" :loading="busy">连接</el-button></div><small>粘贴 dsh Web 的本机地址；带令牌的登录链接也可直接使用。</small></form></details>
+      <div v-if="!(status?.reachable ?? status?.connected) && status?.connection_state !== 'starting'" class="launch-method"><div><h3>还没有运行中的实例？</h3><p>在本机启动 dsh，自动接入知识库与 Skills。</p></div><el-button :loading="starting" :disabled="busy" @click="start">启动 dsh</el-button></div>
       <p v-if="connectionError" class="settings-error" role="alert">{{ connectionError }}</p><p v-if="connectionMessage" class="connection-detail" role="status">{{ connectionMessage }}</p>
     </section>
 
@@ -43,7 +43,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import KnowledgePageShell from '@/components/knowledge/KnowledgePageShell.vue'
 import { dsh, skillExportUrl, type DshStatus, type NativeSkill, type NativeSkillDetail } from '@/api/dsh'
-import { redactNativeUrl } from '@/utils/nativeDsh'
+import { nativeConnectionLabel, redactNativeUrl } from '@/utils/nativeDsh'
 const route = useRoute()
 type SettingsSection = 'connection' | 'skills' | 'clients'
 const sections: Array<{ id: SettingsSection; label: string }> = [
@@ -80,11 +80,17 @@ const rollbackRevision = ref('')
 const importInput = ref<HTMLInputElement | null>(null)
 const currentFile = computed(() => detail.value?.files.find(file => file.path === selectedFile.value))
 const dirty = computed(() => Boolean(currentFile.value?.editable && (fileText.value !== (currentFile.value.content_text ?? '') || fileExecutable.value !== currentFile.value.executable)))
-async function refreshStatus() { try { status.value = await dsh.status(); connectionError.value = '' } catch (error) { connectionError.value = (error as Error).message } }
+async function refreshStatus() {
+  try { status.value = await dsh.status(); connectionError.value = '' }
+  catch (error) {
+    connectionError.value = (error as Error).message
+    if (status.value) status.value = { ...status.value, connected: false, reachable: false, connection_state: 'unreachable', message: connectionError.value }
+  }
+}
 async function connect() {
   busy.value = true; connectionError.value = ''; connectionMessage.value = ''
   const url = hostUrl.value.trim(); hostUrl.value = ''
-  try { status.value = await dsh.connect(url); connectionMessage.value = '连接配置已保存。打开原生工作台完成登录或继续会话。' }
+  try { status.value = await dsh.connect(url); connectionMessage.value = status.value.connected ? '登录检查通过，可以进入工作台。' : '连接配置已保存；请根据上方提示完成登录检查。' }
   catch (error) { connectionError.value = (error as Error).message }
   finally { busy.value = false }
 }

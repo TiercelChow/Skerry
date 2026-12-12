@@ -20,7 +20,6 @@ use crate::error::SkerryError;
 
 pub const DSH_PACKAGE: &str = "@deepseek-ai/dsh@0.2.2-rc.5";
 const DSH_VERSION: &str = "0.2.2-rc.5";
-const MANAGED_PORT: u16 = 19876;
 
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -33,10 +32,24 @@ struct ConnectionConfig {
     startup_log: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DshConnectionState {
+    Unconfigured,
+    Starting,
+    Unreachable,
+    AuthRequired,
+    Unavailable,
+    Ready,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct DshStatus {
     pub configured: bool,
     pub connected: bool,
+    pub reachable: bool,
+    pub connection_state: DshConnectionState,
+    pub http_status: Option<u16>,
     pub upstream_url: Option<String>,
     pub iframe_url: &'static str,
     pub managed: bool,
@@ -227,6 +240,15 @@ impl NativeDsh {
         DshStatus {
             configured: config.upstream_url.is_some(),
             connected,
+            reachable: connected,
+            connection_state: if connected {
+                DshConnectionState::Ready
+            } else if config.upstream_url.is_some() {
+                DshConnectionState::Unreachable
+            } else {
+                DshConnectionState::Unconfigured
+            },
+            http_status: None,
             upstream_url: config.upstream_url,
             iframe_url: "/dsh/",
             managed: config.managed,
@@ -245,33 +267,102 @@ impl NativeDsh {
         }
     }
 
+    /// Check the saved login using root GETs only. Never create or activate a Session.
+    async fn probe_login(&self, config: &ConnectionConfig) -> (DshConnectionState, Option<u16>) {
+        let Some(base) = &config.upstream_url else {
+            return (DshConnectionState::Unconfigured, None);
+        };
+        let Ok(mut url) = reqwest::Url::parse(base) else {
+            return (DshConnectionState::Unreachable, None);
+        };
+        if let Some(token) = &config.login_token {
+            url.query_pairs_mut().append_pair("token", token);
+        }
+        let response =
+            match tokio::time::timeout(Duration::from_secs(5), self.client.get(url).send()).await {
+                Ok(Ok(response)) => response,
+                _ => return (DshConnectionState::Unreachable, None),
+            };
+        let code = response.status();
+        if code == StatusCode::OK {
+            return (DshConnectionState::Ready, Some(code.as_u16()));
+        }
+        if matches!(code, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
+            return (DshConnectionState::AuthRequired, Some(code.as_u16()));
+        }
+        // Native sign-in returns a redirect plus its browser cookie. Prove that
+        // cookie works at the configured root; never follow an arbitrary Location.
+        if matches!(code, StatusCode::FOUND | StatusCode::SEE_OTHER) {
+            let cookies = response
+                .headers()
+                .get_all(SET_COOKIE)
+                .iter()
+                .filter_map(|value| value.to_str().ok())
+                .filter_map(|value| value.split(';').next())
+                .filter(|value| value.trim().starts_with("dsh-auth-"))
+                .collect::<Vec<_>>()
+                .join("; ");
+            if !cookies.is_empty() {
+                let follow = self.client.get(base).header(COOKIE, cookies);
+                if let Ok(Ok(response)) =
+                    tokio::time::timeout(Duration::from_secs(5), follow.send()).await
+                {
+                    let code = response.status();
+                    return (
+                        if code == StatusCode::OK {
+                            DshConnectionState::Ready
+                        } else if matches!(code, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
+                            DshConnectionState::AuthRequired
+                        } else {
+                            DshConnectionState::Unavailable
+                        },
+                        Some(code.as_u16()),
+                    );
+                }
+            }
+        }
+        (DshConnectionState::Unavailable, Some(code.as_u16()))
+    }
+
     pub async fn status(&self, server_port: u16) -> DshStatus {
         let config = self.refresh_pending().unwrap_or_default();
-        let connected = if config.managed && config.startup_log.is_some() {
-            false
+        let (state, http_status) = if config.managed && config.startup_log.is_some() {
+            (DshConnectionState::Starting, None)
         } else {
-            match config.upstream_url {
-                Some(url) => {
-                    tokio::time::timeout(Duration::from_secs(5), self.client.get(url).send())
-                        .await
-                        .is_ok_and(|result| {
-                            result.is_ok_and(|response| response.status().as_u16() < 500)
-                        })
-                }
-                None => false,
+            self.probe_login(&config).await
+        };
+        let connected = state == DshConnectionState::Ready;
+        let mut status = self.describe(connected);
+        status.connection_state = state;
+        status.http_status = http_status;
+        status.reachable = matches!(
+            state,
+            DshConnectionState::Ready
+                | DshConnectionState::AuthRequired
+                | DshConnectionState::Unavailable
+        );
+        status.message = match state {
+            DshConnectionState::Ready => None,
+            DshConnectionState::AuthRequired => Some(format!(
+                "服务正在运行，但当前登录未通过（{}）；请在连接设置中重新填写有效的 dsh 登录链接。",
+                http_status.unwrap_or(401)
+            )),
+            DshConnectionState::Starting => {
+                Some("原生 dsh 仍在启动，请稍后检查连接；不会重复启动或中止该实例。".into())
+            }
+            DshConnectionState::Unavailable => {
+                Some("服务有响应，但工作台登录入口不可用；请检查当前实例。".into())
+            }
+            DshConnectionState::Unreachable => {
+                Some("无法连接 dsh 服务，请检查现有实例是否正在运行。".into())
+            }
+            DshConnectionState::Unconfigured => {
+                Some("尚未设置 dsh 连接，请填写实例地址或登录链接。".into())
             }
         };
-        let mut status = self.describe(connected);
-        if !connected
-            && self
-                .connection()
-                .is_ok_and(|value| value.managed && value.startup_log.is_some())
-        {
-            status.message =
-                Some("原生 dsh 仍在启动，请稍后检查连接；不会重复启动或中止该实例。".into());
-        }
         let imported = self.directory.join("model-import.done.json");
-        if !imported.exists()
+        if connected
+            && !imported.exists()
             && self
                 .directory
                 .join("model-import.done.json.failed.json")
@@ -300,7 +391,7 @@ impl NativeDsh {
     ) -> Result<DshStatus, SkerryError> {
         let _launch = self.launch_lock.lock().await;
         let current = self.status(server_port).await;
-        if current.connected {
+        if current.reachable {
             return Ok(current);
         }
         let pending = self.connection()?;
@@ -317,9 +408,13 @@ impl NativeDsh {
                 "当前配置的是外部 dsh 实例，请先启动该实例或重新设置地址；不会另建替代会话",
             ));
         }
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", MANAGED_PORT))
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
             .await
-            .map_err(|_| invalid("dsh 启动端口已被占用，请连接现有实例；不会结束占用进程"))?;
+            .map_err(|_| invalid("无法为 dsh 分配本机端口"))?;
+        let managed_port = listener
+            .local_addr()
+            .map_err(|_| invalid("无法读取 dsh 本机端口"))?
+            .port();
         drop(listener);
         // An additional host-level provider joins native preset catalogs without replacing their roots.
         let patch = self.directory.join("native.patch.json");
@@ -361,7 +456,7 @@ impl NativeDsh {
                 "--host",
                 "127.0.0.1",
                 "--port",
-                &MANAGED_PORT.to_string(),
+                &managed_port.to_string(),
                 "--public-url",
                 &format!("http://127.0.0.1:{server_port}/dsh/"),
             ])
@@ -378,7 +473,7 @@ impl NativeDsh {
             .map_err(|_| invalid("无法启动 dsh；请确认 Node.js 与 npx 已安装并可访问软件源"))?;
         let pid = process.id();
         self.persist(ConnectionConfig {
-            upstream_url: Some(format!("http://127.0.0.1:{MANAGED_PORT}/")),
+            upstream_url: Some(format!("http://127.0.0.1:{managed_port}/")),
             login_token: None,
             managed: true,
             launcher_pid: Some(pid),
