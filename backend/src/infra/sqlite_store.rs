@@ -425,6 +425,11 @@ const MIGRATIONS: &[Migration] = &[
         description: "timeline revision bases and deletion feed",
         sql: include_str!("../../migrations/075_sync_memos.sql"),
     },
+    Migration {
+        version: 76,
+        description: "reader bookmark and device position heads",
+        sql: include_str!("../../migrations/076_sync_reader.sql"),
+    },
 ];
 
 #[cfg(test)]

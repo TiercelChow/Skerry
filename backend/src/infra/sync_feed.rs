@@ -211,7 +211,7 @@ impl SyncFeedStore {
    let exists:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM sync_feed_devices WHERE dataset_id=?1 AND generation=?2 AND device_id=?3)",params![identity.dataset_id,identity.generation,request.device_id],|r|r.get(0))?;
    if !exists&&count>=32{return Err(failure("LIMIT_EXCEEDED","同步设备数达到当前上限"));}
    c.execute("INSERT INTO sync_feed_devices(dataset_id,generation,device_id,seen_at) VALUES(?1,?2,?3,?4) ON CONFLICT(dataset_id,generation,device_id) DO UPDATE SET seen_at=excluded.seen_at",params![identity.dataset_id,identity.generation,request.device_id,chrono::Utc::now().timestamp()])?;
-   Ok(SyncHandshakeResponse{protocol:2,instance_id:instance,identity,scope_version:TASK_TEXT_SCOPE.into(),capabilities:vec!["tasks_text_feed".into(),"frozen_bootstrap".into(),"operation_receipts".into(),"task_field_updates".into(),"task_creations".into(),"task_actions".into(),"task_files".into(),"memo_sync".into()],max_page_bytes:CHUNK})
+   Ok(SyncHandshakeResponse{protocol:2,instance_id:instance,identity,scope_version:TASK_TEXT_SCOPE.into(),capabilities:vec!["tasks_text_feed".into(),"frozen_bootstrap".into(),"operation_receipts".into(),"task_field_updates".into(),"task_creations".into(),"task_actions".into(),"task_files".into(),"memo_sync".into(),"reader_sync".into()],max_page_bytes:CHUNK})
   })
     }
     fn cursor(conn: &Connection, s: &SyncSession, seq: i64) -> Result<String, SkerryError> {

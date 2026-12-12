@@ -31,7 +31,9 @@
             "task",
             "task_progress",
             "task_audit",
-            "memo"
+            "memo",
+            "reader_bookmark",
+            "reader_position"
           ]
         },
         "entity_id": {

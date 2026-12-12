@@ -3,6 +3,8 @@
 mod files;
 #[path = "sync_memos.rs"]
 mod memos;
+#[path = "sync_reader.rs"]
+mod reader;
 use crate::{
     error::SkerryError,
     infra::{sync_feed::SyncFeedStore, sync_store::SyncStore},
@@ -27,6 +29,7 @@ use std::sync::Arc;
 pub fn router(ctx: Arc<AppContext>) -> Router {
     Router::new()
         .route("/memos", post(memos::pull))
+        .route("/reader", post(reader::pull))
         .route("/memo-images", get(memos::download))
         .route(
             "/memo-images/:id",
@@ -212,6 +215,16 @@ async fn push(
             ctx.memo_manager
                 .push_sync(&request.identity, &request.device_id, &operation)
                 .await
+        } else if operation.kind.starts_with("reader.bookmark.")
+            || operation.kind == "reader.position.record"
+        {
+            reader::push(
+                ctx.clone(),
+                request.identity.clone(),
+                request.device_id.clone(),
+                operation,
+            )
+            .await
         } else {
             crate::core::tasks::sync::push_task_command(
                 ctx.task_service.clone(),

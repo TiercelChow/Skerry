@@ -1229,3 +1229,67 @@ async fn sync_memos_paging_resumes_after_v1_changes_without_stale_duplicates() {
     foreign["identity"]["generation"] = json!(uuid::Uuid::new_v4());
     assert_ne!(post(&app, "/v2/sync/memos", foreign).await.0, 200);
 }
+
+#[tokio::test]
+async fn sync_reader_device_positions_are_causal_and_legacy_edits_survive() {
+    let (ctx, _dir, _) = crate::AppContext::for_test();
+    ctx.db.with_connection(|c|{
+        c.execute("INSERT INTO reader_books(id,path,kind,name,added_at) VALUES ('test-book','/read','folder','read',1)",[])?;
+        Ok(())
+    }).unwrap();
+    let app = crate::api::router::create_router(ctx.clone());
+    let a = uuid::Uuid::new_v4().to_string();
+    let b = uuid::Uuid::new_v4().to_string();
+    let (_, hello) = post(&app, "/v2/sync/handshake", handshake(&a)).await;
+    post(&app, "/v2/sync/handshake", handshake(&b)).await;
+    let pos = |device: &str, n: i64, seen: i64, page: i64| {
+        json!({
+            "kind":"reader.position.record","operation_id":uuid::Uuid::new_v4().to_string(),
+            "entity_id":format!("{device}:test-book"),"aggregate_id":"position:test-book",
+            "base":null,"depends_on":[],"preconditions":{},"client_time":"2026-12-10T10:00:00Z",
+            "patch":{"device_id":device,"device_seq":n,"observed":seen,"book_id":"test-book","session_id":uuid::Uuid::new_v4().to_string(),
+                "file":"/read/x.pdf","progress":{"kind":"pdf","position":page,"updatedAt":1,"pageCount":100}}
+        })
+    };
+    let current = || {
+        ctx.db.with_connection(|c|Ok(c.query_row("SELECT json_extract(progress_json,'$.position') FROM reader_books WHERE id='test-book'",[],|r|r.get::<_,f64>(0))?)).unwrap()
+    };
+    let first = pos(&a, 1, 0, 84);
+    let reply = push_operations(&app, &hello, &a, vec![first.clone()]).await;
+    assert_eq!(reply[0]["status"], "accepted", "{reply}");
+    assert_eq!(reply, push_operations(&app, &hello, &a, vec![first]).await);
+    let result = push_operations(&app, &hello, &b, vec![pos(&b, 1, 0, 10)]).await;
+    assert_eq!(result[0]["status"], "accepted", "{result}");
+    assert_eq!(current(), 84.);
+    let req = json!({"identity":hello["identity"],"device_id":b,"after":"0"});
+    let (_, feed) = post(&app, "/v2/sync/reader", req.clone()).await;
+    assert_eq!(feed["changes"].as_array().unwrap().len(), 2, "{feed}");
+    let seen = feed["next_cursor"].as_str().unwrap().parse().unwrap();
+    let results = push_operations(
+        &app,
+        &hello,
+        &b,
+        vec![
+            pos(&b, 2, seen, 3),
+            pos(&b, 1, seen, 73),
+            pos(&a, 3, seen, 24),
+        ],
+    )
+    .await;
+    assert_eq!(results[0]["status"], "accepted");
+    assert_eq!(results[1]["status"], "conflict");
+    assert_eq!(results[2]["status"], "rejected");
+    assert_eq!(current(), 3.);
+    ctx.db.with_connection(|c|{
+        c.execute("UPDATE reader_books SET progress_json=json_set(progress_json,'$.position',20,'$.byFile.\"/read/x.pdf\".position',20) WHERE id='test-book'",[])?;
+        Ok(())
+    }).unwrap();
+    let (_, feed) = post(&app, "/v2/sync/reader", req).await;
+    assert_eq!(
+        feed["changes"][2]["payload"]["device_id"], "legacy",
+        "{feed}"
+    );
+    assert_eq!(feed["changes"][2]["payload"]["progress"]["position"], 20);
+    push_operations(&app, &hello, &b, vec![pos(&b, 3, seen, 5)]).await;
+    assert_eq!(current(), 20.);
+}
