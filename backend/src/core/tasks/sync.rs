@@ -1,6 +1,7 @@
 //! Task sync writes reuse the online domain rules inside the receipt transaction.
 use super::service::{
-    append_progress, append_subtask, apply_field_patch, version_token, ProgressDraft, TaskService,
+    append_progress, append_subtask, apply_archive, apply_field_patch, apply_move, apply_status,
+    version_token, ProgressDraft, TaskService,
 };
 use crate::{
     error::SkerryError,
@@ -12,7 +13,10 @@ use crate::{
     },
     models::{
         sync::{failure, validate_uuid, SyncBase, SyncCommand, SyncIdentity, SyncReceipt},
-        task::{TaskCreateRequest, TaskDocument, TaskPatch},
+        task::{
+            ArchiveTaskRequest, DocumentVersion, MoveSubtaskRequest, TaskCreateRequest,
+            TaskDocument, TaskPatch, TaskRole, TaskStatusRequest,
+        },
     },
 };
 use rusqlite::{params, Connection, OptionalExtension};
@@ -74,12 +78,22 @@ fn apply_command(
 ) -> Result<SyncMutation, SkerryError> {
     if !matches!(
         op.kind.as_str(),
-        "task.create" | "task.add_subtask" | "task.add_progress" | "task.update"
+        "task.create"
+            | "task.add_subtask"
+            | "task.add_progress"
+            | "task.update"
+            | "task.set_status"
+            | "task.archive"
+            | "task.move"
     ) {
         return Err(failure("COMMAND_UNSUPPORTED", "当前尚未开放此同步命令"));
     }
     let id = parse_id(&op.entity_id)?;
-    if op.kind != "task.update" && op.preconditions != json!({}) {
+    let creating = matches!(
+        op.kind.as_str(),
+        "task.create" | "task.add_subtask" | "task.add_progress"
+    );
+    if creating && op.preconditions != json!({}) {
         return Err(invalid("新增操作不接受字段前置条件"));
     }
     if op.kind == "task.create" {
@@ -122,7 +136,7 @@ fn apply_command(
         .ok_or_else(|| failure("LIMIT_EXCEEDED", "任务版本超过上限"))?;
     let mut document = before.clone();
     let now = chrono::Utc::now();
-    if op.kind != "task.update" {
+    if creating {
         ensure_unused(conn, &op.entity_id)?;
     }
     match op.kind.as_str() {
@@ -147,6 +161,13 @@ fn apply_command(
                 now,
                 next,
             )?;
+        }
+        "task.set_status" | "task.move" | "task.archive" => {
+            let version = DocumentVersion {
+                revision: before.revision,
+                content_hash: old_hash.clone(),
+            };
+            apply_action(&mut document, op, id, version, now, next)?;
         }
         _ => apply_field_patch(
             &mut document,
@@ -295,4 +316,100 @@ fn save(
         changes,
         result: json!({"task_id":task_id,"document_version":{"revision":document.revision,"content_hash":hash}}),
     })
+}
+
+fn tree_shape(document: &TaskDocument) -> serde_json::Value {
+    let mut nodes: Vec<_> = document.tasks.iter().collect();
+    nodes.sort_by_key(|n| n.id);
+    serde_json::Value::Array(
+        nodes
+            .into_iter()
+            .map(|n| json!([n.id, n.parent_id, n.position, n.status]))
+            .collect(),
+    )
+}
+
+fn apply_action(
+    document: &mut TaskDocument,
+    op: &SyncCommand,
+    id: Uuid,
+    version: DocumentVersion,
+    now: chrono::DateTime<chrono::Utc>,
+    next: i64,
+) -> Result<(), SkerryError> {
+    let task = document
+        .node(id)
+        .ok_or_else(|| failure("ENTITY_DELETED", "任务不存在"))?;
+    let mismatch = || {
+        failure(
+            "CONFLICT",
+            "任务状态、归档或树结构已变更，请核对本机和电脑版本",
+        )
+    };
+    let fields = op
+        .patch
+        .as_object()
+        .ok_or_else(|| invalid("操作参数错误"))?;
+    let allowed: &[&str] = match op.kind.as_str() {
+        "task.set_status" => &["status", "cascade", "closure_note"],
+        "task.archive" => &["archived"],
+        _ => &["new_parent_id", "position"],
+    };
+    if fields.keys().any(|key| !allowed.contains(&key.as_str())) {
+        return Err(invalid("任务操作包含未知字段"));
+    }
+    let mut input = op.patch.clone();
+    input["task_id"] = json!(id);
+    input["expected_version"] = json!(version);
+    let decode = |e: serde_json::Error| invalid(e.to_string());
+    let start = document.audit.len();
+    match op.kind.as_str() {
+        "task.set_status" => {
+            let request: TaskStatusRequest = serde_json::from_value(input).map_err(decode)?;
+            let mut expected = json!({"status":task.status,"closure_note":task.closure_note});
+            if request.cascade {
+                if task.role != TaskRole::Root || !request.status.is_terminal() {
+                    return Err(invalid("只有根任务完成或取消时可级联"));
+                }
+                expected["tree"] = tree_shape(document);
+            }
+            if op.preconditions != expected {
+                return Err(mismatch());
+            }
+            apply_status(document, request, now, next)?;
+        }
+        "task.archive" => {
+            let request: ArchiveTaskRequest = serde_json::from_value(input).map_err(decode)?;
+            if op.preconditions != json!({"archived":task.archived_at.is_some()}) {
+                return Err(mismatch());
+            }
+            apply_archive(document, request, now, next)?;
+        }
+        _ => {
+            let request: MoveSubtaskRequest = serde_json::from_value(input).map_err(decode)?;
+            if request.position < 0 || document.node(request.new_parent_id).is_none() {
+                return Err(invalid("移动位置或父任务无效"));
+            }
+            if op.preconditions != json!({"tree":tree_shape(document)}) {
+                return Err(mismatch());
+            }
+            apply_move(document, request, now, next)?;
+        }
+    }
+    // A device operation emits at most one audit per affected node.
+    let operation = parse_id(&op.operation_id)?;
+    for event in &mut document.audit[start..] {
+        event.id = if event.task_id == id {
+            operation
+        } else {
+            let hash = Sha256::new()
+                .chain_update(operation.as_bytes())
+                .chain_update(event.task_id.as_bytes())
+                .finalize();
+            let mut bytes = [0; 16];
+            bytes.copy_from_slice(&hash[..16]);
+            Uuid::from_bytes(bytes)
+        };
+    }
+    Ok(())
 }

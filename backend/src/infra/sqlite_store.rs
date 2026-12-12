@@ -415,6 +415,11 @@ const MIGRATIONS: &[Migration] = &[
         description: "device-bound task text feed and frozen bootstrap pages",
         sql: include_str!("../../migrations/073_sync_task_text_feed.sql"),
     },
+    Migration {
+        version: 74,
+        description: "verified task attachment identities and deletion receipts",
+        sql: include_str!("../../migrations/074_sync_task_files.sql"),
+    },
 ];
 
 #[cfg(test)]

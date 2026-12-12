@@ -109,127 +109,8 @@ impl TaskService {
     ) -> Result<TaskWriteResponse, SkerryError> {
         self.mutate_document(
             request.task_id,
-            request.expected_version,
-            move |document, now, next_revision| {
-                let current = document
-                    .node(request.task_id)
-                    .cloned()
-                    .ok_or_else(|| SkerryError::TaskNotFound(request.task_id.to_string()))?;
-                validate_status_for_kind(current.kind, request.status)?;
-
-                let is_reopen = current.status.is_terminal() && !request.status.is_terminal();
-                if current.kind == TaskKind::Short
-                    && is_reopen
-                    && request.status != TaskStatus::Open
-                {
-                    return Err(SkerryError::TaskValidation(
-                        "短期待办重新打开后必须为 open".to_string(),
-                    ));
-                }
-
-                if current.kind == TaskKind::Long
-                    && current.role == TaskRole::Root
-                    && request.status == TaskStatus::Completed
-                {
-                    let descendants = descendant_ids(document, current.id);
-                    let active: Vec<Uuid> = descendants
-                        .into_iter()
-                        .filter(|id| {
-                            document
-                                .node(*id)
-                                .is_some_and(|node| !node.status.is_terminal())
-                        })
-                        .collect();
-                    if !active.is_empty() && !request.cascade {
-                        return Err(SkerryError::TaskValidation(format!(
-                            "仍有 {} 个活动子任务，请先处理或启用 cascade",
-                            active.len()
-                        )));
-                    }
-                    for id in active {
-                        if let Some(node) = document.node_mut(id) {
-                            let old_status = node.status;
-                            node.status = TaskStatus::Completed;
-                            node.closed_at = Some(now);
-                            node.closure_note = Some("随父任务完成".to_string());
-                            node.updated_at = now;
-                            node.revision = next_revision;
-                            document.audit.push(AuditEvent {
-                                id: Uuid::new_v4(),
-                                root_id: current.root_id,
-                                task_id: id,
-                                event_type: TaskEventType::CascadeCompleted,
-                                from_status: Some(old_status),
-                                to_status: Some(TaskStatus::Completed),
-                                note: Some("随父任务完成".to_string()),
-                                occurred_at: now,
-                            });
-                        }
-                    }
-                }
-
-                if current.kind == TaskKind::Long
-                    && current.role == TaskRole::Root
-                    && request.status == TaskStatus::Cancelled
-                    && request.cascade
-                {
-                    for id in descendant_ids(document, current.id) {
-                        if let Some(node) = document.node_mut(id) {
-                            if !node.status.is_terminal() {
-                                let old_status = node.status;
-                                node.status = TaskStatus::Cancelled;
-                                node.closed_at = Some(now);
-                                node.closure_note = Some("随父任务取消".to_string());
-                                node.updated_at = now;
-                                node.revision = next_revision;
-                                document.audit.push(AuditEvent {
-                                    id: Uuid::new_v4(),
-                                    root_id: current.root_id,
-                                    task_id: id,
-                                    event_type: TaskEventType::StatusChanged,
-                                    from_status: Some(old_status),
-                                    to_status: Some(TaskStatus::Cancelled),
-                                    note: Some("随父任务取消".to_string()),
-                                    occurred_at: now,
-                                });
-                            }
-                        }
-                    }
-                }
-
-                let note = request
-                    .closure_note
-                    .map(|value| value.trim().to_string())
-                    .filter(|value| !value.is_empty());
-                let node = document
-                    .node_mut(request.task_id)
-                    .ok_or_else(|| SkerryError::TaskNotFound(request.task_id.to_string()))?;
-                node.status = request.status;
-                node.updated_at = now;
-                node.revision = next_revision;
-                if request.status.is_terminal() {
-                    node.closed_at = Some(now);
-                    node.closure_note = note.clone();
-                } else {
-                    node.closed_at = None;
-                    node.closure_note = None;
-                }
-                document.audit.push(AuditEvent {
-                    id: Uuid::new_v4(),
-                    root_id: current.root_id,
-                    task_id: current.id,
-                    event_type: if is_reopen {
-                        TaskEventType::Reopened
-                    } else {
-                        TaskEventType::StatusChanged
-                    },
-                    from_status: Some(current.status),
-                    to_status: Some(request.status),
-                    note: note.or(current.closure_note),
-                    occurred_at: now,
-                });
-                Ok(())
-            },
+            request.expected_version.clone(),
+            move |document, now, next_revision| apply_status(document, request, now, next_revision),
         )
         .await
     }
@@ -269,61 +150,8 @@ impl TaskService {
     ) -> Result<TaskWriteResponse, SkerryError> {
         self.mutate_document(
             request.task_id,
-            request.expected_version,
-            move |document, now, next_revision| {
-                let moving = document
-                    .node(request.task_id)
-                    .cloned()
-                    .ok_or_else(|| SkerryError::TaskNotFound(request.task_id.to_string()))?;
-                if moving.role != TaskRole::Subtask {
-                    return Err(SkerryError::TaskValidation(
-                        "长期根任务不能移动".to_string(),
-                    ));
-                }
-                let new_parent = document
-                    .node(request.new_parent_id)
-                    .cloned()
-                    .ok_or_else(|| SkerryError::TaskNotFound(request.new_parent_id.to_string()))?;
-                if new_parent.root_id != moving.root_id
-                    || new_parent.kind != TaskKind::Long
-                    || descendant_ids(document, moving.id).contains(&new_parent.id)
-                    || new_parent.id == moving.id
-                {
-                    return Err(SkerryError::TaskValidation(
-                        "不能跨根任务移动，也不能移动到自身或后代下".to_string(),
-                    ));
-                }
-
-                let target = request.position.max(0);
-                for sibling in document
-                    .tasks
-                    .iter_mut()
-                    .filter(|node| node.parent_id == Some(new_parent.id) && node.id != moving.id)
-                {
-                    if sibling.position >= target {
-                        sibling.position += 1;
-                    }
-                }
-                let node = document
-                    .node_mut(moving.id)
-                    .ok_or_else(|| SkerryError::TaskNotFound(moving.id.to_string()))?;
-                node.parent_id = Some(new_parent.id);
-                node.position = target;
-                node.updated_at = now;
-                node.revision = next_revision;
-                normalize_sibling_positions(document);
-                document.audit.push(AuditEvent {
-                    id: Uuid::new_v4(),
-                    root_id: moving.root_id,
-                    task_id: moving.id,
-                    event_type: TaskEventType::Moved,
-                    from_status: None,
-                    to_status: None,
-                    note: Some(format!("移动到 {}", new_parent.title)),
-                    occurred_at: now,
-                });
-                Ok(())
-            },
+            request.expected_version.clone(),
+            move |document, now, next_revision| apply_move(document, request, now, next_revision),
         )
         .await
     }
@@ -359,35 +187,9 @@ impl TaskService {
     ) -> Result<TaskWriteResponse, SkerryError> {
         self.mutate_document(
             request.task_id,
-            request.expected_version,
+            request.expected_version.clone(),
             move |document, now, next_revision| {
-                let node = document
-                    .node_mut(request.task_id)
-                    .ok_or_else(|| SkerryError::TaskNotFound(request.task_id.to_string()))?;
-                if node.role != TaskRole::Root {
-                    return Err(SkerryError::TaskValidation(
-                        "子任务不能单独归档".to_string(),
-                    ));
-                }
-                node.archived_at = request.archived.then_some(now);
-                node.updated_at = now;
-                node.revision = next_revision;
-                let root_id = node.root_id;
-                document.audit.push(AuditEvent {
-                    id: Uuid::new_v4(),
-                    root_id,
-                    task_id: request.task_id,
-                    event_type: if request.archived {
-                        TaskEventType::Archived
-                    } else {
-                        TaskEventType::Unarchived
-                    },
-                    from_status: None,
-                    to_status: None,
-                    note: None,
-                    occurred_at: now,
-                });
-                Ok(())
+                apply_archive(document, request, now, next_revision)
             },
         )
         .await
@@ -628,6 +430,224 @@ pub(crate) fn append_progress(
         node.updated_at = now;
         node.revision = next_revision;
     }
+    Ok(())
+}
+
+pub(crate) fn apply_status(
+    document: &mut TaskDocument,
+    request: TaskStatusRequest,
+    now: DateTime<Utc>,
+    next_revision: i64,
+) -> Result<(), SkerryError> {
+    let current = document
+        .node(request.task_id)
+        .cloned()
+        .ok_or_else(|| SkerryError::TaskNotFound(request.task_id.to_string()))?;
+    validate_status_for_kind(current.kind, request.status)?;
+
+    let is_reopen = current.status.is_terminal() && !request.status.is_terminal();
+    if current.kind == TaskKind::Short && is_reopen && request.status != TaskStatus::Open {
+        return Err(SkerryError::TaskValidation(
+            "短期待办重新打开后必须为 open".to_string(),
+        ));
+    }
+
+    if current.kind == TaskKind::Long
+        && current.role == TaskRole::Root
+        && request.status == TaskStatus::Completed
+    {
+        let descendants = descendant_ids(document, current.id);
+        let active: Vec<Uuid> = descendants
+            .into_iter()
+            .filter(|id| {
+                document
+                    .node(*id)
+                    .is_some_and(|node| !node.status.is_terminal())
+            })
+            .collect();
+        if !active.is_empty() && !request.cascade {
+            return Err(SkerryError::TaskValidation(format!(
+                "仍有 {} 个活动子任务，请先处理或启用 cascade",
+                active.len()
+            )));
+        }
+        for id in active {
+            if let Some(node) = document.node_mut(id) {
+                let old_status = node.status;
+                node.status = TaskStatus::Completed;
+                node.closed_at = Some(now);
+                node.closure_note = Some("随父任务完成".to_string());
+                node.updated_at = now;
+                node.revision = next_revision;
+                document.audit.push(AuditEvent {
+                    id: Uuid::new_v4(),
+                    root_id: current.root_id,
+                    task_id: id,
+                    event_type: TaskEventType::CascadeCompleted,
+                    from_status: Some(old_status),
+                    to_status: Some(TaskStatus::Completed),
+                    note: Some("随父任务完成".to_string()),
+                    occurred_at: now,
+                });
+            }
+        }
+    }
+
+    if current.kind == TaskKind::Long
+        && current.role == TaskRole::Root
+        && request.status == TaskStatus::Cancelled
+        && request.cascade
+    {
+        for id in descendant_ids(document, current.id) {
+            if let Some(node) = document.node_mut(id) {
+                if !node.status.is_terminal() {
+                    let old_status = node.status;
+                    node.status = TaskStatus::Cancelled;
+                    node.closed_at = Some(now);
+                    node.closure_note = Some("随父任务取消".to_string());
+                    node.updated_at = now;
+                    node.revision = next_revision;
+                    document.audit.push(AuditEvent {
+                        id: Uuid::new_v4(),
+                        root_id: current.root_id,
+                        task_id: id,
+                        event_type: TaskEventType::StatusChanged,
+                        from_status: Some(old_status),
+                        to_status: Some(TaskStatus::Cancelled),
+                        note: Some("随父任务取消".to_string()),
+                        occurred_at: now,
+                    });
+                }
+            }
+        }
+    }
+
+    let note = request
+        .closure_note
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let node = document
+        .node_mut(request.task_id)
+        .ok_or_else(|| SkerryError::TaskNotFound(request.task_id.to_string()))?;
+    node.status = request.status;
+    node.updated_at = now;
+    node.revision = next_revision;
+    if request.status.is_terminal() {
+        node.closed_at = Some(now);
+        node.closure_note = note.clone();
+    } else {
+        node.closed_at = None;
+        node.closure_note = None;
+    }
+    document.audit.push(AuditEvent {
+        id: Uuid::new_v4(),
+        root_id: current.root_id,
+        task_id: current.id,
+        event_type: if is_reopen {
+            TaskEventType::Reopened
+        } else {
+            TaskEventType::StatusChanged
+        },
+        from_status: Some(current.status),
+        to_status: Some(request.status),
+        note: note.or(current.closure_note),
+        occurred_at: now,
+    });
+    Ok(())
+}
+
+pub(crate) fn apply_move(
+    document: &mut TaskDocument,
+    request: MoveSubtaskRequest,
+    now: DateTime<Utc>,
+    next_revision: i64,
+) -> Result<(), SkerryError> {
+    let moving = document
+        .node(request.task_id)
+        .cloned()
+        .ok_or_else(|| SkerryError::TaskNotFound(request.task_id.to_string()))?;
+    if moving.role != TaskRole::Subtask {
+        return Err(SkerryError::TaskValidation(
+            "长期根任务不能移动".to_string(),
+        ));
+    }
+    let new_parent = document
+        .node(request.new_parent_id)
+        .cloned()
+        .ok_or_else(|| SkerryError::TaskNotFound(request.new_parent_id.to_string()))?;
+    if new_parent.root_id != moving.root_id
+        || new_parent.kind != TaskKind::Long
+        || descendant_ids(document, moving.id).contains(&new_parent.id)
+        || new_parent.id == moving.id
+    {
+        return Err(SkerryError::TaskValidation(
+            "不能跨根任务移动，也不能移动到自身或后代下".to_string(),
+        ));
+    }
+
+    let target = request.position.max(0);
+    for sibling in document
+        .tasks
+        .iter_mut()
+        .filter(|node| node.parent_id == Some(new_parent.id) && node.id != moving.id)
+    {
+        if sibling.position >= target {
+            sibling.position += 1;
+        }
+    }
+    let node = document
+        .node_mut(moving.id)
+        .ok_or_else(|| SkerryError::TaskNotFound(moving.id.to_string()))?;
+    node.parent_id = Some(new_parent.id);
+    node.position = target;
+    node.updated_at = now;
+    node.revision = next_revision;
+    normalize_sibling_positions(document);
+    document.audit.push(AuditEvent {
+        id: Uuid::new_v4(),
+        root_id: moving.root_id,
+        task_id: moving.id,
+        event_type: TaskEventType::Moved,
+        from_status: None,
+        to_status: None,
+        note: Some(format!("移动到 {}", new_parent.title)),
+        occurred_at: now,
+    });
+    Ok(())
+}
+
+pub(crate) fn apply_archive(
+    document: &mut TaskDocument,
+    request: ArchiveTaskRequest,
+    now: DateTime<Utc>,
+    next_revision: i64,
+) -> Result<(), SkerryError> {
+    let node = document
+        .node_mut(request.task_id)
+        .ok_or_else(|| SkerryError::TaskNotFound(request.task_id.to_string()))?;
+    if node.role != TaskRole::Root {
+        return Err(SkerryError::TaskValidation(
+            "子任务不能单独归档".to_string(),
+        ));
+    }
+    node.archived_at = request.archived.then_some(now);
+    node.updated_at = now;
+    node.revision = next_revision;
+    let root_id = node.root_id;
+    document.audit.push(AuditEvent {
+        id: Uuid::new_v4(),
+        root_id,
+        task_id: request.task_id,
+        event_type: if request.archived {
+            TaskEventType::Archived
+        } else {
+            TaskEventType::Unarchived
+        },
+        from_status: None,
+        to_status: None,
+        note: None,
+        occurred_at: now,
+    });
     Ok(())
 }
 

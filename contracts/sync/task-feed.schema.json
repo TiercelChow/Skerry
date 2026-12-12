@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://skerry.local/contracts/sync/task-feed.schema.json",
-  "title": "Skerry Sync v2 task text read feed (writes and attachments excluded)",
+  "title": "Skerry Sync v2 task handshake and text feed",
   "definitions": {
     "identity": {
       "type": "object",
@@ -91,11 +91,13 @@
               "frozen_bootstrap",
               "operation_receipts",
               "task_field_updates",
-              "task_creations"
+              "task_creations",
+              "task_actions",
+              "task_files"
             ]
           },
           "minItems": 3,
-          "maxItems": 5
+          "maxItems": 7
         },
         "max_page_bytes": {
           "const": 262144

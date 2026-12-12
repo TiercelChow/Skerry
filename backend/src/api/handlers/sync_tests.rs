@@ -530,7 +530,7 @@ async fn sync_push_batch_preserves_dependency_bases_and_isolates_unsupported_com
     let mut reused = first.clone();
     reused["kind"] = json!("task.create");
     let mut unsupported = reused.clone();
-    unsupported["kind"] = json!("task.move");
+    unsupported["kind"] = json!("task.delete");
     unsupported["operation_id"] = json!(uuid::Uuid::new_v4().to_string());
     batch["operations"] = json!([first, next, reused, unsupported]);
     let (status, result) = post(&app, "/v2/sync/push", batch).await;
@@ -833,4 +833,283 @@ async fn sync_create_merges_siblings_after_a_concurrent_edit_and_keeps_progress_
     assert_eq!(task["tasks"][2]["position"], 1);
     assert_eq!(task["progress"].as_array().unwrap().len(), 1);
     assert_eq!(task["document_version"]["revision"], 5);
+}
+
+fn task_action(op: &Value, kind: &str, conditions: Value, patch: Value) -> Value {
+    let mut request = op.clone();
+    request["operation_id"] = json!(uuid::Uuid::new_v4());
+    request["kind"] = json!(kind);
+    request["base"] = json!({"server_revision":1});
+    request["depends_on"] = json!([]);
+    request["preconditions"] = conditions;
+    request["patch"] = patch;
+    request
+}
+#[tokio::test]
+async fn sync_actions_cascade_checks_tree_and_replays_audit_once() {
+    let (ctx, _dir, _) = crate::AppContext::for_test();
+    let app = crate::api::router::create_router(ctx.clone());
+    let device = uuid::Uuid::new_v4().to_string();
+    let (_, hello) = post(&app, "/v2/sync/handshake", handshake(&device)).await;
+    let ops = creation_chain();
+    push_operations(&app, &hello, &device, ops.clone()).await;
+    let root = &ops[0];
+    let child = &ops[1];
+    let tree = json!([
+        [root["entity_id"], null, 0, "planned"],
+        [child["entity_id"], root["entity_id"], 0, "planned"]
+    ]);
+    let close = task_action(
+        root,
+        "task.set_status",
+        json!({"status":"planned","closure_note":null,"tree":tree}),
+        json!({"status":"completed","closure_note":"完成","cascade":true}),
+    );
+    let mut stale = close.clone();
+    stale["preconditions"]["tree"].as_array_mut().unwrap().pop();
+    let mut no_cascade = close.clone();
+    no_cascade["patch"]["cascade"] = json!(false);
+    no_cascade["preconditions"]
+        .as_object_mut()
+        .unwrap()
+        .remove("tree");
+    let archive = task_action(
+        root,
+        "task.archive",
+        json!({"archived":false}),
+        json!({"archived":true}),
+    );
+    let restore = task_action(
+        root,
+        "task.archive",
+        json!({"archived":true}),
+        json!({"archived":false}),
+    );
+    let reopen = task_action(
+        root,
+        "task.set_status",
+        json!({"status":"completed","closure_note":"完成"}),
+        json!({"status":"planned","cascade":false}),
+    );
+    let mut wrong = close.clone();
+    wrong["operation_id"] = json!(uuid::Uuid::new_v4());
+    let batch = vec![
+        stale,
+        no_cascade,
+        close.clone(),
+        close,
+        wrong,
+        archive,
+        restore,
+        reopen,
+    ];
+    let result = push_operations(&app, &hello, &device, batch).await;
+    assert_eq!(result[0]["status"], "conflict", "{result}");
+    assert_eq!(result[1]["status"], "rejected");
+    assert_eq!(result[2]["status"], "accepted", "{result}");
+    assert_eq!(result[2], result[3]);
+    assert_eq!(result[4]["status"], "conflict");
+    for i in [5, 6, 7] {
+        assert_eq!(result[i]["status"], "accepted", "{result}");
+    }
+    let audits: i64 = ctx
+        .db
+        .with_connection(|c| {
+            Ok(c.query_row("SELECT COUNT(*) FROM task_audit_events", [], |r| r.get(0))?)
+        })
+        .unwrap();
+    assert_eq!(audits, 5);
+    let detail = ctx
+        .task_service
+        .get_task(uuid::Uuid::parse_str(root["entity_id"].as_str().unwrap()).unwrap())
+        .await
+        .unwrap();
+    assert!(detail.root.archived_at.is_none());
+    assert_eq!(detail.root.status.as_str(), "planned");
+    assert_eq!(detail.tasks[1].status.as_str(), "completed");
+    assert!(detail
+        .audit
+        .iter()
+        .any(|a| a.id.to_string() == result[2]["operation_id"]));
+}
+
+#[tokio::test]
+async fn sync_actions_move_rejects_cycles_and_stale_order() {
+    let (ctx, _dir, _) = crate::AppContext::for_test();
+    let app = crate::api::router::create_router(ctx);
+    let device = uuid::Uuid::new_v4().to_string();
+    let (_, hello) = post(&app, "/v2/sync/handshake", handshake(&device)).await;
+    let ops = creation_chain();
+    let root = &ops[0];
+    let child = &ops[1];
+    let mut sibling = child.clone();
+    sibling["operation_id"] = json!(uuid::Uuid::new_v4());
+    sibling["entity_id"] = json!("22345678-1234-4678-9123-000000000003");
+    push_operations(
+        &app,
+        &hello,
+        &device,
+        vec![root.clone(), child.clone(), sibling.clone()],
+    )
+    .await;
+    let tree = json!([
+        [root["entity_id"], null, 0, "planned"],
+        [child["entity_id"], root["entity_id"], 0, "planned"],
+        [sibling["entity_id"], root["entity_id"], 1, "planned"]
+    ]);
+    let move_op = task_action(
+        child,
+        "task.move",
+        json!({"tree":tree}),
+        json!({"new_parent_id":sibling["entity_id"],"position":0}),
+    );
+    let mut stale = move_op.clone();
+    stale["operation_id"] = json!(uuid::Uuid::new_v4());
+    let mut next = tree.clone();
+    next[1][1] = sibling["entity_id"].clone();
+    next[2][2] = json!(0);
+    let cycle = task_action(
+        &sibling,
+        "task.move",
+        json!({"tree":next}),
+        json!({"new_parent_id":child["entity_id"],"position":0}),
+    );
+    let result = push_operations(&app, &hello, &device, vec![move_op, stale, cycle]).await;
+    assert_eq!(result[0]["status"], "accepted", "{result}");
+    assert_eq!(result[1]["status"], "conflict");
+    assert_eq!(result[2]["status"], "rejected");
+}
+
+#[tokio::test]
+async fn sync_files_verify_identity_digest_ownership_replay_and_delete() {
+    use sha2::{Digest, Sha256};
+    let (ctx, _dir, _) = crate::AppContext::for_test();
+    let app = crate::api::router::create_router(ctx.clone());
+    let device = uuid::Uuid::new_v4().to_string();
+    let (_, hello) = post(&app, "/v2/sync/handshake", handshake(&device)).await;
+    let ops = creation_chain();
+    push_operations(&app, &hello, &device, ops.clone()).await;
+    let session = format!(
+        "dataset_id={}&generation={}&device_id={device}",
+        hello["identity"]["dataset_id"].as_str().unwrap(),
+        hello["identity"]["generation"].as_str().unwrap()
+    );
+    let digest = hex::encode(Sha256::digest(b"verified"));
+    let id = uuid::Uuid::new_v4().to_string();
+    let task = ops[1]["entity_id"].as_str().unwrap();
+    let progress = ops[2]["entity_id"].as_str().unwrap();
+    let path = format!(
+        "/v2/sync/task-files/{id}?{session}&task_id={task}&progress_id={progress}&sha256={digest}"
+    );
+    let upload = |url: &str| {
+        Request::post(url).header("content-type","multipart/form-data; boundary=boundary").body(Body::from("--boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"test.txt\"\r\nContent-Type: application/octet-stream\r\n\r\nverified\r\n--boundary--\r\n")).unwrap()
+    };
+    let request = |method: &str, path: &str| {
+        Request::builder()
+            .method(method)
+            .uri(path)
+            .body(Body::empty())
+            .unwrap()
+    };
+    for bad in [
+        path.replace(task, ops[0]["entity_id"].as_str().unwrap()),
+        path.replace(&device, &uuid::Uuid::new_v4().to_string()),
+        path.replace(&digest, &"0".repeat(64)),
+    ] {
+        assert!(!app
+            .clone()
+            .oneshot(upload(&bad))
+            .await
+            .unwrap()
+            .status()
+            .is_success());
+    }
+    for _ in 0..2 {
+        let response = app.clone().oneshot(upload(&path)).await.unwrap();
+        assert_eq!(response.status(), 200);
+    }
+    let list = format!("/v2/sync/task-files?{session}");
+    let response = app.clone().oneshot(request("GET", &list)).await.unwrap();
+    let page: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+    assert_eq!(page["items"].as_array().unwrap().len(), 1);
+    assert_eq!(page["items"][0]["sha256"], digest);
+    assert_eq!(page["items"][0]["id"], id);
+    let legacy = crate::infra::task_attachments::TaskAttachmentStore::new(ctx.db.clone());
+    assert_eq!(legacy.list(task, Some(progress)).unwrap().len(), 1);
+    let response = app.clone().oneshot(request("GET", &path)).await.unwrap();
+    assert_eq!(
+        &to_bytes(response.into_body(), 4096).await.unwrap()[..],
+        b"verified"
+    );
+    assert!(!app
+        .clone()
+        .oneshot(request("DELETE", &path.replace(&digest, &"0".repeat(64))))
+        .await
+        .unwrap()
+        .status()
+        .is_success());
+    for _ in 0..2 {
+        assert!(app
+            .clone()
+            .oneshot(request("DELETE", &path))
+            .await
+            .unwrap()
+            .status()
+            .is_success());
+    }
+    assert!(!app
+        .clone()
+        .oneshot(upload(&path))
+        .await
+        .unwrap()
+        .status()
+        .is_success());
+    assert!(legacy.list(task, Some(progress)).unwrap().is_empty());
+    let cancelled = path.replace(&id, &uuid::Uuid::new_v4().to_string());
+    assert_eq!(
+        app.clone()
+            .oneshot(request("DELETE", &cancelled))
+            .await
+            .unwrap()
+            .status(),
+        204
+    );
+    assert!(!app
+        .clone()
+        .oneshot(upload(&cancelled))
+        .await
+        .unwrap()
+        .status()
+        .is_success());
+    // Existing mobile and web clients share the same file inventory.
+    let old = format!("/v1/tasks/{task}/attachments?progress_id={progress}");
+    assert_eq!(
+        app.clone().oneshot(upload(&old)).await.unwrap().status(),
+        200
+    );
+    let response = app.clone().oneshot(request("GET", &list)).await.unwrap();
+    let page: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+    assert_eq!(page["items"][0]["sha256"], digest);
+    let old_id = page["items"][0]["id"].as_str().unwrap();
+    assert_eq!(
+        app.clone()
+            .oneshot(request(
+                "DELETE",
+                &format!("/v1/tasks/attachments/{old_id}")
+            ))
+            .await
+            .unwrap()
+            .status(),
+        204
+    );
+    assert_eq!(
+        app.clone()
+            .oneshot(request("DELETE", &path.replace(&id, old_id)))
+            .await
+            .unwrap()
+            .status(),
+        204
+    );
 }

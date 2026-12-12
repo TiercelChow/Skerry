@@ -1,4 +1,6 @@
-//! Read-side protocol only. Never advertises bidirectional commands or assets.
+//! Device-bound local-first sync.
+#[path = "sync_files.rs"]
+mod files;
 use crate::{
     error::SkerryError,
     infra::{sync_feed::SyncFeedStore, sync_store::SyncStore},
@@ -23,6 +25,14 @@ use std::sync::Arc;
 pub fn router(ctx: Arc<AppContext>) -> Router {
     Router::new()
         .route("/handshake", post(handshake))
+        .route("/task-files", get(files::list))
+        .route(
+            "/task-files/:id",
+            get(files::download)
+                .delete(files::remove)
+                .post(files::upload)
+                .layer(DefaultBodyLimit::max(51 * 1024 * 1024)),
+        )
         .route("/bootstrap", post(bootstrap))
         .route("/bootstrap/:id/pages", get(page))
         .route("/bootstrap/:id/release", post(release))

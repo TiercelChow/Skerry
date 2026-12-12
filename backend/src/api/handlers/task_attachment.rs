@@ -14,6 +14,7 @@ use axum::{
     Json,
 };
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
 use tokio_util::io::ReaderStream;
@@ -45,7 +46,16 @@ pub async fn upload(
     State(ctx): State<Arc<AppContext>>,
     Path(task): Path<String>,
     Query(scope): Query<AttachmentScope>,
+    multipart: Multipart,
+) -> Response {
+    upload_inner(ctx, task, scope, multipart, None).await
+}
+pub(super) async fn upload_inner(
+    ctx: Arc<AppContext>,
+    task: String,
+    scope: AttachmentScope,
     mut multipart: Multipart,
+    sync: Option<(String, String)>,
 ) -> Response {
     let store = TaskAttachmentStore::new(ctx.db.clone());
     let mut field = match multipart.next_field().await {
@@ -54,7 +64,9 @@ pub async fn upload(
         Err(e) => return error(e),
     };
     let filename = field.file_name().unwrap_or("").to_string();
-    let reservation = if let Some(key) = scope.upload_key.as_deref() {
+    let reservation = if let Some((id, digest)) = &sync {
+        store.reserve_with_id(&task, scope.progress_id.as_deref(), &filename, id, digest)
+    } else if let Some(key) = scope.upload_key.as_deref() {
         store.reserve_with_key(&task, scope.progress_id.as_deref(), &filename, key)
     } else {
         store
@@ -99,17 +111,28 @@ pub async fn upload(
             .await
             .map_err(|e| e.to_string())?;
         let mut size = 0u64;
+        let mut hash = Sha256::new();
         while let Some(chunk) = field.chunk().await.map_err(|e| e.to_string())? {
             size += chunk.len() as u64;
             if size > MAX_ATTACHMENT_BYTES {
                 return Err("单个附件最大 50 MiB".into());
             }
+            hash.update(&chunk);
             file.write_all(&chunk).await.map_err(|e| e.to_string())?;
+        }
+        let digest = hex::encode(hash.finalize());
+        if sync
+            .as_ref()
+            .is_some_and(|(_, expected)| *expected != digest)
+        {
+            return Err("附件校验失败".into());
         }
         file.sync_all().await.map_err(|e| e.to_string())?;
         drop(file);
         drop(field);
-        store.finish(&item.id, size).map_err(|e| e.to_string())?;
+        store
+            .finish_verified(&item.id, size, Some(&digest))
+            .map_err(|e| e.to_string())?;
         Ok(size)
     }
     .await;
