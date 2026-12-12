@@ -1,0 +1,47 @@
+{
+  "date": "2026-12-11",
+  "stage": "B0/B1 transactional foundation; HTTP and domain activation pending",
+  "checks": {
+    "server": {
+      "passed": 470,
+      "ignored": 2
+    },
+    "app": {
+      "shared": 254,
+      "renderer": 48,
+      "portable": 316
+    },
+    "sync_named_tests": 17,
+    "arkts_errors": 0,
+    "builds": [
+      "harmony-native",
+      "android-release",
+      "ios-simulator"
+    ],
+    "device_runtime_validation": false
+  },
+  "source_sha256": {
+    "server:backend/Cargo.toml": "d1d4c54ed5352d3fc5f1baad3e4da1d439f33939772ca8b5f263c68fcb4a58f7",
+    "server:backend/Cargo.lock": "4a9cfe084b211fb9c41cb1702dad5076ccc89615a3120c1e59e2be473ab29124",
+    "server:backend/src/error.rs": "f10fa3c6a5fcb83ddab1a75cfdd180f66373c84d70b2f0b25a9b388ae4b806b8",
+    "server:backend/src/infra/mod.rs": "43bf997b55d69955ca781c5f9ee7e9f4c333ed882650e51c6d73b9ea99a154ed",
+    "server:backend/src/infra/sqlite_store.rs": "0406ad0e8a0095c841e4598c9a3dac382fc8879f516aca323b31466a65578a71",
+    "server:backend/src/models/mod.rs": "e48f279021d38f6e56e6b44d713b086730989e920b48d580a1e3dcbd0c7003d7",
+    "server:backend/src/models/sync.rs": "5c242c637f5190da64a6552e742b515dbeac374b073f81653d19c4241736e454",
+    "server:backend/src/infra/sync_store.rs": "037f006e4d1a9c3904ab4bb7d0a2e32796f702ae676271773696ec72c62720a4",
+    "server:backend/src/infra/sync_store_tests.rs": "f4f2a75fee2601002419218911fd77fa51a5caed8cfbb916b8b80c82f70146de",
+    "server:backend/migrations/072_local_first_sync.sql": "54271bf4ed011cc7f172ca544e2324873bd8541635d4beff3cd7e6899047b011",
+    "server:contracts/sync/command.schema.json": "fa4e698064572cc0344d7c8e3b6e407e1f3e6b3f1733d2dc179b4e0d8f572176",
+    "server:contracts/sync/canonical-vectors.json": "3d8110578c796fba9a12b146e2e9651063bd55d712304f5ad08b4d63b7dfb4e8",
+    "app:entry/src/main/ets/data/sync/SyncProtocol.ets": "fa3d4febab2ec8fa375fae535b094a54ebda248e74fc3d4986f9dbfe300edffd",
+    "app:entry/src/main/ets/data/sync/SyncLocalStore.ets": "303aa21e4e1bb7c6244dcab1f2e0631870d815b60c3d6fb1763c10e1c58183d3",
+    "app:entry/src/main/ets/data/sync/SyncRdbAdapter.ets": "8ab6ccd5cb81c3cc36552930722d39f289196e13896545c6bd250ff31a567074",
+    "app:scripts/sync-local-store.test.mjs": "a154d0ba10a9dbc48377ca27851aedc4f6743e03877de8edfc3afcffe08e81eb",
+    "app:scripts/sync-protocol-contracts.mjs": "a37f65ef37e087d9dfa9efe129e991234172003330a5c539105f8860dbc52ec3",
+    "app:crossplatform/scripts/sync-ui.mjs": "47d86d812879bca44c2f3344146634ad6707584a64567fdf6b221d717bc522c5",
+    "app:crossplatform/scripts/prepare-ui.mjs": "320327c6140cb08e2909aa05bd47a7a9625cfd1e33eaf5e3b974fdd9c43c4fcb",
+    "app:crossplatform/tests/ui-source.test.mjs": "d470a7042af13bfa9330b5cefe5a7d79db9b911690052d32538ac0899b448702",
+    "app:shared-sync/contracts/command.schema.json": "fa4e698064572cc0344d7c8e3b6e407e1f3e6b3f1733d2dc179b4e0d8f572176",
+    "app:shared-sync/contracts/canonical-vectors.json": "3d8110578c796fba9a12b146e2e9651063bd55d712304f5ad08b4d63b7dfb4e8"
+  }
+}

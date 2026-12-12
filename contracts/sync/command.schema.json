@@ -1,0 +1,119 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:skerry:sync:command:v2",
+  "title": "Skerry sync command v2 (foundation)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "operation_id",
+    "kind",
+    "entity_id",
+    "aggregate_id",
+    "base",
+    "depends_on",
+    "preconditions",
+    "patch",
+    "client_time"
+  ],
+  "properties": {
+    "operation_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "not": {
+        "const": "00000000-0000-0000-0000-000000000000"
+      }
+    },
+    "kind": {
+      "enum": [
+        "memo.create",
+        "memo.update",
+        "memo.delete",
+        "task.create",
+        "task.update",
+        "task.set_status",
+        "task.move",
+        "task.archive",
+        "task.delete",
+        "task.add_subtask",
+        "task.add_progress",
+        "attachment.attach",
+        "attachment.detach",
+        "reader.book.update",
+        "reader.book.remove",
+        "reader.bookmark.create",
+        "reader.bookmark.update",
+        "reader.bookmark.delete",
+        "reader.position.record"
+      ]
+    },
+    "entity_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "aggregate_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "base": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "server_revision"
+          ],
+          "properties": {
+            "server_revision": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "operation_id"
+          ],
+          "properties": {
+            "operation_id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "depends_on": {
+      "type": "array",
+      "maxItems": 100,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "not": {
+          "const": "00000000-0000-0000-0000-000000000000"
+        }
+      }
+    },
+    "preconditions": {
+      "type": "object"
+    },
+    "patch": {
+      "type": "object"
+    },
+    "client_time": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

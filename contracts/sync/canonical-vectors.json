@@ -1,0 +1,40 @@
+[
+  {
+    "input": {
+      "z": 1e-7,
+      "": 1,
+      "😀": 2,
+      "a": "中文"
+    },
+    "canonical": "{\"a\":\"中文\",\"z\":1e-7,\"😀\":2,\"\":1}",
+    "sha256": "39d460b284e2e8d0b09286ebd82a7026a18ff1b5e991b2eb60de1287a8526141"
+  },
+  {
+    "input": {
+      "position": 0.125,
+      "zero": 0,
+      "list": [
+        true,
+        null,
+        "é"
+      ]
+    },
+    "canonical": "{\"list\":[true,null,\"é\"],\"position\":0.125,\"zero\":0}",
+    "sha256": "85d8a0168463e0f2764aa81eccb5efcea7ff96a71d18979973d8a472bee364e2"
+  },
+  {
+    "input": {
+      "b": {
+        "z": 3,
+        "a": "\\n"
+      },
+      "a": [
+        3,
+        2,
+        1
+      ]
+    },
+    "canonical": "{\"a\":[3,2,1],\"b\":{\"a\":\"\\\\n\",\"z\":3}}",
+    "sha256": "f77498cd573705cde9d5e3dfc53fb00db4c4d2a0d98ad2ce4c74a2a083fe8f2e"
+  }
+]

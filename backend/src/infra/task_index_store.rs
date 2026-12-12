@@ -80,6 +80,8 @@ impl TaskIndexStore for SqliteTaskIndexStore {
         let indexed_at = Utc::now().to_rfc3339();
 
         self.db.transaction(|conn| {
+            let sync_before=load_document_with_connection(conn,path)?;
+            let sync_old_hash:Option<String>=optional_row(conn.query_row("SELECT content_hash FROM task_documents WHERE path=?1",[path],|r|r.get(0)))?;
             conn.execute("DELETE FROM task_documents WHERE path = ?1", params![path])?;
             conn.execute(
                 "INSERT INTO task_documents
@@ -179,6 +181,7 @@ impl TaskIndexStore for SqliteTaskIndexStore {
                     ],
                 )?;
             }
+            crate::infra::sync_feed::record_task_document(conn,path,sync_before.as_ref().zip(sync_old_hash.as_deref()),document,content_hash)?;
             Ok(())
         })
     }
@@ -200,73 +203,8 @@ impl TaskIndexStore for SqliteTaskIndexStore {
     }
 
     async fn load_document(&self, path: &str) -> Result<Option<TaskDocument>, SkerryError> {
-        self.db.with_connection(|conn| {
-            let header = conn.query_row(
-                "SELECT document_kind, storage_month, revision
-                 FROM task_documents WHERE path = ?1",
-                params![path],
-                |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, Option<String>>(1)?,
-                        row.get::<_, i64>(2)?,
-                    ))
-                },
-            );
-            let (kind, storage_month, revision) = match optional_row(header)? {
-                Some(header) => header,
-                None => return Ok(None),
-            };
-            let document_kind = match kind.as_str() {
-                "short_month" => TaskDocumentKind::ShortMonth,
-                "long_task" => TaskDocumentKind::LongTask,
-                other => {
-                    return Err(SkerryError::TaskDocumentCorrupt {
-                        path: path.to_string(),
-                        detail: format!("未知文档类型: {other}"),
-                    })
-                }
-            };
-
-            let tasks = {
-                let mut statement = conn.prepare(
-                    "SELECT id, root_id, parent_id, kind, role, title, description, status,
-                            importance, start_date, end_date, position, closure_note, closed_at,
-                            created_at, updated_at, revision, archived_at
-                     FROM task_nodes WHERE storage_path = ?1 ORDER BY rowid",
-                )?;
-                let rows = statement.query_map(params![path], node_from_row)?;
-                rows.collect::<Result<Vec<_>, _>>()?
-            };
-
-            let progress = {
-                let mut statement = conn.prepare(
-                    "SELECT id, root_id, task_id, recorded_at, note, percent_after, created_at
-                     FROM task_progress WHERE storage_path = ?1 ORDER BY rowid",
-                )?;
-                let rows = statement.query_map(params![path], progress_from_row)?;
-                rows.collect::<Result<Vec<_>, _>>()?
-            };
-
-            let audit = {
-                let mut statement = conn.prepare(
-                    "SELECT id, root_id, task_id, event_type, from_status, to_status, note,
-                            occurred_at
-                     FROM task_audit_events WHERE storage_path = ?1 ORDER BY rowid",
-                )?;
-                let rows = statement.query_map(params![path], audit_from_row)?;
-                rows.collect::<Result<Vec<_>, _>>()?
-            };
-
-            Ok(Some(TaskDocument {
-                document_kind,
-                storage_month,
-                revision,
-                tasks,
-                progress,
-                audit,
-            }))
-        })
+        self.db
+            .with_connection(|conn| load_document_with_connection(conn, path))
     }
 
     async fn list_tasks(
@@ -645,6 +583,77 @@ fn escape_like(value: &str) -> String {
         .replace('\\', "\\\\")
         .replace('%', "\\%")
         .replace('_', "\\_")
+}
+
+pub(crate) fn load_document_with_connection(
+    conn: &rusqlite::Connection,
+    path: &str,
+) -> Result<Option<TaskDocument>, SkerryError> {
+    let header = conn.query_row(
+        "SELECT document_kind, storage_month, revision
+     FROM task_documents WHERE path = ?1",
+        params![path],
+        |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, i64>(2)?,
+            ))
+        },
+    );
+    let (kind, storage_month, revision) = match optional_row(header)? {
+        Some(header) => header,
+        None => return Ok(None),
+    };
+    let document_kind = match kind.as_str() {
+        "short_month" => TaskDocumentKind::ShortMonth,
+        "long_task" => TaskDocumentKind::LongTask,
+        other => {
+            return Err(SkerryError::TaskDocumentCorrupt {
+                path: path.to_string(),
+                detail: format!("未知文档类型: {other}"),
+            })
+        }
+    };
+
+    let tasks = {
+        let mut statement = conn.prepare(
+            "SELECT id, root_id, parent_id, kind, role, title, description, status,
+                importance, start_date, end_date, position, closure_note, closed_at,
+                created_at, updated_at, revision, archived_at
+         FROM task_nodes WHERE storage_path = ?1 ORDER BY rowid",
+        )?;
+        let rows = statement.query_map(params![path], node_from_row)?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+
+    let progress = {
+        let mut statement = conn.prepare(
+            "SELECT id, root_id, task_id, recorded_at, note, percent_after, created_at
+         FROM task_progress WHERE storage_path = ?1 ORDER BY rowid",
+        )?;
+        let rows = statement.query_map(params![path], progress_from_row)?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+
+    let audit = {
+        let mut statement = conn.prepare(
+            "SELECT id, root_id, task_id, event_type, from_status, to_status, note,
+                occurred_at
+         FROM task_audit_events WHERE storage_path = ?1 ORDER BY rowid",
+        )?;
+        let rows = statement.query_map(params![path], audit_from_row)?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+
+    Ok(Some(TaskDocument {
+        document_kind,
+        storage_month,
+        revision,
+        tasks,
+        progress,
+        audit,
+    }))
 }
 
 #[cfg(test)]

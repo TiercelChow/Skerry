@@ -152,6 +152,7 @@ pub fn create_router(ctx: Arc<AppContext>) -> Router {
             "/v1/offline",
             crate::api::handlers::offline::router(ctx.clone()),
         )
+        .nest("/v2/sync", crate::api::handlers::sync::router(ctx.clone()))
         .nest("/v1", api_routes)
         .layer(cors)
         .layer(TraceLayer::new_for_http().make_span_with(|request: &axum::extract::Request| {

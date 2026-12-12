@@ -12,3 +12,9 @@ pub mod sqlite_store;
 pub mod task_attachments;
 pub mod task_index_store;
 pub mod timeline_images;
+
+// Transactional sync foundation; domain/UI activation follows in subsequent batches.
+#[allow(dead_code)]
+pub mod sync_store;
+
+pub mod sync_feed;

@@ -1,0 +1,442 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://skerry.local/contracts/sync/task-feed.schema.json",
+  "title": "Skerry Sync v2 task text read feed (writes and attachments excluded)",
+  "definitions": {
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dataset_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "generation": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "dataset_id",
+        "generation"
+      ]
+    },
+    "handshakeRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "protocol": {
+          "const": 2
+        },
+        "device_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "client_schema": {
+          "const": 2
+        },
+        "known_identity": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/identity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "subscriptions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "tasks": {
+              "const": "text"
+            }
+          },
+          "required": [
+            "tasks"
+          ]
+        }
+      },
+      "required": [
+        "protocol",
+        "device_id",
+        "client_schema",
+        "subscriptions"
+      ]
+    },
+    "handshakeResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "protocol": {
+          "const": 2
+        },
+        "instance_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "identity": {
+          "$ref": "#/definitions/identity"
+        },
+        "scope_version": {
+          "const": "tasks-text-v1"
+        },
+        "capabilities": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "tasks_text_feed",
+              "frozen_bootstrap",
+              "operation_receipts"
+            ]
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "max_page_bytes": {
+          "const": 262144
+        }
+      },
+      "required": [
+        "protocol",
+        "instance_id",
+        "identity",
+        "scope_version",
+        "capabilities",
+        "max_page_bytes"
+      ]
+    },
+    "session": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "identity": {
+          "$ref": "#/definitions/identity"
+        },
+        "device_id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "identity",
+        "device_id"
+      ]
+    },
+    "bootstrapSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "identity": {
+          "$ref": "#/definitions/identity"
+        },
+        "scope_version": {
+          "const": "tasks-text-v1"
+        },
+        "bootstrap_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "cursor": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "record_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "chunk_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
+        },
+        "byte_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 33554432
+        },
+        "snapshot_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "identity",
+        "scope_version",
+        "bootstrap_id",
+        "cursor",
+        "record_count",
+        "chunk_count",
+        "byte_count",
+        "snapshot_sha256"
+      ]
+    },
+    "bootstrapPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "identity": {
+          "$ref": "#/definitions/identity"
+        },
+        "scope_version": {
+          "const": "tasks-text-v1"
+        },
+        "bootstrap_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "cursor": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "page_index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "chunk_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
+        },
+        "next_page": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 255
+        },
+        "fragment": {
+          "type": "string",
+          "maxLength": 262144
+        },
+        "fragment_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "snapshot_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "identity",
+        "scope_version",
+        "bootstrap_id",
+        "cursor",
+        "page_index",
+        "chunk_count",
+        "next_page",
+        "fragment",
+        "fragment_sha256",
+        "snapshot_sha256"
+      ]
+    },
+    "entity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "task_document",
+            "task",
+            "task_progress",
+            "task_audit"
+          ]
+        },
+        "entity_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "deleted": {
+          "type": "boolean"
+        },
+        "payload": {
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "entity_id",
+        "revision",
+        "deleted",
+        "payload"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "deleted": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "payload": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "entities": {
+          "type": "array",
+          "maxItems": 100000,
+          "items": {
+            "$ref": "#/definitions/entity"
+          }
+        }
+      },
+      "required": [
+        "entities"
+      ]
+    },
+    "pullRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "identity": {
+          "$ref": "#/definitions/identity"
+        },
+        "device_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "cursor": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "ack_cursor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "identity",
+        "device_id",
+        "cursor",
+        "limit"
+      ]
+    },
+    "transaction": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "server_seq": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*$"
+        },
+        "transaction_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "operation_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "aggregate_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "changes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100000,
+          "items": {
+            "$ref": "#/definitions/entity"
+          }
+        }
+      },
+      "required": [
+        "server_seq",
+        "transaction_id",
+        "operation_id",
+        "aggregate_id",
+        "changes"
+      ]
+    },
+    "pullResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "identity": {
+          "$ref": "#/definitions/identity"
+        },
+        "scope_version": {
+          "const": "tasks-text-v1"
+        },
+        "transactions": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/definitions/transaction"
+          }
+        },
+        "next_cursor": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "has_more": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "identity",
+        "scope_version",
+        "transactions",
+        "next_cursor",
+        "has_more"
+      ]
+    },
+    "releaseResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "released": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "released"
+      ]
+    }
+  }
+}

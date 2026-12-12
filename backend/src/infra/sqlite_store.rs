@@ -405,6 +405,16 @@ const MIGRATIONS: &[Migration] = &[
         description: "native knowledge draft imports",
         sql: include_str!("../../migrations/071_native_knowledge_drafts.sql"),
     },
+    Migration {
+        version: 72,
+        description: "transactional local-first sync receipts and change journal",
+        sql: include_str!("../../migrations/072_local_first_sync.sql"),
+    },
+    Migration {
+        version: 73,
+        description: "device-bound task text feed and frozen bootstrap pages",
+        sql: include_str!("../../migrations/073_sync_task_text_feed.sql"),
+    },
 ];
 
 #[cfg(test)]

@@ -287,6 +287,19 @@ fn identity_for(db: &SqliteStore) -> Result<OfflineIdentity, SkerryError> {
         ],
     })
 }
+pub(crate) fn identity_for_sync(
+    db: &SqliteStore,
+) -> Result<(String, crate::models::sync::SyncIdentity), SkerryError> {
+    let original = identity_for(db)?;
+    Ok((
+        original.instance_id,
+        crate::models::sync::SyncIdentity {
+            dataset_id: original.dataset_id,
+            generation: original.generation,
+        },
+    ))
+}
+
 async fn identity(State(ctx): State<Arc<AppContext>>) -> OfflineResult<Json<OfflineIdentity>> {
     tokio::task::spawn_blocking(move || identity_for(&ctx.db))
         .await

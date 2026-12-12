@@ -7,6 +7,9 @@ use std::path::PathBuf;
 /// Unified error type for the entire application.
 #[derive(Debug, thiserror::Error)]
 pub enum SkerryError {
+    #[error("{code}: {detail}")]
+    SyncProtocol { code: &'static str, detail: String },
+
     #[error("Configuration error: {0}")]
     ConfigError(String),
 
@@ -82,6 +85,7 @@ impl SkerryError {
     /// Returns a machine-readable error code string.
     pub(crate) fn error_code(&self) -> &'static str {
         match self {
+            Self::SyncProtocol { code, .. } => code,
             Self::ConfigError(_) => "CONFIG_ERROR",
             Self::VaultNotFound(_) => "VAULT_NOT_FOUND",
             Self::NoteNotFound(_) => "NOTE_NOT_FOUND",
@@ -112,6 +116,7 @@ impl SkerryError {
     /// Returns an optional user-facing suggestion for recovery.
     pub(crate) fn suggestion(&self) -> Option<&'static str> {
         match self {
+            Self::SyncProtocol { .. } => Some("内容已保留，请根据同步状态重试或处理冲突"),
             Self::ConfigError(_) => Some("Check config/default.toml or environment variables"),
             Self::VaultNotFound(_) => {
                 Some("Verify the vault path in configuration and ensure the directory exists")
@@ -154,6 +159,19 @@ impl SkerryError {
     /// Maps the error to an appropriate HTTP status code.
     fn status_code(&self) -> StatusCode {
         match self {
+            Self::SyncProtocol {
+                code: "ACCESS_DENIED",
+                ..
+            } => StatusCode::FORBIDDEN,
+            Self::SyncProtocol {
+                code: "VALIDATION_FAILED",
+                ..
+            } => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::SyncProtocol {
+                code: "LIMIT_EXCEEDED",
+                ..
+            } => StatusCode::PAYLOAD_TOO_LARGE,
+            Self::SyncProtocol { .. } => StatusCode::CONFLICT,
             Self::ConfigError(_) | Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
             Self::VaultNotFound(_)
             | Self::NoteNotFound(_)

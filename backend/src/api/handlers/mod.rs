@@ -19,3 +19,8 @@ pub mod native_dsh;
 pub mod knowledge_mcp;
 
 pub mod native_skills;
+
+#[cfg(test)]
+mod sync_tests;
+
+pub mod sync;
