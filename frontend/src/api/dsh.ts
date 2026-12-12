@@ -10,6 +10,7 @@ export interface DshStatus {
   managed: boolean
   message: string | null
   version: string | null
+  workspace_directory?: string | null
   skills_directory: string
   mcp_url: string
 }

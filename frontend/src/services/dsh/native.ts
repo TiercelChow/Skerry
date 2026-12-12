@@ -85,3 +85,20 @@ async function waitForGeneration(ctx: NativeContext): Promise<void> {
     check()
   })
 }
+
+// Use the same reconnecting carrier and snapshot ordering as dsh's workspace UI.
+export function followWorkspaces(ctx: NativeContext, accept: (frame: any) => void, offline: () => void, failed: (error: unknown) => void) {
+  const name = 'Skerry workspace'
+  const stream = ctx.remote.$stream({
+    name,
+    open: (signal: AbortSignal) => ctx.remote.workspace.follow(signal),
+    ended: () => new Gateway.RemoteStreamCarrierError('工作区连接已中断'),
+    carrierFailed: offline,
+  })
+  const control = new Gateway.RemoteSnapshotStream(stream, {
+    name, isSnapshot: (frame: any) => frame.type === 'baseline',
+    replace: accept, update: accept, failed,
+  })
+  control.start()
+  return control
+}

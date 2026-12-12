@@ -56,6 +56,7 @@ pub struct DshStatus {
     pub message: Option<String>,
     pub version: Option<&'static str>,
     pub skills_directory: PathBuf,
+    pub workspace_directory: Option<PathBuf>,
     pub mcp_url: String,
 }
 
@@ -164,6 +165,21 @@ impl NativeDsh {
         })
     }
 
+    // dsh resolves an existing absolute directory. Keep generated files separate
+    // from credentials, Skills and the app database. An invalid directory must
+    // disable the workbench only, never prevent Skerry itself from starting.
+    fn workspace_directory(&self) -> Result<PathBuf, SkerryError> {
+        let root = self
+            .directory
+            .parent()
+            .unwrap_or(&self.directory)
+            .join("workspaces");
+        private_directory(&root)?;
+        let workspace = root.join("Skerry");
+        private_directory(&workspace)?;
+        Ok(std::fs::canonicalize(workspace)?)
+    }
+
     fn connection(&self) -> Result<ConnectionConfig, SkerryError> {
         self.config
             .lock()
@@ -258,6 +274,7 @@ impl NativeDsh {
                 Some("连接 dsh Web，或启动一个常驻原生实例；会话由 dsh 管理。".into())
             },
             version: config.managed.then_some(DSH_VERSION),
+            workspace_directory: self.workspace_directory().ok(),
             skills_directory: self
                 .directory
                 .parent()

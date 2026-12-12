@@ -71,7 +71,7 @@ function render() {
   html.value = template.innerHTML
 }
 function schedule() {
-  if (!props.streaming) { render(); return }
+  if (!props.streaming || !html.value) { render(); return }
   if (timer === undefined) timer = setTimeout(render, 72)
 }
 function handleClick(event: MouseEvent) {
@@ -107,6 +107,8 @@ onBeforeUnmount(() => { clearTimeout(timer) })
 .workbench-markdown :deep(.workbench-recorded-link) { background: none; padding: 0; text-align: inherit; }
 .workbench-markdown :deep(.workbench-citation-link) { display: inline-flex; align-items: center; padding: 1px 5px; margin-inline: 2px; border-radius: 6px; background: var(--accent-light); color: var(--accent); font-size: 11px; line-height: 1.6; }
 .workbench-markdown :deep(.workbench-image-label) { color: var(--text-muted); font-size: .9em; }.workbench-markdown :deep(img) { max-width: 100%; height: auto; }
-.workbench-markdown.is-streaming::after { display: inline-block; width: 2px; height: 1em; margin-left: 4px; background: var(--accent); content: ''; vertical-align: -.1em; animation: workbench-caret 1s ease-in-out infinite; }
-@keyframes workbench-caret { 50% { opacity: .25; } }@media(prefers-reduced-motion: reduce) { .workbench-markdown.is-streaming::after { animation: none; } }
+@media (prefers-reduced-motion: no-preference) {
+  .workbench-markdown.is-streaming { animation: workbench-text-enter var(--motion-fast) var(--ease-out); }
+}
+@keyframes workbench-text-enter { from { opacity: .4; } }
 </style>

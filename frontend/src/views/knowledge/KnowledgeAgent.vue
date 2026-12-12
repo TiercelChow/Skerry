@@ -2,6 +2,7 @@
   <section class="skerry-workbench" aria-label="Skerry 工作台">
     <header class="workbench-header">
       <div class="workbench-heading">
+        <el-button data-icon-only text circle class="workbench-toggle-history" :aria-expanded="historyVisible" :aria-label="historyVisible ? '收起会话列表' : '展开会话列表'" :title="historyVisible ? '收起会话列表' : '展开会话列表'" @click="historyVisible = !historyVisible"><el-icon><Fold v-if="historyVisible" /><Expand v-else /></el-icon></el-button>
         <el-button data-icon-only text circle class="workbench-mobile-history" aria-label="打开会话列表" @click="historyOpen = true"><el-icon><ChatDotRound /></el-icon></el-button>
         <h1 class="page-title">工作台</h1>
         <span v-if="state.sessionId" class="workbench-title-separator" aria-hidden="true">/</span><span v-if="state.sessionId" class="workbench-session-title" :title="state.title">{{ state.title || '未命名会话' }}</span>
@@ -19,25 +20,31 @@
     <p v-if="state.notice" class="workbench-notice" role="status">{{ state.notice }}</p>
 
     <div class="workbench-body">
-      <div class="workbench-conversation">
-        <div ref="scrollRoot" class="workbench-message-scroll" @scroll="rememberScroll">
-          <div v-if="emptyConversation" class="workbench-welcome">
-            <div class="workbench-welcome-content">
-              <img src="/skerry-icon-64.png" class="workbench-welcome-icon" width="44" height="44" alt="" />
-              <h2>今天，想弄明白什么？</h2>
-              <p>带上你的资料，从一个问题开始。</p>
-              <div class="workbench-intents">
-                <button v-for="intent in intents" :key="intent.id" type="button" class="workbench-intent" data-glass="subcard" :disabled="state.sending" @click="chooseIntent(intent)"><el-icon><component :is="intent.icon" /></el-icon><span><strong>{{ intent.title }}</strong><small>{{ intent.description }}</small></span></button>
-              </div>
-              <button v-if="recentSession" type="button" class="workbench-resume" :disabled="state.sending" @click="selectSession(recentSession.id)"><el-icon><Clock /></el-icon><span>继续上次会话：{{ recentSession.title || '未命名会话' }}</span><el-icon><Right /></el-icon></button>
-            </div>
-          </div>
-          <div v-else class="workbench-transcript">
+      <aside v-if="historyVisible" class="workbench-rail" aria-label="工作台会话">
+        <WorkbenchHistory :state="state" :controller="workbench" :closable="false" @select="selectSession" />
+      </aside>
+      <div class="workbench-conversation" :class="{ 'is-empty': emptyConversation }">
+        <div v-if="emptyConversation" class="workbench-welcome">
+          <img src="/skerry-icon-64.png" class="workbench-welcome-icon" width="42" height="42" alt="" />
+          <h2>今天想探索什么？</h2>
+        </div>
+        <div v-show="!emptyConversation" ref="scrollRoot" class="workbench-message-scroll" @scroll="rememberScroll">
+          <div v-if="!emptyConversation" class="workbench-transcript">
             <div v-if="state.hasOlder" class="workbench-history-load"><el-button text :loading="state.loadingHistory" @click="loadOlder">读取更早的消息</el-button></div>
             <div v-if="state.loadingHistory && !state.messages.length" class="workbench-loading" role="status"><el-icon class="is-loading"><Loading /></el-icon><span>正在读取会话…</span></div>
-            <WorkbenchMessage v-for="message in state.messages" :key="message.id" :message="message" @citation="openCitation" @artifact="openArtifact" @continue="continueWith" />
+            <template v-for="entry in transcript" :key="entry.row.id">
+              <details v-if="entry.context" class="workbench-context-group">
+                <summary>会话上下文 · {{ entry.context.length }} 项</summary>
+                <WorkbenchMessage v-for="message in entry.context" :key="message.id" :message="message" />
+              </details>
+              <WorkbenchMessage v-else :message="entry.row" :activity="activity?.messageId === entry.row.id ? activity.phase : undefined" @citation="openCitation" @artifact="openArtifact" @continue="continueWith" />
+            </template>
             <WorkbenchInteractions :items="currentInteractions" @approval="answerApproval" @questions="answerQuestions" />
-            <p v-if="state.running && !currentInteractions.length" class="workbench-running-status" role="status"><span class="workbench-live-dot" />{{ state.stopping ? '正在停止当前轮次…' : '正在处理当前需求' }}</p>
+            <div v-if="activity?.phase === 'stopping' || (activity?.phase === 'thinking' && showThinking)" class="workbench-reply-heading workbench-waiting">
+              <img src="/skerry-icon-64.png" alt="" width="22" height="22" />
+              <span>Skerry</span>
+              <WorkbenchActivity :phase="activity.phase" :label="activity.phase === 'stopping' ? '正在停止' : '正在思考'" />
+            </div>
           </div>
         </div>
         <WorkbenchComposer
@@ -52,10 +59,14 @@
           @send="sendMessage"
           @stop="runAction(() => workbench.stop())"
           @choose-model="chooseModel"
-          @choose-workspace="chooseWorkspace"
           @remove-queued="removeQueued"
           @reload-bases="loadBases"
         />
+        <div v-if="emptyConversation" class="workbench-intents">
+          <button v-for="intent in intents" :key="intent.id" type="button" class="workbench-intent" :title="intent.description" :disabled="state.sending" @click="chooseIntent(intent)">
+            <el-icon><component :is="intent.icon" /></el-icon>{{ intent.title }}
+          </button>
+        </div>
       </div>
       <WorkbenchInspector :open="panelOpen" v-model:tab="panelTab" :artifacts="state.artifacts" :citations="state.citations" :selected-artifact="selectedArtifact" :selected-citation="selectedCitation" @close="panelOpen = false" @artifact="openArtifact" @citation="openCitation" @continue="continueWith">
         <template #sources>
@@ -78,9 +89,11 @@
 import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElCheckbox, ElCheckboxGroup } from 'element-plus'
-import { ChatDotRound, Clock, Collection, Document, Files, Loading, Monitor, Plus, Right, Search } from '@element-plus/icons-vue'
+import { ChatDotRound, Collection, Document, Expand, Files, Fold, Loading, Monitor, Plus, Search } from '@element-plus/icons-vue'
 import { listBookKnowledgeBases } from '@/api/knowledge'
 import MotionDrawer from '@/components/motion/MotionDrawer.vue'
+import WorkbenchActivity from '@/components/workbench/WorkbenchActivity.vue'
+import { currentActivity } from '@/components/workbench/activity'
 import WorkbenchComposer from '@/components/workbench/WorkbenchComposer.vue'
 import WorkbenchHistory from '@/components/workbench/WorkbenchHistory.vue'
 import WorkbenchInteractions from '@/components/workbench/WorkbenchInteractions.vue'
@@ -102,6 +115,7 @@ const actionError = ref('')
 const panelOpen = ref(false)
 const panelTab = ref<'sources' | 'artifacts'>('sources')
 const historyOpen = ref(false)
+const historyVisible = ref(true)
 const selectedCitation = ref<WorkbenchCitation | null>(null)
 const selectedArtifact = ref<WorkbenchArtifact | null>(null)
 const scrollRoot = ref<HTMLElement | null>(null)
@@ -123,8 +137,29 @@ const draft = computed(() => draftFor(state.sessionId))
 let creatingDraft: Draft | null = null
 // The native controller owns request scope, including its active child sessions.
 const currentInteractions = computed(() => state.interactions)
+const activity = computed(() => props.active ? currentActivity(state) : null)
+const showThinking = ref(false)
+// Suppress the gap between a settled message and dsh's turn/end event.
+// Never delay the first token, tool status or a request for user input.
+watch([() => activity.value?.phase, () => state.sessionId], ([phase], _, onCleanup) => {
+  showThinking.value = false
+  if (phase !== 'thinking') return
+  const timer = setTimeout(() => { showThinking.value = true }, 160)
+  onCleanup(() => clearTimeout(timer))
+}, { immediate: true })
 const emptyConversation = computed(() => !state.messages.length && !state.loadingHistory && !state.running && !currentInteractions.value.length)
-const recentSession = computed(() => state.sessions.find(session => !session.child && session.id !== state.sessionId))
+const transcript = computed(() => {
+  type Row = typeof state.messages[number]
+  const groups: Array<{ row: Row; context?: Row[] }> = []
+  for (const row of state.messages) {
+    if (row.role === 'notice' && !row.error && row.id.includes(':input:') && !row.attachments?.length) {
+      const previous = groups[groups.length - 1]
+      if (previous?.context) previous.context.push(row)
+      else groups.push({ row, context: [row] })
+    } else groups.push({ row })
+  }
+  return groups
+})
 const intents = [
   { id: 'question', title: '问资料', description: '解释概念，核对来源', skill: 'skerry-knowledge', icon: markRaw(Search), text: '请基于选定资料回答我的问题，并保留可定位的来源：' },
   { id: 'research', title: '做研究', description: '比较观点，形成完整报告', skill: 'skerry-research', icon: markRaw(Collection), text: '请基于选定资料研究这个问题，比较关键观点与取舍，形成有来源依据的完整报告：' },
@@ -176,7 +211,6 @@ async function selectSession(id: string) {
 function newConversation() { workbench.newSession(); panelOpen.value = false; historyOpen.value = false; actionError.value = ''; void nextTick(() => composer.value?.focus()) }
 async function reconnect() { reconnecting.value = true; try { await runAction(() => workbench.reconnect()) } finally { reconnecting.value = false } }
 function chooseModel(id: string) { void runAction(() => workbench.chooseModel(id)) }
-function chooseWorkspace(id: string) { void runAction(() => workbench.chooseWorkspace(id)) }
 function removeQueued(id: string) { void runAction(() => workbench.removeQueued(id)) }
 function answerApproval(id: string, optionId: string) { void runAction(() => workbench.answerApproval(id, optionId)) }
 function answerQuestions(id: string, answers: QuestionAnswer[]) { void runAction(() => workbench.answerQuestions(id, answers)) }
@@ -203,7 +237,7 @@ watch(() => state.sessionId, (next, previous) => {
   pendingRestore = scrollPositions.get(keyOf(next))
   autoFollow = pendingRestore === undefined
 }, { flush: 'sync' })
-watch(() => [state.messages.length, state.messages[state.messages.length - 1]?.text, state.messages[state.messages.length - 1]?.streaming, state.running, currentInteractions.value.length], async () => {
+watch(() => [state.messages.length, state.messages[state.messages.length - 1]?.text, state.messages[state.messages.length - 1]?.streaming, state.running, currentInteractions.value.length, showThinking.value], async () => {
   await nextTick()
   const root = scrollRoot.value
   if (!root || !props.active) return
@@ -211,7 +245,7 @@ watch(() => [state.messages.length, state.messages[state.messages.length - 1]?.t
   else if (autoFollow) root.scrollTop = root.scrollHeight
 })
 watch(() => props.active, active => {
-  if (!active) return
+  if (!active) { historyOpen.value = false; return }
   void runAction(() => workbench.connect())
   if (!bases.value.length && !loadingBases.value) void loadBases()
 }, { immediate: true })

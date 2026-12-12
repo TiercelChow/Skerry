@@ -8,7 +8,6 @@ export interface WorkbenchAttachment { id: string; kind: 'file' | 'image'; name:
 export interface WorkbenchMessage { attachments?: WorkbenchAttachment[]; id: string; role: 'user' | 'assistant' | 'notice'; text: string; streaming?: boolean; error?: string; tools: WorkbenchTool[]; artifacts: WorkbenchArtifact[]; citations: WorkbenchCitation[] }
 export interface WorkbenchModel { id: string; label: string; providerId: string; modelId: string; available: boolean }
 export interface WorkbenchSkill { name: string; description: string; path?: string }
-export interface WorkbenchWorkspace { id: string; name: string; path?: string }
 export interface ApprovalOption { id: string; label: string; description?: string }
 export interface ApprovalInteraction { id: string; kind: 'approval'; sessionId?: string; title: string; description: string; details?: unknown; options: ApprovalOption[]; responding?: boolean; error?: string }
 export interface QuestionItem { id: string; title: string; description?: string; multiple?: boolean; options: Array<{ id: string; label: string; description?: string }>; allowText: boolean }
@@ -18,7 +17,7 @@ export interface QueuedPrompt { id: string; text: string; destination?: string }
 export interface WorkbenchState {
   connection: ConnectionPhase; error: string; notice: string; sessions: WorkbenchSession[]; sessionId: string | null; title: string;
   messages: WorkbenchMessage[]; running: boolean; sending: boolean; stopping: boolean; loadingHistory: boolean; hasOlder: boolean;
-  models: WorkbenchModel[]; modelId: string | null; skills: WorkbenchSkill[]; workspaces: WorkbenchWorkspace[]; workspaceId: string | null;
+  models: WorkbenchModel[]; modelId: string | null; skills: WorkbenchSkill[]; workspacePath: string;
   interactions: WorkbenchInteraction[]; queue: QueuedPrompt[]; artifacts: WorkbenchArtifact[]; citations: WorkbenchCitation[];
 }
 export interface SendWorkbenchMessage { onAccepted?: () => void; text: string; bases: Array<{ id: string; title: string }>; skill?: string; files?: File[] }
@@ -27,7 +26,7 @@ export interface WorkbenchController {
   state: WorkbenchState;
   connect(): Promise<void>; reconnect(): Promise<void>; selectSession(id: string): Promise<void>; newSession(): void;
   send(input: SendWorkbenchMessage): Promise<void>; stop(): Promise<void>; loadOlder(): Promise<void>;
-  chooseModel(id: string): Promise<void>; chooseWorkspace(id: string): Promise<void>; renameSession(id: string, title: string): Promise<void>;
+  chooseModel(id: string): Promise<void>; renameSession(id: string, title: string): Promise<void>;
   answerApproval(id: string, optionId: string): Promise<void>; answerQuestions(id: string, answers: QuestionAnswer[]): Promise<void>;
-  removeQueued(id: string): Promise<void>; searchSessions(query: string): Promise<WorkbenchSession[]>;
+  removeQueued(id: string): Promise<void>; searchSessions(query: string): Promise<{ sessions: WorkbenchSession[]; titleOnly: boolean }>;
 }

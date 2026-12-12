@@ -8,20 +8,12 @@
       </div>
     </div>
     <form class="workbench-composer knowledge-surface" data-glass="card" aria-label="会话输入" @submit.prevent="send">
-      <div class="workbench-composer-context">
-        <span class="workbench-field-caption">参考资料</span>
-        <el-select
-          :model-value="selectedBases"
-          multiple collapse-tags collapse-tags-tooltip filterable clearable
-          placeholder="选择知识库"
-          aria-label="选择参考知识库"
-          class="workbench-bases-select"
-          :disabled="state.sending"
-          @update:model-value="$emit('update:selectedBases', $event)"
-        ><el-option v-for="base in bases" :key="base.id" :value="base.id" :label="base.title" /></el-select>
-        <el-button text class="workbench-attach" :disabled="state.sending" @click="fileInput?.click()"><el-icon><Paperclip /></el-icon><span>添加文件</span></el-button>
-        <input ref="fileInput" hidden type="file" multiple @change="selectFiles" />
-        <el-button v-if="sourcesError" text class="workbench-source-retry" @click="$emit('reload-bases')">资料读取失败，重试</el-button>
+      <input ref="fileInput" hidden type="file" multiple @change="selectFiles" />
+      <div v-if="selectedBases.length" class="workbench-attached-files" aria-label="已选知识库">
+        <span v-for="id in selectedBases" :key="id" class="workbench-attached-file">
+          <el-icon><Collection /></el-icon><span>{{ baseName(id) }}</span>
+          <button type="button" data-icon-only :aria-label="'移除知识库 ' + baseName(id)" :disabled="state.sending" @click="toggleBase(id)"><el-icon><Close /></el-icon></button>
+        </span>
       </div>
       <div v-if="files.length" class="workbench-attached-files" aria-label="待发送附件">
         <span v-for="(file, index) in files" :key="`${file.name}:${file.size}:${index}`" class="workbench-attached-file">
@@ -34,8 +26,8 @@
         :model-value="modelValue"
         type="textarea" resize="none"
         :autosize="{ minRows: 2, maxRows: 7 }"
-        :placeholder="pending ? '可以保留草稿，先回应上方请求再发送' : '提出问题，或描述你希望得到的成果…'"
-        aria-label="输入你的需求"
+        :placeholder="pending ? '可以保留草稿，先回应上方请求再发送' : '输入问题，或描述你想完成的任务…'"
+        aria-label="输入你的需求" title="Enter 发送 · Shift + Enter 换行"
         class="workbench-draft-input"
         :disabled="state.sending"
         @update:model-value="$emit('update:modelValue', $event)"
@@ -43,33 +35,66 @@
       />
       <div class="workbench-composer-footer">
         <div class="workbench-composer-settings">
-          <el-select :model-value="skill || ''" clearable placeholder="自动选择 Skill" aria-label="选择 Skill" class="workbench-skill-select" :disabled="state.sending" @update:model-value="$emit('update:skill', $event || '')">
-            <el-option v-for="item in state.skills" :key="item.name" :label="skillLabel(item.name)" :value="item.name"><div class="workbench-skill-option"><span>{{ skillLabel(item.name) }}</span><small>{{ item.description }}</small></div></el-option>
-          </el-select>
-          <el-select :model-value="state.modelId" placeholder="沿用当前模型" aria-label="当前会话模型" class="workbench-model-select" :disabled="state.sending || !state.models.length || state.connection !== 'ready'" @update:model-value="$emit('choose-model', $event)">
-            <el-option v-for="model in state.models" :key="model.id" :label="model.label" :value="model.id" :disabled="!model.available" />
-          </el-select>
-          <el-popover v-if="state.workspaces.length || state.models.length" placement="top-start" :width="300" trigger="click">
-            <template #reference><el-button data-icon-only text circle aria-label="会话设置" :disabled="state.sending || state.connection !== 'ready'"><el-icon><Setting /></el-icon></el-button></template>
-            <div class="workbench-popover-model"><label class="workbench-field-caption">当前模型</label><el-select :model-value="state.modelId" placeholder="沿用当前模型" aria-label="会话设置中的模型" class="workbench-workspace-select" :disabled="!state.models.length" @update:model-value="$emit('choose-model', $event)"><el-option v-for="model in state.models" :key="model.id" :value="model.id" :label="model.label" :disabled="!model.available" /></el-select></div>
-            <label v-if="state.workspaces.length" class="workbench-field-caption">当前工作区</label>
-            <el-select v-if="state.workspaces.length" :model-value="state.workspaceId" placeholder="选择工作区" aria-label="当前工作区" class="workbench-workspace-select" :disabled="Boolean(state.sessionId)" @update:model-value="$emit('choose-workspace', $event)"><el-option v-for="workspace in state.workspaces" :key="workspace.id" :label="workspace.name" :value="workspace.id" /></el-select>
-            <p v-if="state.workspaces.length && state.sessionId" class="workbench-field-caption">新会话可选择工作区</p>
+          <button data-icon-only type="button" class="composer-tool" aria-label="添加文件" title="添加文件" :disabled="state.sending" @click="fileInput?.click()"><el-icon><Paperclip /></el-icon></button>
+          <el-popover placement="top-start" :width="260" trigger="click">
+            <template #reference>
+              <button type="button" class="composer-tool composer-bases" aria-label="选择参考知识库" title="选择参考知识库" :class="{ active: selectedBases.length }" :disabled="state.sending">
+                <el-icon><Collection /></el-icon><span>知识库</span>
+              </button>
+            </template>
+            <div class="composer-menu">
+              <strong>参考知识库</strong>
+              <input v-if="bases.length > 6" v-model="filter" aria-label="筛选知识库" placeholder="筛选知识库" />
+              <button v-if="sourcesError" type="button" @click="$emit('reload-bases')">读取失败，点击重试</button>
+              <p v-else-if="!bases.length">暂无可用知识库</p>
+              <p v-else-if="!filteredBases.length">没有匹配的知识库</p>
+              <button v-for="base in filteredBases" :key="base.id" type="button" :aria-pressed="selectedBases.includes(base.id)" :disabled="state.sending" @click="toggleBase(base.id)">
+                <span>{{ base.title }}</span><el-icon v-if="selectedBases.includes(base.id)"><Check /></el-icon>
+              </button>
+            </div>
+          </el-popover>
+          <el-popover v-model:visible="skillOpen" placement="top-start" :width="260" trigger="click">
+            <template #reference>
+              <button type="button" class="composer-tool" aria-label="选择 Skill" :title="skillLabel(skill) || '选择 Skill'" :class="{ active: skill }" :disabled="state.sending">
+                <el-icon><MagicStick /></el-icon><span>{{ skillLabel(skill) || '技能' }}</span>
+              </button>
+            </template>
+            <div class="composer-menu">
+              <button type="button" :aria-pressed="!skill" @click="selectSkill('')">自动选择</button>
+              <button v-for="item in state.skills" :key="item.name" type="button" :title="item.description" :aria-pressed="item.name === skill" @click="selectSkill(item.name)">
+                <span>{{ skillLabel(item.name) }}</span><el-icon v-if="item.name === skill"><Check /></el-icon>
+              </button>
+            </div>
           </el-popover>
         </div>
         <div class="workbench-send-actions">
+          <el-popover v-model:visible="modelOpen" placement="top-end" :width="260" trigger="click">
+            <template #reference>
+              <button type="button" class="composer-tool composer-model" aria-label="当前会话模型" :title="modelLabel" :disabled="state.sending || !state.models.length || state.connection !== 'ready'">
+                <el-icon class="model-icon"><Cpu /></el-icon><span>{{ modelLabel.split(' · ')[0] }}</span><el-icon><ArrowDown /></el-icon>
+              </button>
+            </template>
+            <div class="composer-menu">
+              <strong>会话模型</strong>
+              <button v-for="model in state.models" :key="model.id" type="button" :disabled="!model.available || state.sending" :aria-pressed="model.id === state.modelId" @click="selectModel(model.id)">
+                <span>{{ model.label }}</span><el-icon v-if="model.id === state.modelId"><Check /></el-icon>
+              </button>
+            </div>
+          </el-popover>
           <el-button v-if="state.running" data-icon-only circle class="workbench-stop" :loading="state.stopping" :disabled="state.stopping || state.connection !== 'ready'" aria-label="停止本轮" @click="$emit('stop')"><span class="stop-square" aria-hidden="true" /></el-button>
-          <span class="workbench-send-surface" data-glass-action="primary"><el-button data-icon-only native-type="submit" circle type="primary" :loading="state.sending" :disabled="!canSend" :aria-label="state.running ? '补充要求并排队' : '发送需求'"><el-icon><Top /></el-icon></el-button></span>
+          <span class="workbench-send-surface" :class="{ disabled: !canSend }">
+            <el-button class="workbench-send" data-icon-only native-type="submit" circle type="primary" :loading="state.sending" :disabled="!canSend" :aria-label="state.running ? '补充要求并排队' : '发送需求'"><el-icon><Top /></el-icon></el-button>
+          </span>
         </div>
       </div>
     </form>
-    <div class="workbench-composer-hint"><span>{{ pending ? '等待你的回应' : state.stopping ? '已请求停止，等待执行状态更新' : state.running ? '补充要求会进入当前会话队列' : 'Enter 发送 · Shift + Enter 换行' }}</span><span>参考资料仅影响后续消息</span></div>
+    <div v-if="pending || state.running || state.stopping" class="workbench-composer-hint"><span>{{ pending ? '等待你的回应' : state.stopping ? '已请求停止，等待执行状态更新' : '补充要求会进入当前会话队列' }}</span></div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Close, Document, Paperclip, Setting, Top } from '@element-plus/icons-vue'
+import { ArrowDown, Check, Close, Collection, Cpu, Document, MagicStick, Paperclip, Top } from '@element-plus/icons-vue'
 import { ElPopover, type ElInput } from 'element-plus'
 import type { WorkbenchState } from '@/services/dsh/types'
 import { isComposerSubmitKey } from './inputPolicy'
@@ -91,10 +116,20 @@ const emit = defineEmits<{
   send: []
   stop: []
   'choose-model': [id: string]
-  'choose-workspace': [id: string]
   'remove-queued': [id: string]
   'reload-bases': []
 }>()
+const skillOpen = ref(false)
+const modelOpen = ref(false)
+const filter = ref('')
+const filteredBases = computed(() => props.bases.filter(base => base.title.toLocaleLowerCase().includes(filter.value.trim().toLocaleLowerCase())))
+const modelLabel = computed(() => props.state.models.find(m => m.id === props.state.modelId)?.label || props.state.modelId || '默认模型')
+function baseName(id: string) { return props.bases.find(base => base.id === id)?.title || '不可用的知识库' }
+function toggleBase(id: string) {
+  emit('update:selectedBases', props.selectedBases.includes(id) ? props.selectedBases.filter(base => base !== id) : [...props.selectedBases, id])
+}
+function selectSkill(name: string) { skillOpen.value = false; emit('update:skill', name) }
+function selectModel(id: string) { modelOpen.value = false; emit('choose-model', id) }
 const fileInput = ref<HTMLInputElement | null>(null)
 const textInput = ref<InstanceType<typeof ElInput> | null>(null)
 const pending = computed(() => props.state.interactions.length > 0)

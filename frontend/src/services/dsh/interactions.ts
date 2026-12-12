@@ -1,7 +1,7 @@
 import type { NativeContext } from './native'
 import { unwrap } from './native'
 import type { WorkbenchInteraction, QuestionAnswer } from './types'
-export function installInteractions(ctx: NativeContext, publish: (items: WorkbenchInteraction[]) => void) {
+export function installInteractions(ctx: NativeContext, includes: (id: string) => boolean, publish: (items: WorkbenchInteraction[]) => void) {
   const cards = new Map<string, WorkbenchInteraction>()
   const answers = new Map<string, (value: unknown) => void>()
   const submittedContinued = new Set<string>()
@@ -9,7 +9,7 @@ export function installInteractions(ctx: NativeContext, publish: (items: Workben
   const questionCard = (id: string, sessionId: string, questions: any[]) => ({ id, kind: 'question' as const, sessionId, title: '需要补充信息', questions: questions.map(q => ({ id: q.id, title: q.question, description: q.detail, multiple: q.multiSelect, allowText: true, options: (q.options || []).map((o: any) => ({ id: o.label, label: o.label, description: o.description })) })) })
   ctx.remote.$on('approval/request', function (this: NativeContext, request: any, next: () => Promise<unknown>) {
     const sessionId = ctx.sessions.scopeOf(this)
-    if (!sessionId) return next()
+    if (!sessionId || !includes(sessionId)) return next()
     const id = `approval:${sessionId}:${request.callId || crypto.randomUUID()}`
     return new Promise((resolve, reject) => {
       const finish = (value: unknown) => { cleanup(); resolve(value) }
@@ -22,7 +22,7 @@ export function installInteractions(ctx: NativeContext, publish: (items: Workben
   })
   ctx.remote.$on('user-questions/request', async function (this: NativeContext, request: any, next: () => Promise<unknown>) {
     const sessionId = ctx.sessions.scopeOf(this)
-    if (!sessionId) return next()
+    if (!sessionId || !includes(sessionId)) return next()
     const callId = request.wait?.callId
     const id = `question:${sessionId}:${callId || crypto.randomUUID()}`
     const aborter = new AbortController()

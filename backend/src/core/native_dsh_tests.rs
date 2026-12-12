@@ -460,3 +460,28 @@ async fn test_native_status_distinguishes_unavailable_and_unreachable() {
     assert!(!status.reachable);
     assert_eq!(status.connection_state, DshConnectionState::Unreachable);
 }
+
+#[test]
+fn test_native_workspace_is_stable_and_separate_from_dsh_config() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = NativeDsh::new(dir.path()).unwrap();
+    let path = host.describe(false).workspace_directory.unwrap();
+    assert!(path.is_dir());
+    assert_eq!(
+        path,
+        dir.path().canonicalize().unwrap().join("workspaces/Skerry")
+    );
+    assert_eq!(host.describe(false).workspace_directory, Some(path));
+    assert!(!dir.path().join("sessions").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn test_native_workspace_refuses_redirect_without_disabling_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let external = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(external.path(), dir.path().join("workspaces")).unwrap();
+    let host = NativeDsh::new(dir.path()).unwrap();
+    assert!(host.describe(false).workspace_directory.is_none());
+    assert!(!external.path().join("Skerry").exists());
+}
