@@ -59,11 +59,9 @@ impl TaskService {
         &self,
         request: TaskCreateRequest,
     ) -> Result<TaskWriteResponse, SkerryError> {
-        validate_create_request(&request)?;
-        match request.kind {
-            TaskKind::Short => self.create_short_task(request).await,
-            TaskKind::Long => self.create_long_task(request).await,
-        }
+        let id = Uuid::new_v4();
+        let (path, document) = self.new_document(id, request)?;
+        self.persist_document(&path, document, id).await
     }
 
     pub async fn list_tasks(&self, query: TaskQuery) -> Result<TaskListResponse, SkerryError> {
@@ -99,27 +97,7 @@ impl TaskService {
             request.task_id,
             request.expected_version,
             move |document, now, next_revision| {
-                let node = document
-                    .node_mut(request.task_id)
-                    .ok_or_else(|| SkerryError::TaskNotFound(request.task_id.to_string()))?;
-                if let Some(title) = request.patch.title {
-                    node.title = title.trim().to_string();
-                }
-                if let Some(description) = request.patch.description {
-                    node.description = description;
-                }
-                if let Some(start_date) = request.patch.start_date {
-                    node.start_date = start_date;
-                }
-                if let Some(end_date) = request.patch.end_date {
-                    node.end_date = end_date;
-                }
-                if let Some(importance) = request.patch.importance {
-                    node.importance = importance;
-                }
-                node.updated_at = now;
-                node.revision = next_revision;
-                node.validate().map_err(SkerryError::TaskValidation)
+                apply_field_patch(document, request.task_id, request.patch, now, next_revision)
             },
         )
         .await
@@ -264,43 +242,22 @@ impl TaskService {
             request.parent_id,
             request.expected_version,
             move |document, now, next_revision| {
-                let parent = document
-                    .node(request.parent_id)
-                    .cloned()
-                    .ok_or_else(|| SkerryError::TaskNotFound(request.parent_id.to_string()))?;
-                if parent.kind != TaskKind::Long {
-                    return Err(SkerryError::TaskValidation(
-                        "只有长期任务可以添加子任务".to_string(),
-                    ));
-                }
-                let position = document
-                    .tasks
-                    .iter()
-                    .filter(|node| node.parent_id == Some(parent.id))
-                    .count() as i32;
-                let node = TaskNode {
-                    id: Uuid::new_v4(),
-                    root_id: parent.root_id,
-                    parent_id: Some(parent.id),
+                let fields = TaskCreateRequest {
                     kind: TaskKind::Long,
-                    role: TaskRole::Subtask,
-                    title: request.title.trim().to_string(),
+                    title: request.title,
                     description: request.description,
                     start_date: request.start_date,
                     end_date: request.end_date,
                     importance: request.importance,
-                    status: TaskStatus::Planned,
-                    position,
-                    closure_note: None,
-                    closed_at: None,
-                    created_at: now,
-                    updated_at: now,
-                    revision: next_revision,
-                    archived_at: None,
                 };
-                node.validate().map_err(SkerryError::TaskValidation)?;
-                document.tasks.push(node);
-                Ok(())
+                append_subtask(
+                    document,
+                    request.parent_id,
+                    Uuid::new_v4(),
+                    fields,
+                    now,
+                    next_revision,
+                )
             },
         )
         .await
@@ -379,40 +336,18 @@ impl TaskService {
             request.task_id,
             request.expected_version,
             move |document, now, next_revision| {
-                let node = document
-                    .node(request.task_id)
-                    .cloned()
-                    .ok_or_else(|| SkerryError::TaskNotFound(request.task_id.to_string()))?;
-                if node.kind != TaskKind::Long {
-                    return Err(SkerryError::TaskValidation(
-                        "短期待办不支持进展记录".to_string(),
-                    ));
-                }
-                let note = request.note.trim().to_string();
-                if note.is_empty() || note.chars().count() > 10_000 {
-                    return Err(SkerryError::TaskValidation(
-                        "进展说明必须为 1–10000 个字符".to_string(),
-                    ));
-                }
-                if request.percent_after.is_some_and(|percent| percent > 100) {
-                    return Err(SkerryError::TaskValidation(
-                        "进度百分比必须在 0–100 之间".to_string(),
-                    ));
-                }
-                document.progress.push(ProgressEntry {
-                    id: Uuid::new_v4(),
-                    root_id: node.root_id,
-                    task_id: node.id,
-                    recorded_at: now,
-                    note,
-                    percent_after: request.percent_after,
-                    created_at: now,
-                });
-                if let Some(node) = document.node_mut(request.task_id) {
-                    node.updated_at = now;
-                    node.revision = next_revision;
-                }
-                Ok(())
+                append_progress(
+                    document,
+                    ProgressDraft {
+                        id: Uuid::new_v4(),
+                        task_id: request.task_id,
+                        note: request.note,
+                        percent_after: request.percent_after,
+                        recorded_at: now,
+                    },
+                    now,
+                    next_revision,
+                )
             },
         )
         .await
@@ -477,79 +412,32 @@ impl TaskService {
             .await
     }
 
-    async fn create_short_task(
+    pub(crate) fn new_document(
         &self,
+        id: Uuid,
         request: TaskCreateRequest,
-    ) -> Result<TaskWriteResponse, SkerryError> {
-        let storage_month = self.clock.storage_month();
-        let id = Uuid::new_v4();
-        let path = format!("db:short:{id}");
-        let now = self.clock.now_utc();
-        let document = TaskDocument {
-            document_kind: TaskDocumentKind::ShortMonth,
-            storage_month: Some(storage_month),
-            revision: 1,
-            tasks: vec![TaskNode {
-                id,
-                root_id: id,
-                parent_id: None,
-                kind: TaskKind::Short,
-                role: TaskRole::Root,
-                title: request.title.trim().to_string(),
-                description: request.description,
-                start_date: request.start_date,
-                end_date: request.end_date,
-                importance: request.importance,
-                status: TaskStatus::Open,
-                position: 0,
-                closure_note: None,
-                closed_at: None,
-                created_at: now,
-                updated_at: now,
-                revision: 1,
-                archived_at: None,
-            }],
-            progress: Vec::new(),
-            audit: Vec::new(),
+    ) -> Result<(String, TaskDocument), SkerryError> {
+        validate_create_request(&request)?;
+        let path = format!("db:{}:{id}", request.kind.as_str());
+        let (document_kind, storage_month) = match request.kind {
+            TaskKind::Short => (
+                TaskDocumentKind::ShortMonth,
+                Some(self.clock.storage_month()),
+            ),
+            TaskKind::Long => (TaskDocumentKind::LongTask, None),
         };
-        self.persist_document(&path, document, id).await
-    }
-
-    async fn create_long_task(
-        &self,
-        request: TaskCreateRequest,
-    ) -> Result<TaskWriteResponse, SkerryError> {
-        let id = Uuid::new_v4();
-        let path = format!("db:long:{id}");
-        let now = self.clock.now_utc();
-        let document = TaskDocument {
-            document_kind: TaskDocumentKind::LongTask,
-            storage_month: None,
-            revision: 1,
-            tasks: vec![TaskNode {
-                id,
-                root_id: id,
-                parent_id: None,
-                kind: TaskKind::Long,
-                role: TaskRole::Root,
-                title: request.title.trim().to_string(),
-                description: request.description,
-                start_date: request.start_date,
-                end_date: request.end_date,
-                importance: request.importance,
-                status: TaskStatus::Planned,
-                position: 0,
-                closure_note: None,
-                closed_at: None,
-                created_at: now,
-                updated_at: now,
+        let node = new_task_node(id, request, None, self.clock.now_utc(), 1);
+        Ok((
+            path,
+            TaskDocument {
+                document_kind,
+                storage_month,
                 revision: 1,
-                archived_at: None,
-            }],
-            progress: Vec::new(),
-            audit: Vec::new(),
-        };
-        self.persist_document(&path, document, id).await
+                tasks: vec![node],
+                progress: vec![],
+                audit: vec![],
+            },
+        ))
     }
 
     async fn mutate_document<F>(
@@ -612,6 +500,9 @@ impl TaskService {
     }
 
     fn path_lock(&self, path: &str) -> Result<Arc<AsyncMutex<()>>, SkerryError> {
+        self.aggregate_lock(&hex::encode(Sha256::digest(path.as_bytes())))
+    }
+    pub(crate) fn aggregate_lock(&self, path: &str) -> Result<Arc<AsyncMutex<()>>, SkerryError> {
         let mut locks = self
             .path_locks
             .lock()
@@ -624,6 +515,150 @@ impl TaskService {
         locks.insert(path.to_string(), Arc::downgrade(&lock));
         Ok(lock)
     }
+}
+
+fn new_task_node(
+    id: Uuid,
+    request: TaskCreateRequest,
+    parent: Option<(&TaskNode, i32)>,
+    now: DateTime<Utc>,
+    revision: i64,
+) -> TaskNode {
+    let (root_id, parent_id, role, position) = match parent {
+        Some((node, index)) => (node.root_id, Some(node.id), TaskRole::Subtask, index),
+        None => (id, None, TaskRole::Root, 0),
+    };
+    let status = match request.kind {
+        TaskKind::Short => TaskStatus::Open,
+        TaskKind::Long => TaskStatus::Planned,
+    };
+    TaskNode {
+        id,
+        root_id,
+        parent_id,
+        kind: request.kind,
+        role,
+        title: request.title.trim().to_string(),
+        description: request.description,
+        start_date: request.start_date,
+        end_date: request.end_date,
+        importance: request.importance,
+        status,
+        position,
+        closure_note: None,
+        closed_at: None,
+        created_at: now,
+        updated_at: now,
+        revision,
+        archived_at: None,
+    }
+}
+
+pub(crate) fn append_subtask(
+    document: &mut TaskDocument,
+    parent_id: Uuid,
+    id: Uuid,
+    request: TaskCreateRequest,
+    now: DateTime<Utc>,
+    revision: i64,
+) -> Result<(), SkerryError> {
+    let parent = document
+        .node(parent_id)
+        .ok_or_else(|| SkerryError::TaskNotFound(parent_id.to_string()))?;
+    if parent.kind != TaskKind::Long || request.kind != TaskKind::Long {
+        return Err(SkerryError::TaskValidation(
+            "只有长期任务可以添加子任务".to_string(),
+        ));
+    }
+    let position = document
+        .tasks
+        .iter()
+        .filter(|node| node.parent_id == Some(parent_id))
+        .count() as i32;
+    let node = new_task_node(id, request, Some((parent, position)), now, revision);
+    node.validate().map_err(SkerryError::TaskValidation)?;
+    document.tasks.push(node);
+    Ok(())
+}
+
+pub(crate) struct ProgressDraft {
+    pub id: Uuid,
+    pub task_id: Uuid,
+    pub note: String,
+    pub percent_after: Option<u8>,
+    pub recorded_at: DateTime<Utc>,
+}
+
+pub(crate) fn append_progress(
+    document: &mut TaskDocument,
+    draft: ProgressDraft,
+    now: DateTime<Utc>,
+    next_revision: i64,
+) -> Result<(), SkerryError> {
+    let node = document
+        .node(draft.task_id)
+        .cloned()
+        .ok_or_else(|| SkerryError::TaskNotFound(draft.task_id.to_string()))?;
+    if node.kind != TaskKind::Long {
+        return Err(SkerryError::TaskValidation(
+            "短期待办不支持进展记录".to_string(),
+        ));
+    }
+    let note = draft.note.trim().to_string();
+    if note.is_empty() || note.chars().count() > 10_000 {
+        return Err(SkerryError::TaskValidation(
+            "进展说明必须为 1–10000 个字符".to_string(),
+        ));
+    }
+    if draft.percent_after.is_some_and(|percent| percent > 100) {
+        return Err(SkerryError::TaskValidation(
+            "进度百分比必须在 0–100 之间".to_string(),
+        ));
+    }
+    document.progress.push(ProgressEntry {
+        id: draft.id,
+        root_id: node.root_id,
+        task_id: node.id,
+        recorded_at: draft.recorded_at,
+        note,
+        percent_after: draft.percent_after,
+        created_at: now,
+    });
+    if let Some(node) = document.node_mut(draft.task_id) {
+        node.updated_at = now;
+        node.revision = next_revision;
+    }
+    Ok(())
+}
+
+pub(crate) fn apply_field_patch(
+    document: &mut TaskDocument,
+    task_id: Uuid,
+    patch: TaskPatch,
+    now: DateTime<Utc>,
+    next_revision: i64,
+) -> Result<(), SkerryError> {
+    let node = document
+        .node_mut(task_id)
+        .ok_or_else(|| SkerryError::TaskNotFound(task_id.to_string()))?;
+    if let Some(title) = patch.title {
+        node.title = title.trim().to_string();
+    }
+    if let Some(description) = patch.description {
+        node.description = description;
+    }
+    if let Some(start_date) = patch.start_date {
+        node.start_date = start_date;
+    }
+    if let Some(end_date) = patch.end_date {
+        node.end_date = end_date;
+    }
+    if let Some(importance) = patch.importance {
+        node.importance = importance;
+    }
+    node.updated_at = now;
+    node.revision = next_revision;
+    node.validate().map_err(SkerryError::TaskValidation)
 }
 
 fn validate_create_request(request: &TaskCreateRequest) -> Result<(), SkerryError> {
@@ -732,7 +767,7 @@ fn verify_version(expected: &DocumentVersion, actual: &DocumentVersion) -> Resul
     )))
 }
 
-fn version_token(path: &str, revision: i64) -> String {
+pub(crate) fn version_token(path: &str, revision: i64) -> String {
     format!(
         "sha256:{}",
         hex::encode(Sha256::digest(format!("{path}:{revision}").as_bytes()))

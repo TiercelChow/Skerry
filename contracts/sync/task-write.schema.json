@@ -1,0 +1,391 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:skerry:sync:task-fields:v2",
+  "title": "Task field updates and creation of tasks, subtasks and progress entries",
+  "definitions": {
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dataset_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "generation": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "dataset_id",
+        "generation"
+      ]
+    },
+    "entity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "task_document",
+            "task",
+            "task_progress",
+            "task_audit"
+          ]
+        },
+        "entity_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "deleted": {
+          "type": "boolean"
+        },
+        "payload": {
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "entity_id",
+        "revision",
+        "deleted",
+        "payload"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "deleted": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "payload": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "command": {
+      "title": "Skerry sync command v2 (foundation)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operation_id",
+        "kind",
+        "entity_id",
+        "aggregate_id",
+        "base",
+        "depends_on",
+        "preconditions",
+        "patch",
+        "client_time"
+      ],
+      "properties": {
+        "operation_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "kind": {
+          "enum": [
+            "memo.create",
+            "memo.update",
+            "memo.delete",
+            "task.create",
+            "task.update",
+            "task.set_status",
+            "task.move",
+            "task.archive",
+            "task.delete",
+            "task.add_subtask",
+            "task.add_progress",
+            "attachment.attach",
+            "attachment.detach",
+            "reader.book.update",
+            "reader.book.remove",
+            "reader.bookmark.create",
+            "reader.bookmark.update",
+            "reader.bookmark.delete",
+            "reader.position.record"
+          ]
+        },
+        "entity_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "aggregate_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "base": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "server_revision"
+              ],
+              "properties": {
+                "server_revision": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "operation_id"
+              ],
+              "properties": {
+                "operation_id": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                  "not": {
+                    "const": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "depends_on": {
+          "type": "array",
+          "maxItems": 100,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "not": {
+              "const": "00000000-0000-0000-0000-000000000000"
+            }
+          }
+        },
+        "preconditions": {
+          "type": "object"
+        },
+        "patch": {
+          "type": "object"
+        },
+        "client_time": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "status": {
+          "const": "accepted"
+        },
+        "server_seq": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*$"
+        },
+        "server_revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "transaction_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "canonical_changes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100000,
+          "items": {
+            "$ref": "#/definitions/entity"
+          }
+        },
+        "result": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "operation_id",
+        "status",
+        "server_seq",
+        "server_revision",
+        "transaction_id",
+        "canonical_changes",
+        "result"
+      ]
+    },
+    "pushResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "status": {
+          "enum": [
+            "accepted",
+            "conflict",
+            "rejected",
+            "deferred",
+            "unsupported"
+          ]
+        },
+        "receipt": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/receipt"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error_code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "operation_id",
+        "status",
+        "receipt",
+        "error_code",
+        "message"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "accepted"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "receipt": {
+                "$ref": "#/definitions/receipt"
+              },
+              "error_code": {
+                "type": "null"
+              },
+              "message": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "receipt": {
+                "type": "null"
+              },
+              "error_code": {
+                "type": "string",
+                "minLength": 1
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "pushRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "protocol": {
+          "const": 2
+        },
+        "identity": {
+          "$ref": "#/definitions/identity"
+        },
+        "device_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "operations": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/definitions/command"
+          }
+        }
+      },
+      "required": [
+        "protocol",
+        "identity",
+        "device_id",
+        "operations"
+      ]
+    },
+    "pushResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "identity": {
+          "$ref": "#/definitions/identity"
+        },
+        "results": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/definitions/pushResult"
+          }
+        }
+      },
+      "required": [
+        "identity",
+        "results"
+      ]
+    }
+  }
+}

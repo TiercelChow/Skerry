@@ -1,0 +1,80 @@
+{
+  "date": "2026-12-12",
+  "stage": "B2 local task query parity; UI and automatic synchronization remain inactive",
+  "server_evidence": "../2026-12-12-sync-task-create/verification.json",
+  "server_sync_sources_unchanged": true,
+  "repository_heads_at_recording": {
+    "server": "ace99495ecd8fe4d9e910ccf801e6ee4b24669b4",
+    "app": "3a881319ee459a7df83c71f4eb1e7cb54b92e779"
+  },
+  "checks": {
+    "app": {
+      "shared": 289,
+      "renderer": 48,
+      "portable": 316,
+      "total": 653
+    },
+    "client_sync_tests_in_shared": 48,
+    "additional_loopback_test": 1,
+    "loopback_comparisons": {
+      "list_tasks": 6,
+      "get_task_calendar": 1,
+      "fields": [
+        "id",
+        "status",
+        "progress_percent",
+        "completed_leaf_count",
+        "effective_leaf_count",
+        "order",
+        "list.next_cursor"
+      ]
+    },
+    "arkts": {
+      "files": 8,
+      "errors": 0,
+      "sdk_warnings": 16
+    },
+    "contract_files": 5,
+    "generated_copies_equal": true,
+    "device_runtime_validation": false,
+    "user_data_touched": false,
+    "installed": false
+  },
+  "app_source_sha256": {
+    "crossplatform/scripts/prepare-ui.mjs": "05e7803949f4d8a69b0dfcb5c3d8d94ee40c3bd3c4823ca56a07ae15c8480468",
+    "crossplatform/scripts/sync-ui.mjs": "2d62ad3df3c3fb079d8dd7f4ff720319378634391d729c916d0386b472a2b9e1",
+    "crossplatform/tests/ui-source.test.mjs": "3c66d3427bedcaf08fbb86ebd07dea8c347a8ab3eb0c22dc4b74118eadffaf71",
+    "entry/src/main/ets/data/sync/SyncFeedClient.ets": "a34a328133baced5e09e4b654c4f242bc7bc4f68e8df53a91ff48c20f6e5ec62",
+    "entry/src/main/ets/data/sync/SyncLocalStore.ets": "d5ed868a01cf24b4686b0f82c7bdc2bcb875b99966fa39d5642cae4f43308985",
+    "entry/src/main/ets/data/sync/SyncNetworkAdapter.ets": "4d9931d0cf9f81a0588e0896559f7f552a8e5f6f6093a1f0bd8c7975896e6880",
+    "entry/src/main/ets/data/sync/SyncProtocol.ets": "b54665b9e8d887744ecf66cc2fb7289b384030e7ce7970884f5a80510ddf3c2c",
+    "entry/src/main/ets/data/sync/SyncPushClient.ets": "d14dbb862a74d44a1a0aad1ed7735504febc9cce938074509a63f3797260d3b4",
+    "entry/src/main/ets/data/sync/SyncRdbAdapter.ets": "8ab6ccd5cb81c3cc36552930722d39f289196e13896545c6bd250ff31a567074",
+    "entry/src/main/ets/data/sync/SyncTaskQueries.ets": "f8e388551916b0ee5318e9a684612191da80b109c2fa60bb83197d4ec0a5c888",
+    "entry/src/main/ets/data/sync/SyncTaskRepository.ets": "6e2a3c5661122ccdf61e04a5badbad2db9f72080b854ace5bbaa2bac7547baab",
+    "scripts/sync-local-store.test.mjs": "36038367faea203abcee8653a5cf8ddc51a03296938b253883976b7d604334c8",
+    "scripts/sync-protocol-contracts.mjs": "d07c576bbcef2cf51c35f77ef8fcb9edcaae4a6bc460bc51140262f4c3a3dfae",
+    "shared-sync/contracts/canonical-vectors.json": "3d8110578c796fba9a12b146e2e9651063bd55d712304f5ad08b4d63b7dfb4e8",
+    "shared-sync/contracts/command.schema.json": "fa4e698064572cc0344d7c8e3b6e407e1f3e6b3f1733d2dc179b4e0d8f572176",
+    "shared-sync/contracts/task-create-vectors.json": "b89a1a4ad97dc336b4a81d78981da26bd87689db5ab4e930477a16a7bda4992b",
+    "shared-sync/contracts/task-feed.schema.json": "ca2916b818805f40ff91c41b870daaf1cb844fe53346ccb1ab3ac5d0342f3a9e",
+    "shared-sync/contracts/task-write.schema.json": "5478c0efd2f1688f3ecdfb5da8846d295f249f9084a9508fef93b44090a55a6e"
+  },
+  "artifact_sha256": {
+    "crossplatform/app/.arkui-x/android/app/build/outputs/apk/release/app-release.apk": "15cccdbb897565de52a6561ebd2d6bafbf8c31883309411e84738068cb31ecff",
+    "entry/build/default/outputs/default/entry-default-signed.hap": "a2a8cee280ec37c6cb724b5069bb2074f30fd62ea6ac1635a5776873f765bbcb",
+    "entry/build/default/outputs/default/entry-default-unsigned.hap": "47f35d5707a96c1ade139606f013ba6c70768007d30654c0b9d726bc256e387b"
+  },
+  "ios_simulator_bundle_manifest_sha256": "6a8925cce639803e69d017c50dd88f75aba9da94034ba85871f518f9fccca6a5",
+  "log_sha256": {
+    "android-build.log": "5a8c398e47d8930910b70f8968ae3d5907b6cbd0b7dbbb36632d754fa694d8bd",
+    "app-tests.log": "24ee4decdfa583fd88f7eeb9ce42382c40c204de8e3bdbf86e85f2936d05290f",
+    "arkts.log": "6ee8dfd69b2e6426482c6ce152e62c4573cdafd258770ad34896305386b621c8",
+    "harmony-build.log": "e2135e89e60c6d452d1d80099c7239cbd34eea43c5ad97e7214c57b1db29c48d",
+    "ios-build.log": "4be7aa78b0b877bfc6150a83679f1f0c1614438508fe7dfe9db9755d44e3d987",
+    "loopback.log": "f53a73ed584e6e20ec30a4e0f1adc8bd7ad2e8a6988a453844c613be277a88f1",
+    "portable-tests.log": "c133c47b3f65e3c8789af7da35fa653da6c58319bc8b3d7c8fc07e33cc4bedc2",
+    "progress-red.log": "8ecee02bf74948c8584e17a6fbb1bc5465bef232b0c259820e21d7678b76834a",
+    "sync-ui.log": "f0e789350303699f5428255453e0780e7289f8aeb48eac81a51f38aa7c987070"
+  }
+}

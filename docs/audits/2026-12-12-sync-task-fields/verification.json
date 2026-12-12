@@ -1,0 +1,172 @@
+{
+  "date": "2026-12-12",
+  "stage": "B1 task field upload capability; full task writes and business activation pending",
+  "advertised_capabilities": [
+    "tasks_text_feed",
+    "frozen_bootstrap",
+    "operation_receipts",
+    "task_field_updates"
+  ],
+  "checks": {
+    "server": {
+      "passed": 484,
+      "failed": 0,
+      "ignored": 2
+    },
+    "app": {
+      "shared": 272,
+      "renderer": 48,
+      "portable": 316,
+      "total": 636
+    },
+    "new_server_http_tests": 6,
+    "client_sync_tests": 31,
+    "arkts": {
+      "checked_files": 6,
+      "errors": 0,
+      "sdk_warnings": 16
+    },
+    "clippy": "all-targets -D warnings: passed",
+    "contract_files": 4,
+    "generated_copies_equal": true,
+    "device_runtime_validation": false,
+    "user_data_touched": false,
+    "installed": false
+  },
+  "coverage": [
+    "v1 and sync use the same aggregate lock and field validation",
+    "receipt replay and operation ID reuse rejection",
+    "independent field merge, same-field conflict and invalid-date rejection",
+    "business/log/receipt rollback",
+    "operation dependency bases and mixed batches",
+    "valid Chinese upload batch larger than 64 KiB",
+    "receipt/base/projection atomic confirmation",
+    "late receipts preserve newer server bases and subsequent local edits",
+    "lost response recovery by original receipt lookup",
+    "unknown outcome resends the original immutable operation",
+    "conflict isolation and persistent fair upload windows across restart"
+  ],
+  "scope_notes": [
+    "Only task.update field writes are supported; task creation, status/tree/progress and attachments remain pending.",
+    "Neither read nor upload coordinator is called by startup or business pages. Existing offline read-only restrictions remain active.",
+    "Tests use isolated temporary SQLite and mocked network/platform boundaries; server HTTP tests use the real router.",
+    "Source checks and builds exclude unrelated local signing, branding and frontend changes from implementation scope.",
+    "Existing widefold test setup moved before test registration to avoid premature async cleanup; application layout unchanged.",
+    "SDK warnings concern exceptions and the existing INTERNET permission.",
+    "No server restart, device installation, user-data migration or remote push was performed."
+  ],
+  "source_sha256": {
+    "server:backend/src/api/handlers/sync.rs": "c54f2ba9b4e195bdd6861ca5d4a0d1092d4ce268668a6632df1f1e695e742f86",
+    "server:backend/src/api/handlers/sync_tests.rs": "da84efb222222ce7e95176c50fd918653fd4088fb4881f6ef02f1ad2210fb37d",
+    "server:backend/src/core/tasks/mod.rs": "e6e1726c582a19eb9d2e6fa9d0a26b2834265f708a20b1d4c8310d7d2d8e62b6",
+    "server:backend/src/core/tasks/service.rs": "e399bed6fee5fc6f0ad350f5b62738304d216c9d03bf44f6d45adb506fd715e4",
+    "server:backend/src/core/tasks/sync.rs": "d43062b46d9dd8882db2914e6e558af2e94767c0e9d5fbaee7fec87148007c1f",
+    "server:backend/src/infra/sync_feed.rs": "efbd42d421b45f2a5ebd3c6081e98e71c58824c0e3aad61d9e70290d362b3abb",
+    "server:backend/src/infra/task_index_store.rs": "6f25efd23944f0d1cf4b7d19fee0b466b104b7ea5ca2a2ec0657433ab7de71c0",
+    "server:backend/src/infra/sync_store.rs": "a096bf1f34a02fb89d359b4c193d5967b6981472364023ff847cfdee91dd4e87",
+    "server:backend/src/models/mod.rs": "391b644d81940eba55dcaf346c3831c7ee058f53a948af4baf25453587a65be2",
+    "server:backend/src/models/sync.rs": "a81807f290645ff48009d15e8575e52d2dd59c28f9e5a07401879eb1e299375f",
+    "server:backend/src/models/sync_write.rs": "0a08e5301571c2f5f3a468e68608d8e7bf1400a5debdefc3d9eddba2b8fb8336",
+    "server:contracts/sync/command.schema.json": "fa4e698064572cc0344d7c8e3b6e407e1f3e6b3f1733d2dc179b4e0d8f572176",
+    "server:contracts/sync/canonical-vectors.json": "3d8110578c796fba9a12b146e2e9651063bd55d712304f5ad08b4d63b7dfb4e8",
+    "server:contracts/sync/task-feed.schema.json": "3a2fb47511ddb851b443c0240812c62c817558e0787c8c349b40507f6fb70b8d",
+    "server:contracts/sync/task-write.schema.json": "81977b0c53b090fe769ed28d4a63417b5db999e303333669bca7063b4661f665",
+    "app:scripts/sync-local-store.test.mjs": "849472c20a2a1aa6339ed4752fdc804c9441032eb8bdac5efcc0650eede4ccc1",
+    "app:scripts/sync-protocol-contracts.mjs": "035155b099eae47393d190501ee9545dbde98696e2bdb2d6608d14c52f38b45b",
+    "app:scripts/widefold-layout.test.mjs": "a2863910b2579ee0cb7d9e31d8f5509953b3843a9b2ab304340e23b5eb5b4b5a",
+    "app:crossplatform/scripts/sync-ui.mjs": "af069ff8a378c7d1441949127c9ef254faa26a077083d4b9447f2a69dfdfebec",
+    "app:crossplatform/scripts/prepare-ui.mjs": "6eaf59adff76d401330eaf64e28f8c86e10f02c5f3842a523dee7ed31f642ab8",
+    "app:crossplatform/tests/ui-source.test.mjs": "f280c74e6efa460ef52dba04c505be9c3687abf4adb131a16d5a6125bd3e7e21",
+    "app:entry/src/main/ets/data/sync/SyncFeedClient.ets": "17a4a2c6b498aef41e01f06e8745bec01e5c057566c45e1c898fa3345a1b644c",
+    "app:entry/src/main/ets/data/sync/SyncLocalStore.ets": "eb253b19c435cf643152cdc91df83b5fc4a7782c6535198bd4ccbc18f32160fc",
+    "app:entry/src/main/ets/data/sync/SyncNetworkAdapter.ets": "4d9931d0cf9f81a0588e0896559f7f552a8e5f6f6093a1f0bd8c7975896e6880",
+    "app:entry/src/main/ets/data/sync/SyncProtocol.ets": "b54665b9e8d887744ecf66cc2fb7289b384030e7ce7970884f5a80510ddf3c2c",
+    "app:entry/src/main/ets/data/sync/SyncPushClient.ets": "4425fa62fb6908d86710fd3b500f3f3d486e6a8c2a042c54a6119472a6bf9304",
+    "app:entry/src/main/ets/data/sync/SyncRdbAdapter.ets": "8ab6ccd5cb81c3cc36552930722d39f289196e13896545c6bd250ff31a567074",
+    "app:shared-sync/contracts/canonical-vectors.json": "3d8110578c796fba9a12b146e2e9651063bd55d712304f5ad08b4d63b7dfb4e8",
+    "app:shared-sync/contracts/command.schema.json": "fa4e698064572cc0344d7c8e3b6e407e1f3e6b3f1733d2dc179b4e0d8f572176",
+    "app:shared-sync/contracts/task-feed.schema.json": "3a2fb47511ddb851b443c0240812c62c817558e0787c8c349b40507f6fb70b8d",
+    "app:shared-sync/contracts/task-write.schema.json": "81977b0c53b090fe769ed28d4a63417b5db999e303333669bca7063b4661f665"
+  },
+  "generated_copy_sha256": {
+    "crossplatform/app/entry/src/main/ets/data/sync/SyncPushClient.ets": "4425fa62fb6908d86710fd3b500f3f3d486e6a8c2a042c54a6119472a6bf9304",
+    "crossplatform/app/entry/src/main/ets/data/sync/SyncRdbAdapter.ets": "8ab6ccd5cb81c3cc36552930722d39f289196e13896545c6bd250ff31a567074",
+    "crossplatform/app/entry/src/main/ets/data/sync/SyncFeedClient.ets": "17a4a2c6b498aef41e01f06e8745bec01e5c057566c45e1c898fa3345a1b644c",
+    "crossplatform/app/entry/src/main/ets/data/sync/SyncLocalStore.ets": "eb253b19c435cf643152cdc91df83b5fc4a7782c6535198bd4ccbc18f32160fc",
+    "crossplatform/app/entry/src/main/ets/data/sync/SyncNetworkAdapter.ets": "4d9931d0cf9f81a0588e0896559f7f552a8e5f6f6093a1f0bd8c7975896e6880",
+    "crossplatform/app/entry/src/main/ets/data/sync/SyncProtocol.ets": "b54665b9e8d887744ecf66cc2fb7289b384030e7ce7970884f5a80510ddf3c2c"
+  },
+  "artifacts": {
+    "entry/build/default/outputs/default/entry-default-signed.hap": {
+      "sha256": "f50b7a49ed652855b9258f9836e757ca36ea79e98f66a6810923ad8ac77d5a88",
+      "bytes": 13021445
+    },
+    "crossplatform/app/.arkui-x/android/app/build/outputs/apk/release/app-release.apk": {
+      "sha256": "15cccdbb897565de52a6561ebd2d6bafbf8c31883309411e84738068cb31ecff",
+      "bytes": 105353384
+    },
+    "crossplatform/app/.arkui-x/ios/build/outputs/app/app.app": {
+      "file_manifest_sha256": "36b30599dc98b35a563a8f313353a5e35a31bd05159a005de474a058966ccf75",
+      "platform": "iOS Simulator",
+      "signed": false
+    }
+  },
+  "logs": {
+    "server-red.log": {
+      "path": "/tmp/skerry-sync-write/server-red.log",
+      "sha256": "0df2501cb7d6085e589cc79887fcffb0956e6ef9be3ee8a8516d18ce71340a10"
+    },
+    "server-full.log": {
+      "path": "/tmp/skerry-sync-write/server-full.log",
+      "sha256": "2e51f69a9d29b27eda1c3d23dd837b0220e8723bf312879178de8cf9adcdd23b"
+    },
+    "server-clippy.log": {
+      "path": "/tmp/skerry-sync-write/server-clippy.log",
+      "sha256": "a42421267d3e80f77783402f767e4d005f54206c2ef9b704e56a4baa41292e15"
+    },
+    "client-receipt-red.log": {
+      "path": "/tmp/skerry-sync-write/client-receipt-red.log",
+      "sha256": "0be5b60a6fd56b344458e241d9d16321279938a793a7d527078ec89c4ecf265f"
+    },
+    "client-window-red.log": {
+      "path": "/tmp/skerry-sync-write/client-window-red.log",
+      "sha256": "4a83cb50a90f78aa2e33685c252ddc86817318203288dff36d6ed259bd939369"
+    },
+    "client-upload-green.log": {
+      "path": "/tmp/skerry-sync-write/client-upload-green.log",
+      "sha256": "caa8c8a60e667c70322477626bd5ecfcada2ccd0015e3a31fb6c649fc55ef949"
+    },
+    "app-tests.log": {
+      "path": "/tmp/skerry-sync-write/app-tests.log",
+      "sha256": "8010b526eee9399481550ca7d3db0c0fc323201b94c2e08354ebb82c575de68b"
+    },
+    "portable-tests.log": {
+      "path": "/tmp/skerry-sync-write/portable-tests.log",
+      "sha256": "2d21dc1dfb86f25b16002d5de12cc012945cd97da9b87a277275c902ea547e3f"
+    },
+    "arkts.log": {
+      "path": "/tmp/skerry-sync-write/arkts.log",
+      "sha256": "77cb602d3ffc738217a43bc5fe051fe37805fbda4616ddf4889d06aba4b3a233"
+    },
+    "harmony-build.log": {
+      "path": "/tmp/skerry-sync-write/harmony-build.log",
+      "sha256": "cf25a55083ec3d90c6dbba816061b65a8f3b85846285896e816e9bc677007cdf"
+    },
+    "android-build.log": {
+      "path": "/tmp/skerry-sync-write/android-build.log",
+      "sha256": "5e80cb840943698e359c589536ad46dedc081bf7d085c94dc5642c51e1bf4a63"
+    },
+    "ios-build.log": {
+      "path": "/tmp/skerry-sync-write/ios-build.log",
+      "sha256": "1700120eba67d7917cf3fc287f349f553c8e61983d51051fafca2e5b8d4a5fc3"
+    }
+  },
+  "sync_base_commits": {
+    "server": "7a0d71e",
+    "app": "3a88131"
+  },
+  "repository_heads_at_recording": {
+    "server": "74a1c0b1c47863de369e614e13ac909694469f68",
+    "app": "3a881319ee459a7df83c71f4eb1e7cb54b92e779"
+  }
+}

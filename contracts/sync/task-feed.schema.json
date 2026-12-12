@@ -89,11 +89,13 @@
             "enum": [
               "tasks_text_feed",
               "frozen_bootstrap",
-              "operation_receipts"
+              "operation_receipts",
+              "task_field_updates",
+              "task_creations"
             ]
           },
           "minItems": 3,
-          "maxItems": 3
+          "maxItems": 5
         },
         "max_page_bytes": {
           "const": 262144

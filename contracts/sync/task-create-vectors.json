@@ -1,0 +1,61 @@
+[
+  {
+    "operation_id": "12345678-1234-4678-9123-000000000011",
+    "kind": "task.create",
+    "entity_id": "12345678-1234-4678-9123-000000000001",
+    "aggregate_id": "1f19f5f90e43934906565d151e250a006e5b6ec2e4c507f3bf29b5ebcbcc0bb5",
+    "base": null,
+    "depends_on": [],
+    "preconditions": {},
+    "patch": {
+      "kind": "long",
+      "title": "准备出行",
+      "description": "",
+      "start_date": "2026-12-31",
+      "end_date": "2027-01-02",
+      "importance": "normal"
+    },
+    "client_time": "2026-12-12T02:00:00.000Z"
+  },
+  {
+    "operation_id": "12345678-1234-4678-9123-000000000012",
+    "kind": "task.add_subtask",
+    "entity_id": "12345678-1234-4678-9123-000000000002",
+    "aggregate_id": "1f19f5f90e43934906565d151e250a006e5b6ec2e4c507f3bf29b5ebcbcc0bb5",
+    "base": {
+      "operation_id": "12345678-1234-4678-9123-000000000011"
+    },
+    "depends_on": [
+      "12345678-1234-4678-9123-000000000011"
+    ],
+    "preconditions": {},
+    "patch": {
+      "parent_id": "12345678-1234-4678-9123-000000000001",
+      "title": "核对清单",
+      "description": "",
+      "start_date": "2026-12-31",
+      "end_date": "2027-01-02",
+      "importance": "normal"
+    },
+    "client_time": "2026-12-12T02:00:00.000Z"
+  },
+  {
+    "operation_id": "12345678-1234-4678-9123-000000000013",
+    "kind": "task.add_progress",
+    "entity_id": "12345678-1234-4678-9123-000000000003",
+    "aggregate_id": "1f19f5f90e43934906565d151e250a006e5b6ec2e4c507f3bf29b5ebcbcc0bb5",
+    "base": {
+      "operation_id": "12345678-1234-4678-9123-000000000012"
+    },
+    "depends_on": [
+      "12345678-1234-4678-9123-000000000012"
+    ],
+    "preconditions": {},
+    "patch": {
+      "task_id": "12345678-1234-4678-9123-000000000002",
+      "note": "已核对车票",
+      "percent_after": 50
+    },
+    "client_time": "2026-12-12T02:00:00.000Z"
+  }
+]

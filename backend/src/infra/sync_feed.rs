@@ -100,13 +100,13 @@ fn entities(
     Ok(result)
 }
 
-pub fn record_task_document(
+pub(crate) fn prepare_task_changes(
     conn: &Connection,
     path: &str,
     old: Option<(&TaskDocument, &str)>,
     new: &TaskDocument,
     version: &str,
-) -> Result<(), SkerryError> {
+) -> Result<Vec<SyncEntityChange>, SkerryError> {
     let previous = match old {
         Some((doc, hash)) => entities(path, hash, doc)?,
         None => BTreeMap::new(),
@@ -127,10 +127,9 @@ pub fn record_task_document(
         }
     }
     if changes.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let identity = identity(conn)?;
-    let aggregate_id = hash(path.as_bytes());
     for change in &mut changes {
         let head:Option<(i64,bool)>=conn.query_row("SELECT revision,deleted FROM sync_entity_heads WHERE dataset_id=?1 AND generation=?2 AND kind=?3 AND entity_id=?4",params![identity.dataset_id,identity.generation,change.kind,change.entity_id],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
         if head.is_some_and(|(_, deleted)| deleted && !change.deleted) {
@@ -149,6 +148,22 @@ pub fn record_task_document(
             None => change.revision,
         };
     }
+    Ok(changes)
+}
+
+pub fn record_task_document(
+    conn: &Connection,
+    path: &str,
+    old: Option<(&TaskDocument, &str)>,
+    new: &TaskDocument,
+    version: &str,
+) -> Result<(), SkerryError> {
+    let changes = prepare_task_changes(conn, path, old, new, version)?;
+    if changes.is_empty() {
+        return Ok(());
+    }
+    let identity = identity(conn)?;
+    let aggregate_id = hash(path.as_bytes());
     conn.execute("INSERT INTO sync_change_log(dataset_id,generation,transaction_id,device_id,operation_id,aggregate_id,changes_json,created_at) VALUES(?1,?2,?3,'server',?4,?5,?6,?7)",params![identity.dataset_id,identity.generation,uuid::Uuid::new_v4().to_string(),uuid::Uuid::new_v4().to_string(),aggregate_id,encode(&changes)?,chrono::Utc::now().to_rfc3339()])?;
     let seq = conn.last_insert_rowid();
     for c in changes {
@@ -196,7 +211,7 @@ impl SyncFeedStore {
    let exists:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM sync_feed_devices WHERE dataset_id=?1 AND generation=?2 AND device_id=?3)",params![identity.dataset_id,identity.generation,request.device_id],|r|r.get(0))?;
    if !exists&&count>=32{return Err(failure("LIMIT_EXCEEDED","同步设备数达到当前上限"));}
    c.execute("INSERT INTO sync_feed_devices(dataset_id,generation,device_id,seen_at) VALUES(?1,?2,?3,?4) ON CONFLICT(dataset_id,generation,device_id) DO UPDATE SET seen_at=excluded.seen_at",params![identity.dataset_id,identity.generation,request.device_id,chrono::Utc::now().timestamp()])?;
-   Ok(SyncHandshakeResponse{protocol:2,instance_id:instance,identity,scope_version:TASK_TEXT_SCOPE.into(),capabilities:vec!["tasks_text_feed".into(),"frozen_bootstrap".into(),"operation_receipts".into()],max_page_bytes:CHUNK})
+   Ok(SyncHandshakeResponse{protocol:2,instance_id:instance,identity,scope_version:TASK_TEXT_SCOPE.into(),capabilities:vec!["tasks_text_feed".into(),"frozen_bootstrap".into(),"operation_receipts".into(),"task_field_updates".into(),"task_creations".into()],max_page_bytes:CHUNK})
   })
     }
     fn cursor(conn: &Connection, s: &SyncSession, seq: i64) -> Result<String, SkerryError> {

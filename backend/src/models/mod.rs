@@ -24,3 +24,5 @@ pub use timeline::{
 pub mod sync;
 
 pub mod sync_feed;
+
+pub mod sync_write;

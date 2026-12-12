@@ -28,6 +28,7 @@ async fn post(app: &axum::Router, path: &str, value: Value) -> (u16, Value) {
             "/v2/sync/handshake" => Some("handshakeResponse"),
             "/v2/sync/bootstrap" => Some("bootstrapSummary"),
             "/v2/sync/pull" => Some("pullResponse"),
+            "/v2/sync/push" => Some("pushResponse"),
             p if p.starts_with("/v2/sync/bootstrap/") && p.ends_with("/release") => {
                 Some("releaseResponse")
             }
@@ -40,10 +41,12 @@ async fn post(app: &axum::Router, path: &str, value: Value) -> (u16, Value) {
     (status, value)
 }
 fn wire(name: &str, value: &Value) {
-    let schema: Value = serde_json::from_str(include_str!(
-        "../../../../contracts/sync/task-feed.schema.json"
-    ))
-    .unwrap();
+    let source = if name == "pushResponse" {
+        include_str!("../../../../contracts/sync/task-write.schema.json")
+    } else {
+        include_str!("../../../../contracts/sync/task-feed.schema.json")
+    };
+    let schema: Value = serde_json::from_str(source).unwrap();
     let schema =
         json!({"definitions":schema["definitions"],"$ref":format!("#/definitions/{name}")});
     let validator = jsonschema::JSONSchema::compile(&schema).unwrap();
@@ -290,7 +293,7 @@ async fn sync_http_large_utf8_baseline_is_frozen_and_releasable() {
         true
     );
     assert_eq!(post(&app, &release, session).await.1["released"], false);
-    let (status, error) = post(&app, "/v2/sync/push", json!({})).await;
+    let (status, error) = post(&app, "/v2/sync/selections", json!({})).await;
     assert_eq!(status, 409);
     assert_eq!(error["error_code"], "PROTOCOL_UNSUPPORTED");
 }
@@ -379,4 +382,455 @@ async fn sync_http_oversized_transactions_require_rebase_only_for_subscribed_ent
     let (status,error)=post(&app,"/v2/sync/pull",json!({"identity":hello["identity"],"device_id":device,"cursor":delta["next_cursor"],"limit":20})).await;
     assert_eq!(status, 409, "{error}");
     assert_eq!(error["error_code"], "REBASE_REQUIRED");
+}
+
+fn sync_update(hello: &Value, device: &str, original: &Value, title: &str) -> Value {
+    use sha2::{Digest, Sha256};
+    let aggregate = hex::encode(Sha256::digest(
+        original["storage_path"].as_str().unwrap().as_bytes(),
+    ));
+    json!({"protocol":2,"identity":hello["identity"],"device_id":device,"operations":[{"operation_id":uuid::Uuid::new_v4().to_string(),"kind":"task.update","entity_id":original["root"]["id"],"aggregate_id":aggregate,"base":{"server_revision":1},"depends_on":[],"preconditions":{"title":"初始任务"},"patch":{"title":title},"client_time":"2026-12-12T00:00:00Z"}]})
+}
+
+#[tokio::test]
+async fn sync_push_updates_real_task_and_replays_exactly_the_original_receipt() {
+    let (ctx, _dir, _) = crate::AppContext::for_test();
+    crate::tools::handlers::register_all_tools(&ctx.tool_registry, ctx.clone()).await;
+    let app = crate::api::router::create_router(ctx.clone());
+    let original = task(&app).await;
+    let device = uuid::Uuid::new_v4().to_string();
+    let (_, hello) = post(&app, "/v2/sync/handshake", handshake(&device)).await;
+    let request = sync_update(&hello, &device, &original, "手机修改");
+    let (status, first) = post(&app, "/v2/sync/push", request.clone()).await;
+    assert_eq!(status, 200, "{first}");
+    assert_eq!(first["results"][0]["status"], "accepted", "{first}");
+    let (_, again) = post(&app, "/v2/sync/push", request.clone()).await;
+    assert_eq!(again, first);
+    let (_, detail) = post(
+        &app,
+        "/v1/tools/call",
+        json!({"tool":"get_task","arguments":{"task_id":original["root"]["id"]}}),
+    )
+    .await;
+    assert_eq!(detail["result"]["root"]["title"], "手机修改");
+    assert_eq!(detail["result"]["document_version"]["revision"], 2);
+    let count: i64 = ctx
+        .db
+        .with_connection(|c| {
+            Ok(c.query_row("SELECT COUNT(*) FROM sync_change_log", [], |r| r.get(0))?)
+        })
+        .unwrap();
+    assert_eq!(count, 2);
+    let mut changed = request.clone();
+    changed["operations"][0]["patch"]["title"] = json!("复用编号");
+    let (_, error) = post(&app, "/v2/sync/push", changed).await;
+    assert_eq!(error["results"][0]["error_code"], "OPERATION_ID_REUSED");
+    let (_,receipts)=post(&app,"/v2/sync/receipts",json!({"identity":hello["identity"],"device_id":device,"operation_ids":[request["operations"][0]["operation_id"]]})).await;
+    assert_eq!(
+        receipts["results"][0]["receipt"],
+        first["results"][0]["receipt"]
+    );
+}
+
+#[tokio::test]
+async fn sync_push_merges_independent_fields_and_rejects_conflicts_and_invalid_dates() {
+    let (ctx, _dir, _) = crate::AppContext::for_test();
+    crate::tools::handlers::register_all_tools(&ctx.tool_registry, ctx.clone()).await;
+    let app = crate::api::router::create_router(ctx.clone());
+    let original = task(&app).await;
+    let device = uuid::Uuid::new_v4().to_string();
+    let (_, hello) = post(&app, "/v2/sync/handshake", handshake(&device)).await;
+    let (_,web)=post(&app,"/v1/tools/call",json!({"tool":"update_task","arguments":{"task_id":original["root"]["id"],"patch":{"description":"电脑描述"},"expected_version":original["document_version"]}})).await;
+    assert_eq!(web["status"], "success");
+    let request = sync_update(&hello, &device, &original, "手机标题");
+    let (_, result) = post(&app, "/v2/sync/push", request).await;
+    assert_eq!(result["results"][0]["status"], "accepted", "{result}");
+    let (_, detail) = post(
+        &app,
+        "/v1/tools/call",
+        json!({"tool":"get_task","arguments":{"task_id":original["root"]["id"]}}),
+    )
+    .await;
+    assert_eq!(detail["result"]["root"]["description"], "电脑描述");
+    assert_eq!(detail["result"]["root"]["title"], "手机标题");
+    let stale = sync_update(&hello, &device, &original, "另一标题");
+    let (_, conflict) = post(&app, "/v2/sync/push", stale).await;
+    assert_eq!(conflict["results"][0]["status"], "conflict", "{conflict}");
+    let mut bad = sync_update(&hello, &device, &original, "unused");
+    bad["operations"][0]["base"] = json!({"server_revision":3});
+    bad["operations"][0]["patch"] = json!({"start_date":"2026-12-20"});
+    bad["operations"][0]["preconditions"] = json!({"start_date":"2026-12-11"});
+    let (_, invalid) = post(&app, "/v2/sync/push", bad).await;
+    assert_eq!(invalid["results"][0]["status"], "rejected", "{invalid}");
+    let receipts: i64 = ctx
+        .db
+        .with_connection(|c| {
+            Ok(
+                c.query_row("SELECT COUNT(*) FROM sync_operation_receipts", [], |r| {
+                    r.get(0)
+                })?,
+            )
+        })
+        .unwrap();
+    assert_eq!(receipts, 1);
+}
+
+#[tokio::test]
+async fn sync_push_journal_failure_rolls_back_business_and_receipt() {
+    let (ctx, _dir, _) = crate::AppContext::for_test();
+    crate::tools::handlers::register_all_tools(&ctx.tool_registry, ctx.clone()).await;
+    let app = crate::api::router::create_router(ctx.clone());
+    let original = task(&app).await;
+    let device = uuid::Uuid::new_v4().to_string();
+    let (_, hello) = post(&app, "/v2/sync/handshake", handshake(&device)).await;
+    ctx.db.with_connection(|c|{c.execute_batch("CREATE TRIGGER sync_push_fail BEFORE INSERT ON sync_change_log BEGIN SELECT RAISE(ABORT,'injected failure'); END;")?;Ok(())}).unwrap();
+    let (_, result) = post(
+        &app,
+        "/v2/sync/push",
+        sync_update(&hello, &device, &original, "must roll back"),
+    )
+    .await;
+    assert_eq!(result["results"][0]["status"], "deferred", "{result}");
+    let (_, detail) = post(
+        &app,
+        "/v1/tools/call",
+        json!({"tool":"get_task","arguments":{"task_id":original["root"]["id"]}}),
+    )
+    .await;
+    assert_eq!(detail["result"]["root"]["title"], "初始任务");
+    let count: i64 = ctx
+        .db
+        .with_connection(|c| {
+            Ok(
+                c.query_row("SELECT COUNT(*) FROM sync_operation_receipts", [], |r| {
+                    r.get(0)
+                })?,
+            )
+        })
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[tokio::test]
+async fn sync_push_batch_preserves_dependency_bases_and_isolates_unsupported_commands() {
+    let (ctx, _dir, _) = crate::AppContext::for_test();
+    crate::tools::handlers::register_all_tools(&ctx.tool_registry, ctx.clone()).await;
+    let app = crate::api::router::create_router(ctx.clone());
+    let original = task(&app).await;
+    let device = uuid::Uuid::new_v4().to_string();
+    let (_, hello) = post(&app, "/v2/sync/handshake", handshake(&device)).await;
+    let mut batch = sync_update(&hello, &device, &original, "first");
+    let first = batch["operations"][0].clone();
+    let mut next = first.clone();
+    next["operation_id"] = json!(uuid::Uuid::new_v4().to_string());
+    next["depends_on"] = json!([first["operation_id"]]);
+    next["base"] = json!({"operation_id":first["operation_id"]});
+    next["preconditions"] = json!({"title":"first"});
+    next["patch"] = json!({"title":"second"});
+    let mut reused = first.clone();
+    reused["kind"] = json!("task.create");
+    let mut unsupported = reused.clone();
+    unsupported["kind"] = json!("task.move");
+    unsupported["operation_id"] = json!(uuid::Uuid::new_v4().to_string());
+    batch["operations"] = json!([first, next, reused, unsupported]);
+    let (status, result) = post(&app, "/v2/sync/push", batch).await;
+    assert_eq!(status, 200, "{result}");
+    assert_eq!(result["results"][0]["status"], "accepted");
+    assert_eq!(result["results"][1]["status"], "accepted", "{result}");
+    assert_eq!(result["results"][2]["error_code"], "OPERATION_ID_REUSED");
+    assert_eq!(result["results"][3]["status"], "unsupported");
+    let (_, detail) = post(
+        &app,
+        "/v1/tools/call",
+        json!({"tool":"get_task","arguments":{"task_id":original["root"]["id"]}}),
+    )
+    .await;
+    assert_eq!(detail["result"]["root"]["title"], "second");
+    assert_eq!(detail["result"]["document_version"]["revision"], 3);
+}
+
+#[tokio::test]
+async fn sync_push_and_legacy_task_writes_share_the_same_aggregate_lock() {
+    let (ctx, _dir, _) = crate::AppContext::for_test();
+    crate::tools::handlers::register_all_tools(&ctx.tool_registry, ctx.clone()).await;
+    let app = crate::api::router::create_router(ctx.clone());
+    let original = task(&app).await;
+    let device = uuid::Uuid::new_v4().to_string();
+    let (_, hello) = post(&app, "/v2/sync/handshake", handshake(&device)).await;
+    let request = sync_update(&hello, &device, &original, "phone");
+    let lock = ctx
+        .task_service
+        .aggregate_lock(request["operations"][0]["aggregate_id"].as_str().unwrap())
+        .unwrap();
+    let guard = lock.lock_owned().await;
+    let a = app.clone();
+    let sync = tokio::spawn(async move { post(&a, "/v2/sync/push", request).await });
+    let a = app.clone();
+    let web_request = json!({"tool":"update_task","arguments":{"task_id":original["root"]["id"],"patch":{"title":"web"},"expected_version":original["document_version"]}});
+    let web = tokio::spawn(async move { post(&a, "/v1/tools/call", web_request).await });
+    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    assert!(!sync.is_finished());
+    assert!(!web.is_finished());
+    drop(guard);
+    let (_, sync) = sync.await.unwrap();
+    let (_, web) = web.await.unwrap();
+    let success = usize::from(sync["results"][0]["status"] == "accepted")
+        + usize::from(web["status"] == "success");
+    assert_eq!(success, 1, "{sync} {web}");
+}
+
+#[tokio::test]
+async fn sync_push_accepts_a_valid_batch_larger_than_the_read_endpoint_body_limit() {
+    let (ctx, _dir, _) = crate::AppContext::for_test();
+    crate::tools::handlers::register_all_tools(&ctx.tool_registry, ctx.clone()).await;
+    let app = crate::api::router::create_router(ctx);
+    let original = task(&app).await;
+    let device = uuid::Uuid::new_v4().to_string();
+    let (_, hello) = post(&app, "/v2/sync/handshake", handshake(&device)).await;
+    let mut request = sync_update(&hello, &device, &original, "unused");
+    let mut op = request["operations"][0].clone();
+    op["patch"] = json!({"description":"中".repeat(10000)});
+    op["preconditions"] = json!({"description":""});
+    request["operations"] = json!([op, op, op]);
+    assert!(request.to_string().len() > 64 * 1024);
+    let (status, result) = post(&app, "/v2/sync/push", request).await;
+    assert_eq!(status, 200, "{result}");
+    assert!(
+        result["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["status"] == "accepted"),
+        "{result}"
+    );
+    assert_eq!(
+        result["results"][0]["receipt"],
+        result["results"][2]["receipt"]
+    );
+}
+
+fn creation_chain() -> Vec<Value> {
+    serde_json::from_str(include_str!(
+        "../../../../contracts/sync/task-create-vectors.json"
+    ))
+    .unwrap()
+}
+
+async fn push_operations(
+    app: &axum::Router,
+    hello: &Value,
+    device: &str,
+    ops: Vec<Value>,
+) -> Value {
+    let body =
+        json!({"protocol":2,"identity":hello["identity"],"device_id":device,"operations":ops});
+    let (status, result) = post(app, "/v2/sync/push", body).await;
+    assert_eq!(status, 200, "{result}");
+    result["results"].clone()
+}
+
+#[tokio::test]
+async fn sync_create_offline_chain_replays_once_and_reaches_v1_and_a_second_device() {
+    let (ctx, _dir, _) = crate::AppContext::for_test();
+    crate::tools::handlers::register_all_tools(&ctx.tool_registry, ctx.clone()).await;
+    let app = crate::api::router::create_router(ctx);
+    let device = uuid::Uuid::new_v4().to_string();
+    let reader = uuid::Uuid::new_v4().to_string();
+    let (_, hello) = post(&app, "/v2/sync/handshake", handshake(&device)).await;
+    post(&app, "/v2/sync/handshake", handshake(&reader)).await;
+    let (_, summary) = post(
+        &app,
+        "/v2/sync/bootstrap",
+        json!({"identity":hello["identity"],"device_id":reader}),
+    )
+    .await;
+    let ops = creation_chain();
+    let results = push_operations(&app, &hello, &device, ops.clone()).await;
+    for i in 0..3 {
+        assert_eq!(results[i]["status"], "accepted", "{results}");
+        assert_eq!(
+            results[i]["receipt"]["result"]["document_version"]["revision"],
+            i + 1
+        );
+    }
+    assert!(hello["capabilities"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("task_creations")));
+    assert_eq!(
+        results,
+        push_operations(&app, &hello, &device, ops.clone()).await
+    );
+    let (_, detail) = post(
+        &app,
+        "/v1/tools/call",
+        json!({"tool":"get_task","arguments":{"task_id":ops[1]["entity_id"]}}),
+    )
+    .await;
+    let task = &detail["result"];
+    assert_eq!(task["root"]["id"], ops[0]["entity_id"], "{detail}");
+    assert_eq!(task["tasks"].as_array().unwrap().len(), 2);
+    assert_eq!(task["progress"].as_array().unwrap().len(), 1);
+    assert_eq!(task["progress"][0]["id"], ops[2]["entity_id"]);
+    assert_eq!(task["progress"][0]["task_id"], ops[1]["entity_id"]);
+    assert_eq!(task["progress"][0]["recorded_at"], "2026-12-12T02:00:00Z");
+    assert_eq!(task["document_version"]["revision"], 3);
+    let (_,delta)=post(&app,"/v2/sync/pull",json!({"identity":hello["identity"],"device_id":reader,"cursor":summary["cursor"],"limit":20})).await;
+    let txs = delta["transactions"].as_array().unwrap();
+    assert_eq!(txs.len(), 3);
+    for (tx, result) in txs.iter().zip(results.as_array().unwrap()) {
+        assert_eq!(tx["changes"], result["receipt"]["canonical_changes"]);
+    }
+}
+
+#[tokio::test]
+async fn sync_create_rejects_overwrites_injected_paths_and_wrong_parent_receipts() {
+    let (ctx, _dir, _) = crate::AppContext::for_test();
+    let app = crate::api::router::create_router(ctx.clone());
+    let device = uuid::Uuid::new_v4().to_string();
+    let (_, hello) = post(&app, "/v2/sync/handshake", handshake(&device)).await;
+    let ops = creation_chain();
+    let mut clash = ops[0].clone();
+    clash["operation_id"] = json!(uuid::Uuid::new_v4());
+    clash["patch"]["title"] = json!("不要覆盖");
+    let mut extra = ops[0].clone();
+    extra["patch"]["storage_path"] = json!("db:short:wrong");
+    let mut wrong = ops[2].clone();
+    wrong["patch"]["task_id"] = ops[0]["entity_id"].clone();
+    let mut bad = ops[2].clone();
+    bad["patch"]["percent_after"] = json!(101);
+    let mut other = ops[1].clone();
+    other["aggregate_id"] = json!("c".repeat(64));
+    let results = push_operations(
+        &app,
+        &hello,
+        &device,
+        vec![
+            ops[1].clone(),
+            extra,
+            ops[0].clone(),
+            clash,
+            other,
+            ops[1].clone(),
+            wrong,
+            bad,
+            ops[2].clone(),
+        ],
+    )
+    .await;
+    assert_eq!(results[0]["error_code"], "DEPENDENCY_PENDING", "{results}");
+    for i in [1, 4, 6, 7] {
+        assert_eq!(results[i]["status"], "rejected", "{results}");
+    }
+    for i in [2, 5, 8] {
+        assert_eq!(results[i]["status"], "accepted", "{results}");
+    }
+    assert_eq!(results[3]["status"], "conflict");
+    let count: i64 = ctx
+        .db
+        .with_connection(|c| {
+            Ok(
+                c.query_row("SELECT COUNT(*) FROM sync_operation_receipts", [], |r| {
+                    r.get(0)
+                })?,
+            )
+        })
+        .unwrap();
+    assert_eq!(count, 3);
+}
+
+#[tokio::test]
+async fn sync_create_short_forbids_children_and_progress_and_rolls_back_failed_receipt() {
+    use sha2::{Digest, Sha256};
+    let (ctx, _dir, _) = crate::AppContext::for_test();
+    let app = crate::api::router::create_router(ctx.clone());
+    let device = uuid::Uuid::new_v4().to_string();
+    let (_, hello) = post(&app, "/v2/sync/handshake", handshake(&device)).await;
+    let mut ops = creation_chain();
+    let root = ops[0]["entity_id"].as_str().unwrap().to_string();
+    ops[0]["patch"]["kind"] = json!("short");
+    let agg = hex::encode(Sha256::digest(format!("db:short:{root}")));
+    for op in &mut ops {
+        op["aggregate_id"] = json!(agg);
+    }
+    ops[2]["patch"]["task_id"] = json!(root);
+    ops[2]["base"] = ops[1]["base"].clone();
+    ops[2]["depends_on"] = ops[1]["depends_on"].clone();
+    ctx.db.transaction(|c|{c.execute_batch("CREATE TRIGGER abort_create BEFORE INSERT ON sync_operation_receipts BEGIN SELECT RAISE(ABORT,'injected'); END")?; Ok(())}).unwrap();
+    let results = push_operations(&app, &hello, &device, vec![ops[0].clone()]).await;
+    assert_eq!(results[0]["status"], "deferred", "{results}");
+    ctx.db.transaction(|c|{
+        let count:i64=c.query_row("SELECT (SELECT COUNT(*) FROM task_documents)+(SELECT COUNT(*) FROM sync_change_log)+(SELECT COUNT(*) FROM sync_entity_heads)",[],|r|r.get(0))?;
+        assert_eq!(count,0);
+        c.execute_batch("DROP TRIGGER abort_create")?;
+        Ok(())
+    }).unwrap();
+    let results = push_operations(&app, &hello, &device, ops).await;
+    assert_eq!(results[0]["status"], "accepted", "{results}");
+    assert_eq!(results[1]["status"], "rejected");
+    assert_eq!(results[2]["status"], "rejected");
+}
+
+#[tokio::test]
+async fn sync_create_merges_siblings_after_a_concurrent_edit_and_keeps_progress_ids_unique() {
+    let (ctx, _dir, _) = crate::AppContext::for_test();
+    crate::tools::handlers::register_all_tools(&ctx.tool_registry, ctx.clone()).await;
+    let app = crate::api::router::create_router(ctx);
+    let device = uuid::Uuid::new_v4().to_string();
+    let (_, hello) = post(&app, "/v2/sync/handshake", handshake(&device)).await;
+    let ops = creation_chain();
+    let root = ops[0]["entity_id"].clone();
+    let mut edit = ops[0].clone();
+    edit["operation_id"] = json!(uuid::Uuid::new_v4());
+    edit["kind"] = json!("task.update");
+    edit["preconditions"] = json!({"title":"准备出行"});
+    edit["patch"] = json!({"title":"新标题"});
+    edit["base"] = ops[1]["base"].clone();
+    edit["depends_on"] = ops[1]["depends_on"].clone();
+    let mut sibling = ops[1].clone();
+    sibling["operation_id"] = json!(uuid::Uuid::new_v4());
+    sibling["entity_id"] = json!(uuid::Uuid::new_v4());
+    sibling["base"] = json!({"server_revision":1});
+    sibling["depends_on"] = json!([]);
+    let mut collision = ops[2].clone();
+    collision["operation_id"] = json!(uuid::Uuid::new_v4());
+    let mut deleted = ops[2].clone();
+    deleted["operation_id"] = json!(uuid::Uuid::new_v4());
+    deleted["patch"]["task_id"] = json!(uuid::Uuid::new_v4());
+    let mut batch = vec![
+        ops[0].clone(),
+        edit,
+        ops[1].clone(),
+        sibling,
+        ops[2].clone(),
+        collision,
+        deleted,
+    ];
+    let mut future = batch[3].clone();
+    future["entity_id"] = json!(uuid::Uuid::new_v4());
+    future["operation_id"] = json!(uuid::Uuid::new_v4());
+    future["base"] = json!({"server_revision":1000});
+    batch.push(future);
+    let results = push_operations(&app, &hello, &device, batch).await;
+    for i in 0..5 {
+        assert_eq!(results[i]["status"], "accepted", "{results}");
+    }
+    assert_eq!(
+        results[2]["receipt"]["result"]["task_id"],
+        ops[1]["entity_id"]
+    );
+    assert_eq!(results[5]["error_code"], "CONFLICT");
+    assert_eq!(results[6]["error_code"], "ENTITY_DELETED");
+    assert_eq!(results[7]["error_code"], "CONFLICT");
+    let (_, detail) = post(
+        &app,
+        "/v1/tools/call",
+        json!({"tool":"get_task","arguments":{"task_id":root}}),
+    )
+    .await;
+    let task = &detail["result"];
+    assert_eq!(task["root"]["title"], "新标题");
+    assert_eq!(task["tasks"][2]["position"], 1);
+    assert_eq!(task["progress"].as_array().unwrap().len(), 1);
+    assert_eq!(task["document_version"]["revision"], 5);
 }

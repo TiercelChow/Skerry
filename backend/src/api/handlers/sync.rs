@@ -2,6 +2,7 @@
 use crate::{
     error::SkerryError,
     infra::{sync_feed::SyncFeedStore, sync_store::SyncStore},
+    models::sync_write::*,
     models::{
         sync::{decode_sync_json, failure, validate_uuid},
         sync_feed::*,
@@ -27,6 +28,10 @@ pub fn router(ctx: Arc<AppContext>) -> Router {
         .route("/bootstrap/:id/release", post(release))
         .route("/pull", post(pull))
         .route("/receipts", post(receipts))
+        .route(
+            "/push",
+            post(push).layer(DefaultBodyLimit::max(1024 * 1024)),
+        )
         .fallback(unsupported)
         .layer(DefaultBodyLimit::max(64 * 1024))
         .with_state(ctx)
@@ -149,4 +154,74 @@ async fn receipts(
 
 async fn unsupported() -> SkerryError {
     failure("PROTOCOL_UNSUPPORTED", "此同步能力尚未开放")
+}
+
+async fn push(
+    State(ctx): State<Arc<AppContext>>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Result<Json<SyncPushResponse>, SkerryError> {
+    guard(&headers)?;
+    // Validate every envelope before applying any operation; preserve the strict base requirement.
+    let raw: Value = decode_sync_json(&bytes, 1024 * 1024)?;
+    if let Some(operations) = raw.get("operations").and_then(Value::as_array) {
+        for operation in operations {
+            crate::models::sync::SyncCommand::decode(&operation.to_string())?;
+        }
+    }
+    let request: SyncPushRequest =
+        serde_json::from_value(raw).map_err(|e| failure("VALIDATION_FAILED", e.to_string()))?;
+    if request.protocol != 2 {
+        return Err(failure("PROTOCOL_UNSUPPORTED", "需要协议 2"));
+    }
+    if request.operations.is_empty() || request.operations.len() > 20 {
+        return Err(failure("VALIDATION_FAILED", "每批需要 1–20 个操作"));
+    }
+    let db = ctx.db.clone();
+    let session = SyncSession {
+        identity: request.identity.clone(),
+        device_id: request.device_id.clone(),
+    };
+    let _ = run(move || SyncFeedStore::new(db).verify_session(&session)).await?;
+    let mut results = Vec::new();
+    for operation in request.operations {
+        let id = operation.operation_id.clone();
+        match crate::core::tasks::sync::push_task_command(
+            ctx.task_service.clone(),
+            ctx.db.clone(),
+            request.identity.clone(),
+            request.device_id.clone(),
+            operation,
+        )
+        .await
+        {
+            Ok(receipt) => results.push(SyncPushResult {
+                operation_id: id,
+                status: "accepted".into(),
+                receipt: Some(receipt),
+                error_code: None,
+                message: None,
+            }),
+            Err(error) => {
+                let code = error.error_code();
+                let status = match code {
+                    "CONFLICT" | "ENTITY_DELETED" => "conflict",
+                    "COMMAND_UNSUPPORTED" => "unsupported",
+                    "DEPENDENCY_PENDING" | "INTERNAL_ERROR" => "deferred",
+                    _ => "rejected",
+                };
+                results.push(SyncPushResult {
+                    operation_id: id,
+                    status: status.into(),
+                    receipt: None,
+                    error_code: Some(code.into()),
+                    message: Some(error.to_string()),
+                });
+            }
+        }
+    }
+    Ok(Json(SyncPushResponse {
+        identity: request.identity,
+        results,
+    }))
 }

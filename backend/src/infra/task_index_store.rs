@@ -68,120 +68,21 @@ impl TaskIndexStore for SqliteTaskIndexStore {
         content_hash: &str,
         document: &TaskDocument,
     ) -> Result<(), SkerryError> {
-        document.validate().map_err(SkerryError::TaskValidation)?;
-        let root_id = (document.document_kind == TaskDocumentKind::LongTask)
-            .then(|| document.root_id())
-            .flatten()
-            .map(|id| id.to_string());
-        let document_kind = match document.document_kind {
-            TaskDocumentKind::ShortMonth => "short_month",
-            TaskDocumentKind::LongTask => "long_task",
-        };
-        let indexed_at = Utc::now().to_rfc3339();
-
         self.db.transaction(|conn| {
-            let sync_before=load_document_with_connection(conn,path)?;
-            let sync_old_hash:Option<String>=optional_row(conn.query_row("SELECT content_hash FROM task_documents WHERE path=?1",[path],|r|r.get(0)))?;
-            conn.execute("DELETE FROM task_documents WHERE path = ?1", params![path])?;
-            conn.execute(
-                "INSERT INTO task_documents
-                 (path, document_kind, root_id, storage_month, revision, content_hash, indexed_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![
-                    path,
-                    document_kind,
-                    root_id,
-                    document.storage_month,
-                    document.revision,
-                    content_hash,
-                    indexed_at,
-                ],
+            let before = load_document_with_connection(conn, path)?;
+            let old_hash: Option<String> = optional_row(conn.query_row(
+                "SELECT content_hash FROM task_documents WHERE path=?1",
+                [path],
+                |r| r.get(0),
+            ))?;
+            replace_document_with_connection(conn, path, content_hash, document)?;
+            crate::infra::sync_feed::record_task_document(
+                conn,
+                path,
+                before.as_ref().zip(old_hash.as_deref()),
+                document,
+                content_hash,
             )?;
-
-            for node in &document.tasks {
-                let metrics = calculate_progress(document, node.id);
-                let insert_result = conn.execute(
-                    "INSERT INTO task_nodes
-                     (id, root_id, parent_id, storage_path, kind, role, title, description,
-                      status, importance, start_date, end_date, position, closure_note, closed_at,
-                      created_at, updated_at, revision, archived_at, progress_percent,
-                      completed_leaf_count, effective_leaf_count)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
-                             ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)",
-                    params![
-                        node.id.to_string(),
-                        node.root_id.to_string(),
-                        node.parent_id.map(|id| id.to_string()),
-                        path,
-                        node.kind.as_str(),
-                        node.role.as_str(),
-                        node.title,
-                        node.description,
-                        node.status.as_str(),
-                        node.importance.as_str(),
-                        node.start_date.to_string(),
-                        node.end_date.to_string(),
-                        node.position,
-                        node.closure_note,
-                        node.closed_at.map(|value| value.to_rfc3339()),
-                        node.created_at.to_rfc3339(),
-                        node.updated_at.to_rfc3339(),
-                        node.revision,
-                        node.archived_at.map(|value| value.to_rfc3339()),
-                        metrics.percent,
-                        metrics.completed_leaf_count,
-                        metrics.effective_leaf_count,
-                    ],
-                );
-                if let Err(error) = insert_result {
-                    if matches!(
-                        error,
-                        rusqlite::Error::SqliteFailure(ref failure, _)
-                            if failure.code == rusqlite::ErrorCode::ConstraintViolation
-                    ) {
-                        return Err(SkerryError::TaskDuplicateId(node.id.to_string()));
-                    }
-                    return Err(error.into());
-                }
-            }
-
-            for entry in &document.progress {
-                conn.execute(
-                    "INSERT INTO task_progress
-                     (id, root_id, task_id, storage_path, recorded_at, note, percent_after, created_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                    params![
-                        entry.id.to_string(),
-                        entry.root_id.to_string(),
-                        entry.task_id.to_string(),
-                        path,
-                        entry.recorded_at.to_rfc3339(),
-                        entry.note,
-                        entry.percent_after,
-                        entry.created_at.to_rfc3339(),
-                    ],
-                )?;
-            }
-
-            for event in &document.audit {
-                conn.execute(
-                    "INSERT INTO task_audit_events
-                     (id, root_id, task_id, storage_path, event_type, from_status, to_status, note, occurred_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                    params![
-                        event.id.to_string(),
-                        event.root_id.to_string(),
-                        event.task_id.to_string(),
-                        path,
-                        event.event_type.as_str(),
-                        event.from_status.map(TaskStatus::as_str),
-                        event.to_status.map(TaskStatus::as_str),
-                        event.note,
-                        event.occurred_at.to_rfc3339(),
-                    ],
-                )?;
-            }
-            crate::infra::sync_feed::record_task_document(conn,path,sync_before.as_ref().zip(sync_old_hash.as_deref()),document,content_hash)?;
             Ok(())
         })
     }
@@ -654,6 +555,126 @@ pub(crate) fn load_document_with_connection(
         progress,
         audit,
     }))
+}
+
+/// Caller owns the transaction and must commit its change journal in that transaction.
+pub(crate) fn replace_document_with_connection(
+    conn: &rusqlite::Connection,
+    path: &str,
+    content_hash: &str,
+    document: &TaskDocument,
+) -> Result<(), SkerryError> {
+    document.validate().map_err(SkerryError::TaskValidation)?;
+    let root_id = (document.document_kind == TaskDocumentKind::LongTask)
+        .then(|| document.root_id())
+        .flatten()
+        .map(|id| id.to_string());
+    let document_kind = match document.document_kind {
+        TaskDocumentKind::ShortMonth => "short_month",
+        TaskDocumentKind::LongTask => "long_task",
+    };
+    let indexed_at = Utc::now().to_rfc3339();
+
+    conn.execute("DELETE FROM task_documents WHERE path = ?1", params![path])?;
+    conn.execute(
+        "INSERT INTO task_documents
+                 (path, document_kind, root_id, storage_month, revision, content_hash, indexed_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            path,
+            document_kind,
+            root_id,
+            document.storage_month,
+            document.revision,
+            content_hash,
+            indexed_at,
+        ],
+    )?;
+
+    for node in &document.tasks {
+        let metrics = calculate_progress(document, node.id);
+        let insert_result = conn.execute(
+            "INSERT INTO task_nodes
+                     (id, root_id, parent_id, storage_path, kind, role, title, description,
+                      status, importance, start_date, end_date, position, closure_note, closed_at,
+                      created_at, updated_at, revision, archived_at, progress_percent,
+                      completed_leaf_count, effective_leaf_count)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
+                             ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)",
+            params![
+                node.id.to_string(),
+                node.root_id.to_string(),
+                node.parent_id.map(|id| id.to_string()),
+                path,
+                node.kind.as_str(),
+                node.role.as_str(),
+                node.title,
+                node.description,
+                node.status.as_str(),
+                node.importance.as_str(),
+                node.start_date.to_string(),
+                node.end_date.to_string(),
+                node.position,
+                node.closure_note,
+                node.closed_at.map(|value| value.to_rfc3339()),
+                node.created_at.to_rfc3339(),
+                node.updated_at.to_rfc3339(),
+                node.revision,
+                node.archived_at.map(|value| value.to_rfc3339()),
+                metrics.percent,
+                metrics.completed_leaf_count,
+                metrics.effective_leaf_count,
+            ],
+        );
+        if let Err(error) = insert_result {
+            if matches!(
+                error,
+                rusqlite::Error::SqliteFailure(ref failure, _)
+                    if failure.code == rusqlite::ErrorCode::ConstraintViolation
+            ) {
+                return Err(SkerryError::TaskDuplicateId(node.id.to_string()));
+            }
+            return Err(error.into());
+        }
+    }
+
+    for entry in &document.progress {
+        conn.execute(
+                    "INSERT INTO task_progress
+                     (id, root_id, task_id, storage_path, recorded_at, note, percent_after, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    params![
+                        entry.id.to_string(),
+                        entry.root_id.to_string(),
+                        entry.task_id.to_string(),
+                        path,
+                        entry.recorded_at.to_rfc3339(),
+                        entry.note,
+                        entry.percent_after,
+                        entry.created_at.to_rfc3339(),
+                    ],
+                )?;
+    }
+
+    for event in &document.audit {
+        conn.execute(
+                    "INSERT INTO task_audit_events
+                     (id, root_id, task_id, storage_path, event_type, from_status, to_status, note, occurred_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                    params![
+                        event.id.to_string(),
+                        event.root_id.to_string(),
+                        event.task_id.to_string(),
+                        path,
+                        event.event_type.as_str(),
+                        event.from_status.map(TaskStatus::as_str),
+                        event.to_status.map(TaskStatus::as_str),
+                        event.note,
+                        event.occurred_at.to_rfc3339(),
+                    ],
+                )?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
