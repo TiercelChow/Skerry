@@ -375,9 +375,9 @@ cargo build --release</code></pre>
           <nav class="manual-subsections" aria-label="书籍 Wiki 操作路径"><a href="#wiki-setup">① 连接 dsh</a><a href="#wiki-compile">② 建库与草稿导入</a><a href="#wiki-workspace">③ 浏览与审核</a><a href="#wiki-query">④ 原生会话</a><a href="#wiki-research">⑤ 研究与成果</a><a href="#wiki-skills">文件式 Skills</a><a href="#wiki-backup">故障与备份</a></nav>
           <h3 id="wiki-setup">连接已有 dsh，或启动常驻实例</h3>
           <ol class="manual-steps">
-            <li><span>1</span><div><strong>打开「连接与 Skills」</strong><p>把 dsh Web 自身监听的地址或原生登录链接粘贴到密码输入框，点击「连接此实例」。不能填写 Skerry 自己的地址。登录令牌用于连接，保存后不回显；连接操作不会发送消息或创建会话。</p></div></li>
+            <li><span>1</span><div><strong>打开「Wiki 配置」中的连接与 Skills</strong><p>把 dsh Web 自身监听的地址或原生登录链接粘贴到密码输入框，点击「连接此实例」。不能填写 Skerry 自己的地址。登录令牌用于连接，保存后不回显；连接操作不会发送消息或创建会话。</p></div></li>
             <li><span>2</span><div><strong>没有实例时再启动</strong><p>点击「启动 dsh Web」请求启动一个常驻 Host。当前锁定发布版本为 <code>0.2.2-rc.5</code>；首次运行可能需要 npm / npx 下载组件。启动遵守已有 DSH_HOME，不按消息、页面或研究阶段创建进程。</p></div></li>
-            <li><span>3</span><div><strong>在原生界面设置模型</strong><p>进入「原生工作台」，或点击「独立页面打开」，在 dsh 原生设置中管理供应商、模型和本地文件凭据。Skerry 旧的 Runtime、模型、密钥和 Token 用量配置已退出正式入口。迁移结果以原生设置和实际连接为准。</p></div></li>
+            <li><span>3</span><div><strong>在原生界面设置模型</strong><p>进入「工作台」，或点击「独立页面打开」，在 dsh 原生设置中管理供应商、模型和本地文件凭据。Skerry 旧的 Runtime、模型、密钥和 Token 用量配置已退出正式入口。迁移结果以原生设置和实际连接为准。</p></div></li>
             <li><span>4</span><div><strong>连接独立知识 MCP</strong><p>知识服务使用 Streamable HTTP。点击「显示本地连接配置」，复制 MCP 插件片段到 dsh 当前生效预设的插件列表。配置可能含本地连接凭据，只交给可信客户端。Skill 目录插件另列；追加时保留原有插件、Skill 目录和默认根。外部 dsh 使用 MCP 时无需打开 Skerry 工作台。</p></div></li>
           </ol>
           <div class="callout subtle"><span class="callout-icon">ⓘ</span><span>正式地址为 <code>/knowledge/agent</code>，<code>/wiki/agent</code> 是别名，旧 <code>/knowledge/chat</code> 会跳转。嵌入和独立页面均通过 <code>/dsh/</code> 连接同一原生 Host。浏览器阻止嵌入或登录时，可使用独立页面入口。</span></div>
@@ -392,9 +392,9 @@ cargo build --release</code></pre>
           <p>「主题 Wiki」提供全书导览、主题目录、来源索引、结构检查与历史内容体检。打开主题可读已发布版、待审核草稿、版本历史和已有引用。来源变更时提示复核；新的模型体检在原生 dsh 中执行，历史体检只读展示。</p>
           <p>可手动编辑 Markdown 并保存审核草稿，核对正文与来源后点击「审核通过并发布」。服务重新校验引用和版本，失败时保留现有正式知识。结构校验通过不等于事实正确。</p>
           <h3 id="wiki-query">连续问答由原生会话管理</h3>
-          <p>进入「原生工作台」，使用 dsh 的新建会话、工作区、历史和模型设置。首次进入只加载界面，不自动调用 session.create。Skerry 不再双写聊天、Prompt 或工具轨迹，也不保存书籍到会话的映射。</p>
+          <p>进入 Skerry「工作台」，选择参考知识库、Skill、模型与工作区；首次发送创建原生会话，后续消息在同一会话内继续。最近会话位于主侧栏，手机使用会话抽屉。首次进入只加载界面，不自动调用 session.create。Skerry 不再双写聊天、Prompt 或工具轨迹，也不保存书籍到会话的映射。</p>
           <p>问题涉及哪些书籍，由 MCP 请求中的显式知识库范围决定，不受另一页面选书影响。搜索结果是定位预览，需要继续读取正文。工具结果保留版本、来源路径和实际行号；当前来源链接打开当前本地文件，不代表历史快照。</p>
-          <p>离开工作台不会由 Skerry 取消原生任务，刷新不会自动重放最后一条输入。审批、用户提问、子代理、文件预览和会话锁由原生 dsh 处理；具体嵌入兼容性需要在所用版本和浏览器中验收。</p>
+          <p>离开工作台不会由 Skerry 取消原生任务，刷新不会自动重放最后一条输入。审批、用户提问与子代理仍由原生 dsh 管理，Skerry 展示请求并传回你的回应。待回应或有未发送草稿时会提示离开；强制刷新可能结束阻塞式提问，实际失败记录仍可查看，不会自动作答或重放任务。</p>
           <h3 id="wiki-research">研究、报告与 PPT</h3>
           <p>在原生会话中说明受众、用途、工作区和交付格式。dsh 与选定 Skills 决定怎样研究、取证、修改和生成报告 / PPTX，文件位于你选定的工作区。Skerry 不再强制固定阶段、逐章审稿或 JSON 故事板。</p>
           <p>「历史成果」只读保留旧研究任务、已保存报告、引用与下载。旧任务不再创建、重试或恢复执行。研究与任务中枢里的个人待办独立。生成质量和 Office 工具可用性仍需真实任务验证，不能把架构切换当成答案或 PPT 质量保证。</p>
@@ -403,7 +403,7 @@ cargo build --release</code></pre>
           <p>导入本身不会执行脚本，ZIP 路径穿越和覆盖保护继续生效。通过 dsh 有效预设中的文件发现插件注册目录，保留用户既有 Skills、默认根与工具；文件变化按所用版本的原生发现规则刷新。Skill 是可选择的方法，不是服务端强制执行合同。</p>
           <h3 id="wiki-backup">故障处理与完整备份</h3>
           <ul class="manual-list">
-            <li><strong>连接失败：</strong>检查 Host 地址、原生登录和启动错误；检查连接不会发出模型请求。嵌入受限时用独立页面入口，不通过新建替代会话掩盖认证或写锁错误。</li>
+            <li><strong>连接失败：</strong>检查 Host 地址、原生登录和启动错误；检查连接不会发出模型请求。可用独立页面入口检查原生实例，不通过新建替代会话掩盖认证或写锁错误。</li>
             <li><strong>MCP 失败：</strong>权限、来源版本失效和读取失败显式返回错误，不能当成空搜索或没有证据。是否重试由原生会话与用户决定。</li>
             <li><strong>备份：</strong>先退出应用，再复制完整系统数据目录。SQLite 一致快照不包含工作区报告、PPTX、照片、附件和 Skill 文件，需要同时保留相关目录。dsh 的原生历史和本地文件凭据在自身用户目录，单独备份。</li>
             <li><strong>历史数据：</strong>切换架构不会自动清除旧记录，也不修改 dsh 私有会话日志。Skerry 退出不应终止用户独立启动的外部 Host。</li>

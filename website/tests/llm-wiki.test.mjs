@@ -12,7 +12,9 @@ test('architecture preserves navigation and accurately separates native executio
   const html = await read('llm-wiki/index.html')
   for (const id of chapters) { assert.match(html, new RegExp(`id="${id}"`)); assert.match(html, new RegExp(`href="#${id}"`)) }
   const overview = section(html, 'overview')
-  for (const phrase of ['dsh Web Host', '不再编排研究', '书籍知识库', '主题 Wiki', '原生工作台', '历史成果', '连接与 Skills']) assert.ok(overview.includes(phrase), phrase)
+  for (const phrase of ['dsh Web Host', '不再编排研究', '书籍知识库', '主题 Wiki', '工作台', '历史成果', '连接与 Skills']) assert.ok(overview.includes(phrase), phrase)
+  assert.match(overview, /<td>工作台<\/td>/)
+  assert.doesNotMatch(overview, /嵌入官方界面/)
   assert.match(section(html, 'sources'), /不发起模型请求/)
   assert.match(section(html, 'security'), /知识 MCP 限制的是知识访问范围/)
 })
