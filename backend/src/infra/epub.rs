@@ -170,6 +170,14 @@ fn text(n: Node<'_, '_>) -> String {
 }
 
 pub fn metadata(path: &Path) -> Result<EpubBook, SkerryError> {
+    inspect(path, false)
+}
+
+pub fn validate_offline(path: &Path) -> Result<(), SkerryError> {
+    inspect(path, true).map(|_| ())
+}
+
+fn inspect(path: &Path, offline: bool) -> Result<EpubBook, SkerryError> {
     let mut archive = open(path)?;
     let container = xml(read(
         &mut archive,
@@ -228,6 +236,41 @@ pub fn metadata(path: &Path) -> Result<EpubBook, SkerryError> {
     }
     if chapters.is_empty() || chapters.len() > 5000 {
         return Err(invalid("书中没有可读章节或章节过多"));
+    }
+    if offline {
+        // Offline packages are atomic. Refuse unsupported codecs, broken chapters
+        // or missing manifest resources before advertising the package version.
+        let mut total = 0u64;
+        for i in 0..archive.len() {
+            let mut entry = archive.by_index(i).map_err(invalid)?;
+            let size = entry.size();
+            total += size;
+            if !matches!(
+                entry.compression(),
+                zip::CompressionMethod::Stored | zip::CompressionMethod::Deflated
+            ) || size > 32 * 1024 * 1024
+                || size > entry.compressed_size().max(1) * 1000
+                || total > 1024 * 1024 * 1024
+            {
+                return Err(invalid("离线资源压缩方式或大小超出限制"));
+            }
+            if std::io::copy(&mut entry.by_ref().take(size + 1), &mut std::io::sink())? != size {
+                return Err(invalid("离线资源长度不匹配"));
+            }
+        }
+        for (href, _) in manifest.values() {
+            archive
+                .by_name(href.split('#').next().unwrap_or_default())
+                .map_err(invalid)?;
+        }
+        for chapter in &chapters {
+            let bytes = read(
+                &mut archive,
+                chapter.href.split('#').next().unwrap_or_default(),
+                8 * 1024 * 1024,
+            )?;
+            parse(&xml(bytes)?)?;
+        }
     }
     let mut toc = Vec::new();
     if let Some(nav) = nav {

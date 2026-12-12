@@ -284,6 +284,7 @@ fn identity_for(db: &SqliteStore) -> Result<OfflineIdentity, SkerryError> {
             "chunked_records".into(),
             "mobile_incremental".into(),
             "mobile_reader_depth".into(),
+            "mobile_reader_epub".into(),
             "local_tasks_v2".into(),
             "local_memos_v2".into(),
         ],
@@ -1163,7 +1164,14 @@ async fn export_mobile(
                 .collect::<Vec<_>>()
                 .join("/")
         );
-        match freeze_resource_with_policy(original.clone(), exports.clone(), request, true).await {
+        match freeze_resource_with_policy(
+            original.clone(),
+            exports.clone(),
+            request,
+            ResourcePolicy::Thumbnail,
+        )
+        .await
+        {
             Ok(resource) => resources.push(resource.meta.clone()),
             Err((_, error)) => builder.error("timeline_assets", error.0),
         }
@@ -1348,10 +1356,8 @@ async fn export_reader_book(
     let scope = format!("reader_metadata:{}", book.id);
     let available = match book.kind {
         crate::models::book_wiki::BookKind::Folder => FsPath::new(&book.path).is_dir(),
-        crate::models::book_wiki::BookKind::Pdf => FsPath::new(&book.path).is_file(),
-        crate::models::book_wiki::BookKind::Epub => {
-            builder.error(&scope, "EPUB 暂不支持离线快照，请在常规阅境轩阅读");
-            return;
+        crate::models::book_wiki::BookKind::Pdf | crate::models::book_wiki::BookKind::Epub => {
+            FsPath::new(&book.path).is_file()
         }
     };
     if !available {
@@ -1470,11 +1476,11 @@ fn selected_reader_path(root: &FsPath, file: &FsPath) -> Result<(), SkerryError>
                 .and_then(|ext| ext.to_str())
                 .map(str::to_ascii_lowercase)
                 .as_deref(),
-            Some("md" | "markdown" | "pdf")
+            Some("md" | "markdown" | "pdf" | "epub")
         )
     {
         return Err(SkerryError::Internal(
-            "单文件离线下载仅支持文集内的 Markdown 和 PDF".into(),
+            "单文件离线下载仅支持文集内的 Markdown、PDF 和 EPUB".into(),
         ));
     }
     let relative = file
@@ -1514,7 +1520,8 @@ async fn export_reader_file(
         .unwrap_or("")
         .to_ascii_lowercase();
     if ![
-        "md", "markdown", "pdf", "png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp", "ico",
+        "md", "markdown", "pdf", "epub", "png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp",
+        "ico",
     ]
     .contains(&ext.as_str())
     {
@@ -1525,7 +1532,7 @@ async fn export_reader_file(
         .filter(|_| mobile)
         .map(|book_id| format!("reader_assets:{book_id}"));
     let assets_scope = assets_scope.as_deref().unwrap_or(scope);
-    let primary_scope = if ["md", "markdown", "pdf"].contains(&ext.as_str()) {
+    let primary_scope = if ["md", "markdown", "pdf", "epub"].contains(&ext.as_str()) {
         scope
     } else {
         assets_scope
@@ -1534,7 +1541,14 @@ async fn export_reader_file(
         "/v1/reader/raw?path={}",
         urlencoding::encode(&path.to_string_lossy())
     );
-    match freeze_resource(original.clone(), exports.clone(), logical).await {
+    match freeze_resource_with_policy(
+        original.clone(),
+        exports.clone(),
+        logical,
+        ResourcePolicy::ReaderSelection,
+    )
+    .await
+    {
         Ok(resource) => {
             if let Err(error) =
                 file_stat_record(builder, primary_scope, path, resource.meta.size, false)
@@ -1651,7 +1665,7 @@ fn reader_tree(
             .and_then(|e| e.to_str())
             .unwrap_or("")
             .to_ascii_lowercase();
-        let mut entry = json!({"name":name,"path":path.to_string_lossy(),"is_dir":kind.is_dir(),"is_markdown":(["md","markdown"].contains(&ext.as_str())),"is_pdf":ext=="pdf"});
+        let mut entry = json!({"name":name,"path":path.to_string_lossy(),"is_dir":kind.is_dir(),"is_markdown":(["md","markdown"].contains(&ext.as_str())),"is_pdf":ext=="pdf","is_epub":ext=="epub"});
         if kind.is_dir() {
             let (children, listed) = reader_tree(&path, depth + 1, max_depth)?;
             entry["children"] = json!(children);
@@ -1785,15 +1799,23 @@ async fn freeze_resource(
     exports: Arc<Exports>,
     request_path: String,
 ) -> OfflineResult<Arc<FrozenResource>> {
-    freeze_resource_with_policy(ctx, exports, request_path, false).await
+    freeze_resource_with_policy(ctx, exports, request_path, ResourcePolicy::Regular).await
+}
+
+#[derive(PartialEq)]
+enum ResourcePolicy {
+    Regular,
+    Thumbnail,
+    ReaderSelection,
 }
 
 async fn freeze_resource_with_policy(
     ctx: Arc<AppContext>,
     exports: Arc<Exports>,
     request_path: String,
-    thumbnail_only: bool,
+    policy: ResourcePolicy,
 ) -> OfflineResult<Arc<FrozenResource>> {
+    let thumbnail_only = policy == ResourcePolicy::Thumbnail;
     if request_path.len() > 8192 || !request_path.starts_with("/v1/") {
         return Err(failure(StatusCode::BAD_REQUEST, "资源路径无效"));
     }
@@ -1838,6 +1860,7 @@ async fn freeze_resource_with_policy(
             "ico",
         ]
         .contains(&ext.as_str())
+            && !(ext == "epub" && policy == ResourcePolicy::ReaderSelection)
         {
             return Err(failure(StatusCode::BAD_REQUEST, "离线阅读不支持此文件类型"));
         }
@@ -1987,6 +2010,11 @@ async fn freeze_resource_with_policy(
                         "文件在保存期间改变，请重新下载",
                     ));
                 }
+            }
+            if mime == "application/epub+zip" {
+                // Validate the exact bytes about to be published, not a second read of the source.
+                crate::infra::epub::validate_offline(output.path())
+                    .map_err(|e| failure(StatusCode::BAD_REQUEST, e))?;
             }
             mime
         };
@@ -2646,6 +2674,65 @@ mod tests {
             .unwrap()
             .iter()
             .any(|c| c["scope"] == "reader:deep" && c["complete"] == false));
+    }
+
+    #[tokio::test]
+    async fn mobile_epub_is_only_exported_for_selected_files_and_validated_before_publish() {
+        use sha2::{Digest, Sha256};
+        let (ctx, dir, _) = AppContext::for_test();
+        crate::tools::handlers::register_all_tools(&ctx.tool_registry, ctx.clone()).await;
+        let (_fixture, path) = crate::infra::epub::tests::book();
+        let nested = dir.path().join("books");
+        std::fs::create_dir(&nested).unwrap();
+        let child = nested.join("嵌套.EPUB");
+        std::fs::copy(&path, &child).unwrap();
+        ctx.db.with_connection(|conn| {
+            conn.execute("INSERT INTO reader_books(id,path,kind,name,added_at) VALUES('single',?1,'epub','EPUB',1),('folder',?2,'folder','Books',2)", [path.to_str().unwrap(), nested.to_str().unwrap()])?;
+            Ok(())
+        }).unwrap();
+        let app = crate::api::router::create_router(ctx);
+        let shelf = mobile_snapshot(&app, json!({})).await;
+        let (records, assets) = snapshot_contents(&app, &shelf).await;
+        assert!(records.to_string().contains(r#""is_epub":true"#));
+        assert_eq!(assets, json!([]));
+        for (id, mut options) in [
+            ("single", json!({"book_ids":["single"]})),
+            ("folder", json!({"book_ids":["folder"]})),
+            (
+                "folder",
+                json!({"reader_files":[{"book_id":"folder","path":child}]}),
+            ),
+        ] {
+            options["include_resources"] = json!(true);
+            let first = mobile_snapshot(&app, options.clone()).await;
+            let (_, assets) = snapshot_contents(&app, &first).await;
+            assert_eq!(assets.as_array().unwrap().len(), 1, "{first}");
+            assert_eq!(assets[0]["mime_type"], "application/epub+zip");
+            assert_eq!(
+                assets[0]["sha256"],
+                hex::encode(Sha256::digest(std::fs::read(&path).unwrap()))
+            );
+            options["known_versions"] = first["versions"].clone();
+            let unchanged = mobile_snapshot(&app, options).await;
+            assert_eq!(
+                unchanged["unchanged_scopes"],
+                json!([format!("reader:{id}")])
+            );
+            snapshot_contents(&app, &unchanged).await;
+            assert_eq!(unchanged["resource_count"], 0);
+        }
+        std::fs::write(&child, b"broken").unwrap();
+        let broken = mobile_snapshot(
+            &app,
+            json!({"include_resources":true,"book_ids":["folder"]}),
+        )
+        .await;
+        assert!(broken["versions"]["reader:folder"].is_null());
+        assert!(broken["coverage"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["scope"] == "reader:folder" && c["complete"] == false));
     }
 
     #[tokio::test]
