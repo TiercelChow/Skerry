@@ -31,7 +31,7 @@ const router = createRouter({
       alias: '/wiki/agent',
       name: 'KnowledgeAgent',
       component: { render: () => null },
-      meta: { title: '原生工作台' },
+      meta: { title: '工作台' },
     },
     { path: '/knowledge/chat', redirect: to => ({ path: '/knowledge/agent', query: to.query }) },
     {

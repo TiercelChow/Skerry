@@ -1,13 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createDshClient } from '../src/api/dsh.ts'
-import { nativeFrameState, redactNativeUrl } from '../src/utils/nativeDsh.ts'
-
-test('native status reconnect keeps the existing iframe and disconnected state visible', () => {
-  assert.deepEqual(nativeFrameState(false, true), { mounted: true, disconnected: false })
-  assert.deepEqual(nativeFrameState(true, false), { mounted: true, disconnected: true })
-  assert.deepEqual(nativeFrameState(false, false), { mounted: false, disconnected: true })
-})
+import { redactNativeUrl } from '../src/utils/nativeDsh.ts'
 
 test('display URLs never retain native login credentials', () => {
   assert.equal(redactNativeUrl('http://localhost:3000/?token=secret#token=secret'), 'http://localhost:3000/')
@@ -41,7 +35,7 @@ test('filesystem edits use optimistic revision and retain other bundle files', a
   assert.deepEqual(JSON.parse(String(sent?.body)), { expected_revision: 'old', files: [{ path: 'scripts/read.py', content_text: 'print(1)', executable: true }] })
 })
 
-test('native navigation keeps the iframe mounted outside route transitions and ignores book/session mapping', async () => {
+test('workbench keeps native session ownership outside route transitions without embedding the dsh UI', async () => {
   const { readFile, access } = await import('node:fs/promises')
   const source = (file: string) => readFile(new URL(`../src/${file}`, import.meta.url), 'utf8')
   const [app, native, routes, settings, tasks, topics, knowledge] = await Promise.all([
@@ -51,8 +45,9 @@ test('native navigation keeps the iframe mounted outside route transitions and i
   ])
   assert.match(app, /<KnowledgeAgent v-if="nativeVisited" v-show="isNativeAgent" :active="isNativeAgent"/)
   assert.match(app, /<router-view v-if="!isNativeAgent"/)
-  assert.match(native, /src="\/dsh\/"/)
-  assert.doesNotMatch(native, /:key="(?:base|route)|session\.create|session\/create|postMessage|streamBookKnowledge/)
+  assert.doesNotMatch(native, /<iframe|src="\/dsh\/"/)
+  assert.match(native, /useWorkbench/)
+  assert.doesNotMatch(native, /:key="route|session\.create|session\/create|postMessage|streamBookKnowledge/)
   assert.match(routes, /path: '\/knowledge\/chat', redirect:/)
   assert.match(routes, /alias: '\/wiki\/agent'/)
   assert.doesNotMatch([settings, tasks, topics, knowledge].join('\n'), /createKnowledgeTask|executeKnowledgeTask|startTopicBookBuild|compileTopicPage|runTopicReview|ask_book_knowledge|runtime_profile/)

@@ -1,7 +1,3 @@
-export function nativeFrameState(mounted: boolean, connected: boolean) {
-  return { mounted: mounted || connected, disconnected: !connected }
-}
-
 export function redactNativeUrl(value: string | null | undefined): string {
   if (!value) return ''
   try {

@@ -15,7 +15,6 @@
     <el-container class="app-container">
       <aside
         v-if="!isMobile"
-        v-show="!isNativeAgent || !nativeNavigationHidden"
         class="app-aside"
         :style="{ width: isCollapsed ? '72px' : '230px' }"
       >
@@ -33,7 +32,7 @@
         @scroll="onMainScroll"
       >
         <div class="route-stage">
-          <KnowledgeAgent v-if="nativeVisited" v-show="isNativeAgent" :active="isNativeAgent" :navigation-hidden="nativeNavigationHidden" @toggle-navigation="nativeNavigationHidden = !nativeNavigationHidden" />
+          <KnowledgeAgent v-if="nativeVisited" v-show="isNativeAgent" :active="isNativeAgent" />
           <router-view v-if="!isNativeAgent" v-slot="{ Component, route }">
             <transition name="page-slide" @before-enter="enableEnteringPage" @before-leave="disableLeavingPage">
               <component :is="Component" :key="route.path" />
@@ -72,7 +71,6 @@ import { dockGeometry } from './utils/mobileDockMotion'
 const route = useRoute()
 const router = useRouter()
 const isNativeAgent = computed(() => route.path === '/knowledge/agent' || route.path === '/wiki/agent')
-const nativeNavigationHidden = ref(true)
 const nativeVisited = ref(isNativeAgent.value)
 watch(isNativeAgent, active => { if (active) nativeVisited.value = true })
 const appStore = useAppStore()
@@ -478,7 +476,7 @@ code, pre, .code-block { font-family: var(--font-mono); }
 
 .route-stage > * { width: 100%; }
 
-/* The native app owns scrolling; its frame fills the available workspace. */
+/* The conversation owns its scroll plane within the existing app shell. */
 .app-main.native-workspace { padding: 0; overflow: hidden; }
 .app-main.native-workspace .route-stage { height: 100%; min-height: 0; }
 .app-main.native-workspace.mobile-full {

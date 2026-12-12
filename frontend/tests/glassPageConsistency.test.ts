@@ -37,7 +37,7 @@ test('each product page explicitly marks its principal content surfaces', async 
     ['views/CodeRepo.vue', ['repo-card']],
     ['views/knowledge/KnowledgeBases.vue', ['overview-strip knowledge-surface', 'book-wiki-card knowledge-surface']],
     ['views/knowledge/WikiTopics.vue', ['topic-content knowledge-surface']],
-    ['views/knowledge/KnowledgeAgent.vue', ['native-connection knowledge-surface']],
+    ['components/workbench/WorkbenchComposer.vue', ['workbench-composer knowledge-surface']],
     ['views/knowledge/KnowledgeTasks.vue', ['history-result knowledge-surface']],
   ] as const) {
     const template = (await source(file)).split('<script')[0]

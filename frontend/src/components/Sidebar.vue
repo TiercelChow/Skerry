@@ -31,6 +31,15 @@
           <span class="nav-label" :aria-hidden="isCollapsed ? true : undefined">{{ item.label }}</span>
         </router-link>
       </div>
+      <section v-if="isWorkbench && !isCollapsed" class="sidebar-sessions" aria-label="工作台会话">
+        <div class="sidebar-sessions-heading"><span>最近会话</span><button data-icon-only type="button" :disabled="workbench.state.sending" aria-label="开始新会话" title="开始新会话" @click="workbench.newSession()"><el-icon><Plus /></el-icon></button></div>
+        <input v-if="rootSessions.length > 8" v-model="sessionFilter" class="sidebar-session-filter" aria-label="筛选会话标题" placeholder="筛选会话…" />
+        <p v-if="sessionError" class="sidebar-session-error" role="alert">{{ sessionError }}</p>
+        <div class="sidebar-sessions-list">
+          <button v-for="session in visibleSessions" :key="session.id" type="button" class="sidebar-session" :class="{ selected: session.id === workbench.state.sessionId }" :aria-current="session.id === workbench.state.sessionId ? 'true' : undefined" :disabled="workbench.state.sending" :title="session.title" @click="openSession(session.id)"><span v-if="session.running" class="sidebar-session-running" aria-label="运行中" /><span>{{ session.title }}</span></button>
+          <p v-if="!visibleSessions.length" class="sidebar-session-empty">{{ sessionFilter ? '没有匹配的会话' : '从一个问题开始新会话' }}</p>
+        </div>
+      </section>
     </nav>
 
     <!-- Collapse Toggle -->
@@ -53,7 +62,9 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAppStore } from '@/stores/app'
+import { useWorkbench } from '@/services/dsh/workbench'
 import {
+  Plus,
   House,
   Notebook,
   FolderOpened,
@@ -73,6 +84,16 @@ import {
 
 const route = useRoute()
 const appStore = useAppStore()
+const workbench = useWorkbench()
+const isWorkbench = computed(() => route.path === '/knowledge/agent' || route.path === '/wiki/agent')
+const sessionFilter = ref('')
+const sessionError = ref('')
+const rootSessions = computed(() => workbench.state.sessions.filter(session => !session.child))
+const visibleSessions = computed(() => rootSessions.value.filter(session => session.title.toLocaleLowerCase().includes(sessionFilter.value.toLocaleLowerCase())))
+async function openSession(id: string) {
+  sessionError.value = ''
+  try { await workbench.selectSession(id) } catch (error) { sessionError.value = error instanceof Error ? error.message : '会话读取失败，请重试' }
+}
 const isCollapsed = computed(() => appStore.sidebarCollapsed)
 const themeName = computed(() => ({ light: '浅色', dark: '深色', 'eye-care': '护眼' }[appStore.theme]))
 const themeIcon = computed(() => ({ light: Sunny, dark: Moon, 'eye-care': View }[appStore.theme]))
@@ -125,7 +146,7 @@ const navGroups = [
     items: [
       { path: '/knowledge', label: '书籍知识库', icon: Notebook },
       { path: '/knowledge/wiki', label: 'Wiki 工作台', icon: Document },
-      { path: '/knowledge/agent', label: '原生工作台', icon: ChatDotRound },
+      { path: '/knowledge/agent', label: '工作台', icon: ChatDotRound },
       { path: '/knowledge/tasks', label: '历史成果', icon: Operation },
       { path: '/knowledge/settings', label: 'Wiki 配置', icon: Setting },
     ],
@@ -272,6 +293,22 @@ function isActive(path: string) {
   padding-inline-end: 8px;
   white-space: nowrap;
 }
+
+/* Native history stays within Skerry's existing navigation. */
+.sidebar-sessions { border-top: 1px solid var(--border-faint); margin-top: 12px; padding-top: 12px; min-height: 90px; flex: 1; display: flex; flex-direction: column; }
+.sidebar-sessions-heading { display: flex; align-items: center; justify-content: space-between; padding-inline: 12px 4px; color: var(--text-faint); font-size: 11px; font-weight: 600; }
+.sidebar-sessions-heading button { border: 0; background: transparent; color: var(--text-muted); width: 32px; height: 32px; cursor: pointer; border-radius: 8px; }
+.sidebar-sessions-heading button:hover { background: var(--bg-glass); }
+.sidebar-sessions-list { overflow-y: auto; min-height: 0; }
+.sidebar-session { width: 100%; min-height: 36px; border: 0; border-radius: 9px; padding: 8px 12px; display: flex; align-items: center; gap: 6px; text-align: left; background: transparent; color: var(--text-muted); font: inherit; font-size: 12px; cursor: pointer; }
+.sidebar-session > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-session:hover, .sidebar-session.selected { color: var(--text-primary); background: var(--bg-glass); }
+.sidebar-session-running { width: 5px; height: 5px; background: var(--success); border-radius: 50%; flex: none; }
+.sidebar-session-filter { margin: 4px 4px 8px; padding: 7px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-glass); color: var(--text-primary); min-width: 0; font: inherit; font-size: 12px; }
+.sidebar-session-empty, .sidebar-session-error { color: var(--text-faint); font-size: 11px; padding: 8px 12px; line-height: 1.7; }
+.sidebar-session-error { color: var(--danger); }
+.sidebar-session:focus-visible, .sidebar-sessions-heading button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sidebar-session:disabled, .sidebar-sessions-heading button:disabled { opacity: .5; cursor: default; }
 
 /* ── Footer ── */
 .sidebar-footer {
