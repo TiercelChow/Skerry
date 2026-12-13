@@ -229,6 +229,7 @@ pub fn router(ctx: Arc<AppContext>) -> Router {
         .route("/snapshots/:id/resources", get(snapshot_resources))
         .route("/resource", get(resource_manifest))
         .route("/resources/:id", get(resource_download))
+        .route("/resources/:id/text", get(resource_text))
         .layer(Extension(Arc::new(Exports::new(&ctx.db))))
         .with_state(ctx)
 }
@@ -285,6 +286,7 @@ fn identity_for(db: &SqliteStore) -> Result<OfflineIdentity, SkerryError> {
             "mobile_incremental".into(),
             "mobile_reader_depth".into(),
             "mobile_reader_epub".into(),
+            "mobile_reader_text".into(),
             "local_tasks_v2".into(),
             "local_memos_v2".into(),
             "local_reader_v2".into(),
@@ -2070,18 +2072,85 @@ async fn freeze_resource_with_policy(
     .await
     .map_err(internal)?
 }
+fn frozen_resource(exports: &Exports, id: &str) -> OfflineResult<Arc<FrozenResource>> {
+    let mut store = exports.resources.lock().map_err(internal)?;
+    store.retain(|_, item| item.expires > SystemTime::now());
+    store
+        .get(id)
+        .cloned()
+        .ok_or_else(|| failure(StatusCode::NOT_FOUND, "离线资源已过期，请重新获取清单"))
+}
+
+const SEARCH_BYTES: usize = 1024 * 1024;
+
+fn pdf_text(path: &FsPath) -> Option<String> {
+    let document = lopdf::Document::load(path).ok()?;
+    if document.is_encrypted() {
+        return None;
+    }
+    let pages: Vec<_> = document.get_pages().into_keys().take(4096).collect();
+    let mut output = String::new();
+    for batch in pages.chunks(64) {
+        for text in document.extract_text_chunks(batch).into_iter().flatten() {
+            for ch in text.chars() {
+                if output.len() + ch.len_utf8() > SEARCH_BYTES {
+                    return Some(output);
+                }
+                if ch.is_whitespace() || ch.is_control() {
+                    if !output.ends_with(' ') {
+                        output.push(' ');
+                    }
+                } else {
+                    output.push(ch);
+                }
+            }
+        }
+    }
+    Some(output)
+}
+
+// Work only from frozen reader assets. Never resolve a caller-supplied filesystem path.
+async fn resource_text(
+    State(ctx): State<Arc<AppContext>>,
+    Extension(exports): Extension<Arc<Exports>>,
+    Path(id): Path<String>,
+) -> OfflineResult<Json<Value>> {
+    static EXTRACT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    let resource = frozen_resource(&exports, &id)?;
+    if !resource
+        .meta
+        .request_path
+        .starts_with("/v1/reader/raw?path=")
+        || resource.meta.identity != identity_for(&ctx.db).map_err(internal)?
+        || !matches!(
+            resource.meta.mime_type.as_str(),
+            "application/pdf" | "application/epub+zip"
+        )
+    {
+        return Err(failure(StatusCode::NOT_FOUND, "资源不支持正文检索"));
+    }
+    let permit = EXTRACT.acquire().await.map_err(internal)?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let text = if resource.meta.size > 128 * 1024 * 1024 {
+            None
+        } else if resource.meta.mime_type == "application/pdf" {
+            pdf_text(&resource.file)
+        } else {
+            crate::infra::epub::search_text(&resource.file, SEARCH_BYTES).ok()
+        }
+        .unwrap_or_default();
+        Json(json!({"sha256":resource.meta.sha256, "text":text}))
+    })
+    .await
+    .map_err(internal)
+}
+
 async fn resource_download(
     Extension(exports): Extension<Arc<Exports>>,
     Path(id): Path<String>,
 ) -> OfflineResult<Response> {
-    let resource = {
-        let mut store = exports.resources.lock().map_err(internal)?;
-        store.retain(|_, item| item.expires > SystemTime::now());
-        store
-            .get(&id)
-            .cloned()
-            .ok_or_else(|| failure(StatusCode::NOT_FOUND, "离线资源已过期，请重新获取清单"))?
-    };
+    let resource = frozen_resource(&exports, &id)?;
     // The resource stays owned until the stream opens the path. Expiry
     // removes it from the registry, never out from under an active open.
     let file = tokio::fs::File::open(&resource.file)
@@ -2677,6 +2746,33 @@ mod tests {
             .any(|c| c["scope"] == "reader:deep" && c["complete"] == false));
     }
 
+    #[test]
+    fn reader_pdf_search_uses_the_embedded_text_layer() {
+        use lopdf::{dictionary, Document, Stream};
+        let mut doc = Document::with_version("1.5");
+        let pages = doc.new_object_id();
+        let font = doc
+            .add_object(dictionary! { "Type"=>"Font","Subtype"=>"Type1","BaseFont"=>"Helvetica" });
+        let stream = doc.add_object(Stream::new(
+            dictionary! {},
+            b"BT /F1 12 Tf 12 30 Td (Skerry offline) Tj ET".to_vec(),
+        ));
+        let page = doc.add_object(dictionary! {
+            "Type"=>"Page","Parent"=>pages,"Contents"=>stream,
+            "MediaBox"=>vec![0.into(),0.into(),300.into(),400.into()],
+            "Resources"=>dictionary!{"Font"=>dictionary!{"F1"=>font}}
+        });
+        doc.objects.insert(
+            pages,
+            dictionary! {"Type"=>"Pages","Kids"=>vec![page.into()],"Count"=>1}.into(),
+        );
+        let root = doc.add_object(dictionary! {"Type"=>"Catalog","Pages"=>pages});
+        doc.trailer.set("Root", root);
+        let file = tempfile::NamedTempFile::new().unwrap();
+        doc.save(file.path()).unwrap();
+        assert!(super::pdf_text(file.path()).unwrap().contains("Skerry offline"));
+    }
+
     #[tokio::test]
     async fn mobile_epub_is_only_exported_for_selected_files_and_validated_before_publish() {
         use sha2::{Digest, Sha256};
@@ -2709,6 +2805,11 @@ mod tests {
             let (_, assets) = snapshot_contents(&app, &first).await;
             assert_eq!(assets.as_array().unwrap().len(), 1, "{first}");
             assert_eq!(assets[0]["mime_type"], "application/epub+zip");
+            let url = format!("{}/text", assets[0]["download_path"].as_str().unwrap());
+            let (status, result) = request(app.clone(), "GET", &url, json!({})).await;
+            assert_eq!(status, StatusCode::OK, "{result}");
+            assert_eq!(result["sha256"], assets[0]["sha256"]);
+            assert_eq!(result["text"], "你好 链接");
             assert_eq!(
                 assets[0]["sha256"],
                 hex::encode(Sha256::digest(std::fs::read(&path).unwrap()))

@@ -435,6 +435,11 @@ const MIGRATIONS: &[Migration] = &[
         description: "reader shelf metadata versions",
         sql: include_str!("../../migrations/077_sync_shelf.sql"),
     },
+    Migration {
+        version: 78,
+        description: "durable sync rejections",
+        sql: include_str!("../../migrations/078_sync_outcomes.sql"),
+    },
 ];
 
 #[cfg(test)]

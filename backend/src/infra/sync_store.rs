@@ -87,6 +87,72 @@ impl SyncStore {
             Ok(Self::read_receipt(c, identity, device, id)?.map(|(_, r)| r))
         })
     }
+    pub(crate) fn rejected(
+        &self,
+        identity: &SyncIdentity,
+        device: &str,
+        id: &str,
+        hash: Option<&str>,
+        result: Option<&crate::models::sync_write::SyncPushResult>,
+    ) -> Result<Option<crate::models::sync_write::SyncPushResult>, SkerryError> {
+        use crate::models::sync_write::SyncPushResult;
+        self.db.with_connection(|conn| {
+            Self::verify_identity(conn, identity)?;
+            if let (Some(digest), Some(outcome)) = (hash, result) {
+                conn.execute(
+                    "INSERT OR IGNORE INTO sync_rejections
+                     (dataset_id,generation,device_id,operation_id,request_hash,status,code,message)
+                     SELECT ?1,?2,?3,?4,?5,?6,?7,?8 WHERE NOT EXISTS(
+                         SELECT 1 FROM sync_operation_receipts
+                         WHERE dataset_id=?1 AND generation=?2 AND device_id=?3 AND operation_id=?4
+                     )",
+                    params![
+                        identity.dataset_id,
+                        identity.generation,
+                        device,
+                        id,
+                        digest,
+                        outcome.status,
+                        outcome.error_code,
+                        outcome.message
+                    ],
+                )?;
+            }
+            let record = conn
+                .query_row(
+                    "SELECT request_hash,status,code,message FROM sync_rejections
+                 WHERE dataset_id=?1 AND generation=?2 AND device_id=?3 AND operation_id=?4",
+                    params![identity.dataset_id, identity.generation, device, id],
+                    |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            SyncPushResult {
+                                operation_id: id.into(),
+                                status: row.get(1)?,
+                                receipt: None,
+                                error_code: row.get(2)?,
+                                message: row.get(3)?,
+                            },
+                        ))
+                    },
+                )
+                .optional()?;
+            Ok(record.map(|(old, outcome)| {
+                if hash.is_some_and(|value| value != old) {
+                    SyncPushResult {
+                        operation_id: id.into(),
+                        status: "rejected".into(),
+                        receipt: None,
+                        error_code: Some("OPERATION_ID_REUSED".into()),
+                        message: Some("同一操作编号的请求发生变化".into()),
+                    }
+                } else {
+                    outcome
+                }
+            }))
+        })
+    }
+
     pub fn apply<F>(
         &self,
         identity: &SyncIdentity,

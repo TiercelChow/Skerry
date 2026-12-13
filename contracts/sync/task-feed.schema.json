@@ -96,11 +96,13 @@
               "task_files",
               "memo_sync",
               "reader_sync",
-              "shelf_sync"
+              "shelf_sync",
+              "task_chunks",
+              "failure_receipts"
             ]
           },
           "minItems": 3,
-          "maxItems": 10
+          "maxItems": 12
         },
         "max_page_bytes": {
           "const": 262144

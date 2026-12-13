@@ -43,6 +43,12 @@ pub fn router(ctx: Arc<AppContext>) -> Router {
         .route("/handshake", post(handshake))
         .route("/task-files", get(files::list))
         .route(
+            "/task-files/:id/chunks",
+            get(files::read_chunk)
+                .post(files::append_chunk)
+                .layer(DefaultBodyLimit::max(512 * 1024)),
+        )
+        .route(
             "/task-files/:id",
             get(files::download)
                 .delete(files::remove)
@@ -170,12 +176,34 @@ async fn receipts(
     if request.operation_ids.len() > 100 {
         return Err(failure("LIMIT_EXCEEDED", "一次最多查询 100 项回执"));
     }
-    run(move||{
-  let feed=SyncFeedStore::new(ctx.db.clone());feed.verify_session(&SyncSession{identity:request.identity.clone(),device_id:request.device_id.clone()})?;
-  let store=SyncStore::new(ctx.db.clone());let mut results=Vec::new();
-  for id in request.operation_ids{validate_uuid(&id)?;let receipt=store.receipt(&request.identity,&request.device_id,&id)?;results.push(json!({"operation_id":id,"status":if receipt.is_some(){"accepted"}else{"unknown"},"receipt":receipt}));}
-  Ok(json!({"identity":request.identity,"results":results}))
- }).await
+    run(move || {
+        let feed = SyncFeedStore::new(ctx.db.clone());
+        feed.verify_session(&SyncSession {
+            identity: request.identity.clone(),
+            device_id: request.device_id.clone(),
+        })?;
+        let store = SyncStore::new(ctx.db.clone());
+        let mut results = Vec::new();
+        for id in request.operation_ids {
+            validate_uuid(&id)?;
+            if request.include_failures {
+                if let Some(outcome) =
+                    store.rejected(&request.identity, &request.device_id, &id, None, None)?
+                {
+                    results.push(json!(outcome));
+                    continue;
+                }
+            }
+            let receipt = store.receipt(&request.identity, &request.device_id, &id)?;
+            results.push(json!({
+                "operation_id": id,
+                "status": if receipt.is_some() { "accepted" } else { "unknown" },
+                "receipt": receipt
+            }));
+        }
+        Ok(json!({"identity": request.identity, "results": results}))
+    })
+    .await
 }
 
 async fn unsupported() -> SkerryError {
@@ -212,6 +240,18 @@ async fn push(
     let mut results = Vec::new();
     for operation in request.operations {
         let id = operation.operation_id.clone();
+        let store = SyncStore::new(ctx.db.clone());
+        let digest = operation.request_hash()?;
+        if let Some(outcome) = store.rejected(
+            &request.identity,
+            &request.device_id,
+            &id,
+            Some(&digest),
+            None,
+        )? {
+            results.push(outcome);
+            continue;
+        }
         let result = if operation.kind.starts_with("memo.") {
             ctx.memo_manager
                 .push_sync(&request.identity, &request.device_id, &operation)
@@ -253,13 +293,33 @@ async fn push(
                     "DEPENDENCY_PENDING" | "INTERNAL_ERROR" => "deferred",
                     _ => "rejected",
                 };
-                results.push(SyncPushResult {
-                    operation_id: id,
+                let outcome = SyncPushResult {
+                    operation_id: id.clone(),
                     status: status.into(),
                     receipt: None,
                     error_code: Some(code.into()),
                     message: Some(error.to_string()),
-                });
+                };
+                if request.durable_failures
+                    && matches!(
+                        code,
+                        "CONFLICT" | "ENTITY_DELETED" | "VALIDATION_FAILED" | "BOOK_REMOVED"
+                    )
+                {
+                    results.push(
+                        store
+                            .rejected(
+                                &request.identity,
+                                &request.device_id,
+                                &id,
+                                Some(&digest),
+                                Some(&outcome),
+                            )?
+                            .unwrap_or(outcome),
+                    );
+                } else {
+                    results.push(outcome);
+                }
             }
         }
     }

@@ -6,6 +6,8 @@ pub struct SyncPushRequest {
     pub protocol: u32,
     pub identity: SyncIdentity,
     pub device_id: String,
+    #[serde(default)]
+    pub durable_failures: bool,
     pub operations: Vec<SyncCommand>,
 }
 #[derive(Serialize)]

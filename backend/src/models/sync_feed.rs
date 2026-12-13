@@ -47,6 +47,8 @@ pub struct SyncReceiptRequest {
     pub identity: SyncIdentity,
     pub device_id: String,
     pub operation_ids: Vec<String>,
+    #[serde(default)]
+    pub include_failures: bool,
 }
 #[derive(Serialize)]
 pub struct SyncBootstrapSummary {

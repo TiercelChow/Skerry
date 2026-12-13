@@ -169,6 +169,41 @@ fn text(n: Node<'_, '_>) -> String {
         .join(" ")
 }
 
+/// Extract only visible text from the validated spine, without fetching dependencies.
+pub(crate) fn search_text(path: &Path, limit: usize) -> Result<String, SkerryError> {
+    let book = metadata(path)?;
+    let mut archive = open(path)?;
+    let mut output = String::new();
+    for chapter in book.chapters {
+        let entry = chapter.href.split('#').next().unwrap_or_default();
+        let source = xml(read(&mut archive, entry, 8 * 1024 * 1024)?)?;
+        let document = parse(&source)?;
+        for node in document.descendants().filter(|node| node.is_text()) {
+            if node
+                .ancestors()
+                .any(|n| matches!(n.tag_name().name(), "script" | "style" | "head"))
+            {
+                continue;
+            }
+            for word in node.text().unwrap_or_default().split_whitespace() {
+                if !output.is_empty() && output.len() < limit {
+                    output.push(' ');
+                }
+                for ch in word.chars() {
+                    if output.len() + ch.len_utf8() > limit {
+                        return Ok(output);
+                    }
+                    output.push(ch);
+                }
+            }
+        }
+        if output.len() >= limit {
+            break;
+        }
+    }
+    Ok(output)
+}
+
 pub fn metadata(path: &Path) -> Result<EpubBook, SkerryError> {
     inspect(path, false)
 }

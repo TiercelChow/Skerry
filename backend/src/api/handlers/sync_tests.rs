@@ -453,8 +453,13 @@ async fn sync_push_merges_independent_fields_and_rejects_conflicts_and_invalid_d
     .await;
     assert_eq!(detail["result"]["root"]["description"], "电脑描述");
     assert_eq!(detail["result"]["root"]["title"], "手机标题");
-    let stale = sync_update(&hello, &device, &original, "另一标题");
-    let (_, conflict) = post(&app, "/v2/sync/push", stale).await;
+    let mut stale = sync_update(&hello, &device, &original, "另一标题");
+    stale["durable_failures"] = json!(true);
+    let (_, conflict) = post(&app, "/v2/sync/push", stale.clone()).await;
+    let (_, replayed) = post(&app, "/v2/sync/push", stale.clone()).await;
+    assert_eq!(replayed, conflict);
+    let (_,lookup)=post(&app,"/v2/sync/receipts",json!({"identity":hello["identity"],"device_id":device,"operation_ids":[stale["operations"][0]["operation_id"]],"include_failures":true})).await;
+    assert_eq!(lookup["results"][0], conflict["results"][0]);
     assert_eq!(conflict["results"][0]["status"], "conflict", "{conflict}");
     let mut bad = sync_update(&hello, &device, &original, "unused");
     bad["operations"][0]["base"] = json!({"server_revision":3});
@@ -1000,6 +1005,54 @@ async fn sync_files_verify_identity_digest_ownership_replay_and_delete() {
     let progress = ops[2]["entity_id"].as_str().unwrap();
     let path = format!(
         "/v2/sync/task-files/{id}?{session}&task_id={task}&progress_id={progress}&sha256={digest}"
+    );
+    let split_id = uuid::Uuid::new_v4().to_string();
+    let split = path.replace(&format!("{id}?"), &format!("{split_id}/chunks?"))
+        + "&size=8&filename=sample.txt";
+    for (start, bytes, next) in [
+        (0, "ver", 3),
+        (0, "ver", 3),
+        (0, "", 3),
+        (3, "ified", 8),
+        (0, "", 8),
+    ] {
+        let reply = app
+            .clone()
+            .oneshot(
+                Request::post(format!("{split}&offset={start}"))
+                    .body(Body::from(bytes))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(reply.status(), 200);
+        let state: Value =
+            serde_json::from_slice(&to_bytes(reply.into_body(), 4096).await.unwrap()).unwrap();
+        assert_eq!(state["offset"], next);
+        assert_eq!(state["item"].is_null(), next != 8);
+    }
+    let reply = app
+        .clone()
+        .oneshot(
+            Request::get(format!("{split}&offset=3"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reply.status(), 206);
+    assert_eq!(
+        &to_bytes(reply.into_body(), 4096).await.unwrap()[..],
+        b"ified"
+    );
+    let erase = path.replace(&id, &split_id);
+    assert_eq!(
+        app.clone()
+            .oneshot(Request::delete(erase).body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+            .status(),
+        204
     );
     let upload = |url: &str| {
         Request::post(url).header("content-type","multipart/form-data; boundary=boundary").body(Body::from("--boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"test.txt\"\r\nContent-Type: application/octet-stream\r\n\r\nverified\r\n--boundary--\r\n")).unwrap()

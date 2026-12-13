@@ -30,6 +30,7 @@ hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 tempfile = "3"
 regex = "1"
+lopdf = { version = "0.39", default-features = false }
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
 roxmltree = "0.21"
 html-escape = "0.2"
