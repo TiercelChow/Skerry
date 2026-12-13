@@ -1,11 +1,11 @@
 /** Presentation contracts. The dsh Host remains the only execution/history owner. */
 export type ConnectionPhase = 'idle' | 'connecting' | 'ready' | 'reconnecting' | 'error'
-export interface WorkbenchSession { id: string; title: string; updatedAt: number; running: boolean; cwd?: string; parentId?: string; child?: boolean }
+export interface WorkbenchSession { baseIds?: string[]; id: string; title: string; updatedAt: number; running: boolean; cwd?: string; parentId?: string; child?: boolean }
 export interface WorkbenchTool { id: string; name: string; status: 'running' | 'completed' | 'failed' | 'cancelled'; input?: unknown; output?: unknown; error?: string }
 export interface WorkbenchArtifact { id: string; sessionId: string; title: string; path: string; mimeType?: string; eventSeq?: number; index?: number; url?: string; downloadUrl?: string }
 export interface WorkbenchCitation { id: string; label: string; baseId?: string; documentId?: string; spanId?: string; versionId?: string; path?: string; lineStart?: number; lineEnd?: number; href?: string; text?: string }
 export interface WorkbenchAttachment { id: string; kind: 'file' | 'image'; name: string; bytes?: number; mediaType?: string }
-export interface WorkbenchMessage { attachments?: WorkbenchAttachment[]; id: string; role: 'user' | 'assistant' | 'notice'; text: string; streaming?: boolean; error?: string; tools: WorkbenchTool[]; artifacts: WorkbenchArtifact[]; citations: WorkbenchCitation[] }
+export interface WorkbenchMessage { turn?: number; reasoning?: string; attachments?: WorkbenchAttachment[]; id: string; role: 'user' | 'assistant' | 'notice'; text: string; streaming?: boolean; error?: string; tools: WorkbenchTool[]; artifacts: WorkbenchArtifact[]; citations: WorkbenchCitation[] }
 export interface WorkbenchModel { id: string; label: string; providerId: string; modelId: string; available: boolean }
 export interface WorkbenchSkill { name: string; description: string; path?: string }
 export interface ApprovalOption { id: string; label: string; description?: string }
@@ -25,6 +25,7 @@ export interface QuestionAnswer { questionId: string; selections: string[]; text
 export interface WorkbenchController {
   state: WorkbenchState;
   connect(): Promise<void>; reconnect(): Promise<void>; selectSession(id: string): Promise<void>; newSession(): void;
+  bindBases(ids: string[]): void;
   send(input: SendWorkbenchMessage): Promise<void>; stop(): Promise<void>; loadOlder(): Promise<void>;
   chooseModel(id: string): Promise<void>; renameSession(id: string, title: string): Promise<void>;
   answerApproval(id: string, optionId: string): Promise<void>; answerQuestions(id: string, answers: QuestionAnswer[]): Promise<void>;

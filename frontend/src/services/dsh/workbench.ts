@@ -3,20 +3,24 @@ import { dsh } from '@/api/dsh'
 import { WorkbenchScope, newSessionId } from './scope'
 import { followWorkspaces, getNativeContext, unwrap, type NativeContext } from './native'
 import { installInteractions } from './interactions'
+import { LibraryBindings, composePrompt, lastRecordedBases } from './libraries'
 import { projectSession } from './project'
-import type { WorkbenchController, WorkbenchState, WorkbenchSession, SendWorkbenchMessage } from './types'
+import type { WorkbenchController, WorkbenchState, WorkbenchSession } from './types'
 
 const state = reactive<WorkbenchState>({ connection: 'idle', error: '', notice: '', sessions: [], sessionId: null, title: '新会话', messages: [], running: false, sending: false, stopping: false, loadingHistory: false, hasOlder: false, models: [], modelId: null, skills: [], workspacePath: '', interactions: [], queue: [], artifacts: [], citations: [] })
 let ctx: NativeContext; let connecting: Promise<void> | undefined; let selected: any; let selection = 0
 let unsubscribe: Array<() => void> = []; let interactions: ReturnType<typeof installInteractions>
 const storageKey = 'skerry.workbench.session'
 let scope: WorkbenchScope
+let bindings: LibraryBindings
+const attempted = new Set<string>()
+let indexing = false
 let workspaceStream: ReturnType<typeof followWorkspaces>
 let workspaceReady = false
 let restorePending = true
 let allInteractions: WorkbenchState['interactions'] = []
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error)
-const sessionRow = (row: any): WorkbenchSession => ({ id: row.id, title: row.displayTitle || row.title || '未命名会话', updatedAt: row.updatedAt, running: row.running, cwd: row.cwd, parentId: row.parentId, child: row.origin === 'subagent' })
+const sessionRow = (row: any): WorkbenchSession => ({ id: row.id, baseIds: bindings.get(row.id), title: row.displayTitle || row.title || '未命名会话', updatedAt: row.updatedAt, running: row.running, cwd: row.cwd, parentId: row.parentId, child: row.origin === 'subagent' })
 function syncInteractions() {
   state.interactions = allInteractions.filter(i => {
     let id = i.sessionId; const visited = new Set<string>()
@@ -42,6 +46,34 @@ function syncList() {
   syncInteractions(); syncConnection()
   if (state.sessionId) state.title = state.sessions.find(row => row.id === state.sessionId)?.title || state.title
   restoreLastSession()
+  if (state.connection === 'ready') void indexLegacySessions()
+}
+
+function rememberBases(id: string, ids: string[]) {
+  const row = state.sessions.find(item => item.id === id && !item.child)
+  if (row && scope.owns(id)) row.baseIds = bindings.set(id, ids)
+}
+
+// Read only a short tail for older workbench sessions that predate the index.
+// The events RPC does not open, retain or resume a session.
+async function indexLegacySessions() {
+  if (indexing) return
+  indexing = true
+  try {
+    for (const row of state.sessions) {
+      if (state.connection !== 'ready') break
+      if (row.child || row.baseIds || attempted.has(row.id) || !canOpen(row.id)) continue
+      attempted.add(row.id)
+      try {
+        const page = unwrap(await ctx.remote.session.events({
+          address: { kind: 'session', sessionId: row.id }, maxMessages: 12,
+        }))
+        if (bindings.get(row.id) || !canOpen(row.id)) continue
+        const ids = lastRecordedBases(page.records)
+        if (ids || !page.hasMore) rememberBases(row.id, ids ?? [])
+      } catch { /* The normal session open path can still recover the association. */ }
+    }
+  } finally { indexing = false }
 }
 function restoreLastSession() {
   if (restorePending && state.connection === 'ready') {
@@ -64,6 +96,12 @@ function syncSession() {
   state.error = snapshot.openError?.message || snapshot.promptError?.error?.message || snapshot.lastAgentError || ''
   const entries = eventSource.getSnapshot().entries
   state.messages = projectSession(entries, state.sessionId!)
+  if (state.sessionId && !bindings.get(state.sessionId)) {
+    const ids = lastRecordedBases(entries)
+    if (ids || (entries.length && !state.loadingHistory && snapshot.hasMore === false)) {
+      rememberBases(state.sessionId, ids ?? [])
+    }
+  }
   const committed = new Set(entries.filter((e: any) => e.event.type === 'user/message' && e.event.surfaceOp === 'append' && e.event.data.source?.kind === 'user').map((e: any) => e.event.data.source.rpcId))
   const pending = snapshot.pendingSubmissions || []
   for (const item of pending.filter((p: any) => p.placement === 'transcript')) {
@@ -120,20 +158,25 @@ async function connect() {
     if (!status.workspace_directory) throw new Error('无法准备 Skerry 工作区，请检查数据目录权限和服务端版本。')
     state.workspacePath = status.workspace_directory
     scope = new WorkbenchScope(state.workspacePath)
+    bindings = new LibraryBindings(state.workspacePath, localStorage)
     ctx = await getNativeContext()
     interactions = installInteractions(ctx, id => scope.includes(id, ctx.sessions.list.getSnapshot().byId),
       cards => { allInteractions = cards; syncInteractions() })
     ctx.sessions.list.subscribe(syncList)
     ctx.connection.state.subscribe(() => { syncConnection(); restoreLastSession() })
     await startWorkspace()
-    const results = await Promise.allSettled([refreshModels(), refreshSkills()])
-    for (const result of results) if (result.status === 'rejected') state.notice = errorMessage(result.reason)
+    // Neither catalog is required to send a prompt with dsh's default model.
+    for (const refresh of [refreshModels, refreshSkills]) {
+      void refresh().catch(error => { state.notice = errorMessage(error) })
+    }
   })().catch(error => { state.error = errorMessage(error); state.connection = 'error'; throw error }).finally(() => { connecting = undefined })
   return connecting
 }
 async function selectSession(id: string, fromSend = false) {
+  const before = selection
   if (state.sending && !fromSend) throw new Error('消息仍在提交，请稍候再切换会话')
   await connect()
+  if (!fromSend && before !== selection) return
   if (!canOpen(id)) throw new Error('此会话不在 Skerry 工作台中。')
   clearSelection(); const version = selection; state.sessionId = id; state.loadingHistory = true; state.error = ''; syncInteractions()
   try {
@@ -143,9 +186,24 @@ async function selectSession(id: string, fromSend = false) {
     syncList(); syncSession()
     await reference.ready
     if (version !== selection) return
-    syncSession(); sessionStorage.setItem(storageKey, id); await refreshSkills()
+    syncSession(); sessionStorage.setItem(storageKey, id)
+    void refreshSkills().catch(error => { if (version === selection) state.notice = errorMessage(error) })
   }
   catch (error) { if (version === selection) { state.error = errorMessage(error); state.loadingHistory = false }; throw error }
+}
+function waitForWorkspace() {
+  if (state.connection === 'ready' && workspaceReady) return
+  if (state.connection === 'error') throw new Error(state.error || '工作区连接失败。')
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => { stop(); reject(new Error('工作区连接超时，消息尚未提交。')) }, 15000)
+    const stop = watch(() => state.connection, phase => {
+      if (phase !== 'ready' && phase !== 'error') return
+      clearTimeout(timer)
+      stop()
+      if (phase === 'ready') resolve()
+      else reject(new Error(state.error || '工作区连接失败。'))
+    })
+  })
 }
 function waitForMembership(id: string) {
   return new Promise<void>((resolve, reject) => {
@@ -155,14 +213,11 @@ function waitForMembership(id: string) {
     })
   })
 }
-export function composePrompt(input: SendWorkbenchMessage): string {
-  const parts = [input.text.trim()]
-  if (input.bases.length) parts.push('参考知识库：\n' + input.bases.map(b => `- ${b.title}（知识库 ID：${b.id}）`).join('\n'))
-  if (input.skill) parts.push(`请使用 ${input.skill} Skill 处理这个需求。`)
-  return parts.join('\n\n')
-}
 const controller: WorkbenchController = {
   state, connect, selectSession,
+  bindBases(ids) {
+    if (state.sessionId && !state.sending) rememberBases(state.sessionId, ids)
+  },
   async reconnect() {
     if (!ctx) return connect()
     const login = await dsh.login()
@@ -181,7 +236,7 @@ const controller: WorkbenchController = {
     state.sending = true; state.error = ''
     try {
       await connect()
-      if (state.connection !== 'ready' || !workspaceReady) throw new Error('正在确认 Skerry 工作区，请稍后重试。')
+      await waitForWorkspace()
       if (!state.sessionId) {
         const path = state.workspacePath
         let workspaceId = scope.workspaceId
@@ -195,6 +250,7 @@ const controller: WorkbenchController = {
         if (id !== requested) throw new Error('执行服务返回了其他会话，已中止发送。')
         // The creation reply and the workspace update travel on different transports.
         if (!canOpen(id)) await waitForMembership(id)
+        rememberBases(id, input.bases.map(base => base.id))
         await selectSession(id, true)
         if (state.modelId) await controller.chooseModel(state.modelId)
       }

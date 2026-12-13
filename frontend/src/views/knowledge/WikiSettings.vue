@@ -110,7 +110,7 @@ async function rollback() { if (!detail.value || !rollbackRevision.value || dirt
 onMounted(() => { void refreshStatus(); void loadSkills() })
 </script>
 <style scoped>
-.wiki-settings { max-width: 1080px; margin-inline: auto; }
+.wiki-settings :deep(.knowledge-content) { max-width: 1080px; }
 .settings-sections { display: flex; gap: 28px; border-bottom: 1px solid var(--border-subtle); margin-bottom: 24px; }
 .settings-sections button { position: relative; padding: 0 0 14px; min-height: 44px; border: 0; background: none; color: var(--text-muted); font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; }
 .settings-sections button.active { color: var(--text-primary); font-weight: 650; }

@@ -1,22 +1,38 @@
 <template>
-  <template v-if="open">
-    <button class="workbench-inspector-scrim" type="button" aria-label="关闭资料与成果" @click="emit('close')"></button>
-    <aside class="workbench-inspector" data-glass="panel" aria-label="资料与成果" @keydown.esc.stop="emit('close')">
-      <header class="inspector-heading"><h2>资料与成果</h2><el-button data-icon-only text circle aria-label="关闭资料与成果面板" @click="emit('close')"><el-icon><Close /></el-icon></el-button></header>
-      <nav class="inspector-tabs" aria-label="资料与成果分区"><button type="button" :class="{ active: tab === 'sources' }" :aria-pressed="tab === 'sources'" @click="emit('update:tab', 'sources')">资料与引用<span v-if="citations.length">{{ citations.length }}</span></button><button type="button" :class="{ active: tab === 'artifacts' }" :aria-pressed="tab === 'artifacts'" @click="emit('update:tab', 'artifacts')">成果文件<span v-if="artifacts.length">{{ artifacts.length }}</span></button></nav>
-      <div class="inspector-body">
+  <component
+    :is="docked ? 'aside' : MotionDrawer" v-if="!docked || open"
+    v-bind="docked ? { class: 'inspector-dock' } : { modelValue: open, direction: 'right' }"
+    aria-label="资料与成果" @update:model-value="!$event && emit('close')"
+  >
+    <div class="workbench-inspector" @keydown.esc.stop="emit('close')">
+      <header class="inspector-heading">
+        <h2>资料与成果</h2>
+        <UiAction :icon="Close" label="关闭资料与成果面板" @click="emit('close')" />
+      </header>
+      <nav class="inspector-tabs" aria-label="资料与成果分区"><button type="button" :class="{ active: tab === 'sources' }" :aria-pressed="tab === 'sources'" @click="emit('update:tab', 'sources')">资料与引用<span v-if="sources.length">{{ sources.length }}</span></button><button type="button" :class="{ active: tab === 'artifacts' }" :aria-pressed="tab === 'artifacts'" @click="emit('update:tab', 'artifacts')">成果文件<span v-if="artifacts.length">{{ artifacts.length }}</span></button></nav>
+      <div ref="inspectorBody" class="inspector-body">
         <template v-if="tab === 'sources'">
-          <slot name="sources" />
           <template v-if="selectedCitation">
+            <button type="button" class="back-to-sources" @click="emit('clearCitation')">
+              <el-icon aria-hidden="true"><ArrowLeft /></el-icon>全部资料与引用
+            </button>
             <header class="citation-heading"><el-icon><Collection /></el-icon><h3>{{ selectedCitation.label }}</h3></header>
             <p v-if="selectedCitation.path" class="source-path">{{ selectedCitation.path }}</p>
-            <dl class="citation-coordinates"><template v-if="selectedCitation.versionId"><dt>引用版本</dt><dd>{{ selectedCitation.versionId }}</dd></template><template v-if="selectedCitation.lineStart"><dt>原文位置</dt><dd>第 {{ selectedCitation.lineStart }}<template v-if="selectedCitation.lineEnd && selectedCitation.lineEnd !== selectedCitation.lineStart">–{{ selectedCitation.lineEnd }}</template> 行</dd></template></dl>
-            <div v-if="selectedCitation.text" class="citation-excerpt"><span>实际记录的来源片段</span><WorkbenchMarkdown :content="selectedCitation.text" /></div>
+            <dl class="citation-coordinates"><template v-if="selectedCitation.versionId"><dt>引用版本</dt><dd>{{ selectedCitation.versionId }}</dd></template><template v-if="selectedCitation.lineStart !== undefined"><dt>原文位置</dt><dd>第 {{ selectedCitation.lineStart }}<template v-if="selectedCitation.lineEnd && selectedCitation.lineEnd !== selectedCitation.lineStart">–{{ selectedCitation.lineEnd }}</template> 行</dd></template></dl>
+            <div v-if="selectedCitation.text" class="citation-excerpt"><span>引用片段</span><WorkbenchMarkdown :content="selectedCitation.text" /></div>
             <p v-else class="inspector-note">此引用未附带正文片段。</p>
             <a v-if="citationHref" class="inspector-link" :href="citationHref" target="_blank" rel="noopener noreferrer"><el-icon><TopRight /></el-icon>打开当前原文</a>
             <p v-if="citationHref && selectedCitation.versionId" class="inspector-note">这里保留引用时的版本。原文入口打开当前文件，内容可能已更新。</p>
           </template>
-          <section class="citation-list" aria-label="当前会话引用"><h3>{{ selectedCitation ? '其他来源' : '当前会话引用' }}</h3><button v-for="citation in citations" :key="citation.id" type="button" :class="{ selected: selectedCitation?.id === citation.id }" @click="emit('citation', citation)"><span>{{ citation.label }}</span><small>{{ citation.path || (citation.versionId ? `版本 ${citation.versionId}` : '来源记录') }}</small></button><p v-if="!citations.length" class="inspector-empty">实际使用的来源会随会话显示在这里。</p></section>
+          <slot v-else name="sources" />
+          <section v-if="otherSources.length || !selectedCitation" class="citation-list" aria-label="当前会话引用">
+            <h3>{{ selectedCitation ? '其他来源' : '当前会话引用' }}</h3>
+            <button v-for="citation in otherSources" :key="citation.id" type="button" @click="emit('citation', citation)">
+              <span>{{ citationCaption(citation) }}</span>
+              <small>{{ citation.path || (citation.versionId ? '版本 ' + citation.versionId : '来源记录') }}</small>
+            </button>
+            <p v-if="!sources.length" class="inspector-empty">实际使用的来源会随会话显示在这里。</p>
+          </section>
         </template>
         <template v-else>
           <div v-if="artifacts.length" class="artifact-list" aria-label="当前会话成果"><button v-for="artifact in artifacts" :key="artifact.id" type="button" :class="{ selected: selectedArtifact?.id === artifact.id }" @click="emit('artifact', artifact)"><el-icon><Document /></el-icon><span>{{ artifact.title }}</span></button></div>
@@ -44,20 +60,22 @@
           <div v-else class="inspector-empty"><el-icon><Document /></el-icon><p>{{ artifacts.length ? '选择一个成果文件查看。' : '实际交付的报告、演示和其他文件会显示在这里。' }}</p></div>
         </template>
       </div>
-    </aside>
-  </template>
+    </div>
+  </component>
 </template>
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { Close, Collection, Document, Download, Loading, TopRight } from '@element-plus/icons-vue'
+import { ArrowLeft, Close, Collection, Document, Download, Loading, TopRight } from '@element-plus/icons-vue'
 import type { WorkbenchArtifact, WorkbenchCitation } from '@/services/dsh/types'
 import { openWorkbenchArtifact, readWorkbenchArtifact, renderWorkbenchOffice } from '@/services/dsh/files'
+import MotionDrawer from '@/components/motion/MotionDrawer.vue'
+import UiAction from '@/components/motion/UiAction'
 import WorkbenchMarkdown from './WorkbenchMarkdown.vue'
-import { artifactPreviewKind, safeWorkbenchHref, type ArtifactPreviewKind } from './reading'
+import { artifactPreviewKind, citationCaption, safeWorkbenchHref, type ArtifactPreviewKind } from './reading'
 
 const WorkbenchPdfPreview = defineAsyncComponent(() => import('./WorkbenchPdfPreview.vue'))
-const props = defineProps<{ open: boolean; tab: 'sources' | 'artifacts'; artifacts: WorkbenchArtifact[]; citations: WorkbenchCitation[]; selectedArtifact?: WorkbenchArtifact | null; selectedCitation?: WorkbenchCitation | null }>()
-const emit = defineEmits<{ close: []; 'update:tab': [tab: 'sources' | 'artifacts']; artifact: [value: WorkbenchArtifact]; citation: [value: WorkbenchCitation]; continue: [draft: string] }>()
+const props = defineProps<{ open: boolean; docked: boolean; tab: 'sources' | 'artifacts'; artifacts: WorkbenchArtifact[]; citations: WorkbenchCitation[]; selectedArtifact?: WorkbenchArtifact | null; selectedCitation?: WorkbenchCitation | null }>()
+const emit = defineEmits<{ close: []; clearCitation: []; 'update:tab': [tab: 'sources' | 'artifacts']; artifact: [value: WorkbenchArtifact]; citation: [value: WorkbenchCitation]; continue: [draft: string] }>()
 const loading = ref(false)
 const error = ref('')
 const opening = ref(false)
@@ -71,6 +89,12 @@ const objectUrl = ref('')
 const text = ref('')
 const version = ref('')
 const kind = ref<ArtifactPreviewKind>('unsupported')
+const inspectorBody = ref<HTMLElement | null>(null)
+const sources = computed(() => [...new Map(props.citations.map(c => [c.id, c])).values()])
+const otherSources = computed(() => sources.value.filter(c => c.id !== props.selectedCitation?.id))
+watch([() => props.tab, () => props.selectedCitation?.id], () => {
+  if (inspectorBody.value) inspectorBody.value.scrollTop = 0
+}, { flush: 'post' })
 const citationHref = computed(() => safeWorkbenchHref(props.selectedCitation?.href, window.location.origin))
 let request = 0
 let cancellation: AbortController | undefined
@@ -152,17 +176,24 @@ watch(() => [props.open, props.tab, props.selectedArtifact?.id], () => {
 onBeforeUnmount(() => { request += 1; actionRequest += 1; cancellation?.abort(); clearPreview(); for (const url of downloads) URL.revokeObjectURL(url); downloads.clear() })
 </script>
 <style scoped>
-.workbench-inspector { flex: 0 0 370px; width: 370px; max-width: 100%; min-width: 0; min-height: 0; height: 100%; display: flex; flex-direction: column; border-left: 1px solid var(--border-subtle); background: var(--bg-glass); z-index: 5; }
-.inspector-heading { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px 8px; }.inspector-heading h2 { font-size: 14px; font-weight: 650; }.inspector-heading .el-button { width: 36px; height: 36px; }
-.inspector-tabs { flex: none; display: flex; gap: 20px; padding: 0 18px; border-bottom: 1px solid var(--border-subtle); }.inspector-tabs button { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 0; border: 0; background: none; color: var(--text-muted); font: inherit; font-size: 12px; cursor: pointer; }.inspector-tabs button.active { color: var(--text-primary); font-weight: 600; }.inspector-tabs button.active::after { content: ''; position: absolute; bottom: -1px; left: 0; right: 0; height: 2px; border-radius: 2px; background: var(--accent); }.inspector-tabs span { color: var(--text-faint); font-size: 10px; }
-.inspector-body { flex: 1; min-height: 0; overflow: auto; padding: 22px 18px max(22px, var(--safe-bottom)); overscroll-behavior: contain; }.inspector-body h3 { font-size: 13px; font-weight: 600; }.citation-heading { display: flex; align-items: flex-start; gap: 8px; }.citation-heading .el-icon { margin-top: 2px; color: var(--text-muted); flex: none; }.citation-heading h3 { overflow-wrap: anywhere; line-height: 1.6; }
+.inspector-dock { flex:0 0 370px; min-width:0; border-left:1px solid var(--border-subtle); }
+:global(.motion-drawer__panel.is-right:has(> .workbench-inspector)) { width:min(92vw, 420px); }
+.workbench-inspector { min-width:0; height:100%; display:flex; flex-direction:column; }
+.inspector-heading { flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 14px 4px 18px; }
+.inspector-heading h2 { font-size:16px; font-weight:650; }
+.inspector-dock .inspector-heading h2 { font-size:14px; }
+.inspector-tabs { flex: none; display: flex; gap: 20px; padding: 0 18px; border-bottom: 1px solid var(--border-subtle); }.inspector-tabs button { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 0; border: 0; background: none; color: var(--text-muted); font: inherit; font-size: 13px; cursor: pointer; }.inspector-tabs button.active { color: var(--text-primary); font-weight: 600; }.inspector-tabs button.active::after { content: ''; position: absolute; bottom: -1px; left: 0; right: 0; height: 2px; border-radius: 2px; background: var(--accent); }.inspector-tabs span { color: var(--text-faint); font-size: 10px; }
+.inspector-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 18px max(14px, var(--safe-bottom)); overscroll-behavior: contain; }.inspector-body h3 { font-size: 13px; font-weight: 600; }.citation-heading { display: flex; align-items: flex-start; gap: 8px; }.citation-heading .el-icon { margin-top: 2px; color: var(--text-muted); flex: none; }.citation-heading h3 { overflow-wrap: anywhere; line-height: 1.6; }
 .source-path,.artifact-heading p { font: 11px/1.7 var(--font-mono); color: var(--text-muted); overflow-wrap: anywhere; margin-top: 8px; }.citation-coordinates { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; margin-top: 14px; font-size: 11px; color: var(--text-muted); }.citation-coordinates dt { color: var(--text-faint); }.citation-coordinates dd { margin: 0; overflow-wrap: anywhere; }
-.citation-excerpt { margin-top: 20px; padding-left: 12px; border-left: 2px solid var(--accent-border); }.citation-excerpt > span { display: block; margin-bottom: 10px; font-size: 11px; color: var(--text-muted); }.citation-excerpt :deep(.workbench-markdown) { font-size: 13px; }
+.citation-excerpt { margin-top: 14px; padding-left: 12px; border-left: 2px solid var(--accent-border); }.citation-excerpt > span { display: block; margin-bottom: 10px; font-size: 11px; color: var(--text-muted); }.citation-excerpt :deep(.workbench-markdown) { font-size: 13px; }
 .inspector-note { color: var(--text-muted); font-size: 11px; line-height: 1.8; margin-top: 14px; }.inspector-link { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; margin-top: 12px; color: var(--accent); font-size: 12px; text-decoration: none; }
-.citation-list { margin-top: 24px; }.citation-list h3 { margin-bottom: 10px; }.citation-list button { display: grid; gap: 5px; width: 100%; padding: 12px 10px; border: 1px solid transparent; border-radius: 10px; color: var(--text-primary); background: none; text-align: left; font: inherit; font-size: 12px; cursor: pointer; }.citation-list button small { color: var(--text-muted); font-size: 11px; overflow-wrap: anywhere; }.citation-list button.selected { background: var(--accent-light); border-color: var(--accent-border); }.citation-list button:hover { background: var(--bg-hover); }.citation-list button span { overflow-wrap: anywhere; }
+.back-to-sources { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; margin-bottom: 8px; padding: 0; color: var(--accent); background: none; border: 0; font: inherit; font-size: 12px; cursor: pointer; }
+.citation-list { margin-top: 16px; }.citation-list h3 { margin-bottom: 10px; }.citation-list button { display: grid; gap: 5px; width: 100%; padding: 12px 10px; border: 1px solid transparent; border-radius: 10px; color: var(--text-primary); background: none; text-align: left; font: inherit; font-size: 12px; cursor: pointer; }.citation-list button small { color: var(--text-muted); font-size: 11px; overflow-wrap: anywhere; }.citation-list button:hover { background: var(--bg-hover); }.citation-list button span { overflow-wrap: anywhere; }
 .artifact-list { display: grid; gap: 6px; margin-bottom: 22px; }.artifact-list button { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 40px; padding: 8px 10px; border: 1px solid transparent; border-radius: 10px; background: none; text-align: left; color: var(--text-muted); font: inherit; font-size: 12px; cursor: pointer; }.artifact-list button.selected { color: var(--text-primary); background: var(--bg-glass-strong); border-color: var(--border-subtle); }.artifact-list button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.artifact-list .el-icon { flex: none; }
 .artifact-heading { margin-bottom: 20px; }.artifact-heading h3 { overflow-wrap: anywhere; line-height: 1.6; }.preview-status { display: flex; align-items: center; gap: 8px; min-height: 100px; font-size: 12px; color: var(--text-muted); }.preview-failure p { font-size: 12px; line-height: 1.8; color: var(--glass-danger-label); overflow-wrap: anywhere; margin-bottom: 12px; }.text-file { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.8 var(--font-mono); color: var(--text-secondary); padding: 14px; border-radius: 10px; background: var(--bg-glass-subtle); border: 1px solid var(--border-faint); }.image-file { display: block; max-width: 100%; height: auto; border-radius: 10px; }.unsupported-preview,.inspector-empty { font-size: 12px; color: var(--text-muted); line-height: 1.8; padding-block: 22px; }.unsupported-preview > .el-icon,.inspector-empty > .el-icon { font-size: 26px; margin-bottom: 12px; }.file-version { font: 10px/1.7 var(--font-mono); color: var(--text-faint); overflow-wrap: anywhere; margin-top: 12px; }
-.artifact-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }.artifact-actions .el-button { margin: 0; font-size: 12px; }.artifact-actions .el-icon { margin-right: 5px; }.action-status { color: var(--text-muted); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; margin-top: 12px; }.workbench-inspector-scrim { display: none; }
-@media (max-width: 1400px) { .workbench-inspector { position: absolute; top: 0; right: 0; bottom: 0; z-index: 12; box-shadow: var(--shadow-lg); background: var(--glass-solid, var(--bg-base)); }.workbench-inspector-scrim { display: block; position: absolute; inset: 0; z-index: 11; border: 0; background: var(--glass-scrim-fill); } }
-@media (max-width: 768px) { .workbench-inspector { width: min(100%, 430px); flex-basis: auto; }.inspector-heading .el-button { width: 44px; height: 44px; }.inspector-heading { padding-top: 10px; }.artifact-list button,.citation-list button { min-height: 44px; } }
+.artifact-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }.artifact-actions .el-button { margin: 0; font-size: 12px; }.artifact-actions .el-icon { margin-right: 5px; }.action-status { color: var(--text-muted); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; margin-top: 12px; }
+.citation-list .inspector-empty { padding-block:0; }
+@media (max-width:768px) {
+  .artifact-list button,.citation-list button { min-height:44px; }
+}
 </style>

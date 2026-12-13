@@ -231,3 +231,23 @@ test('assistant attachment blocks remain visible as attachments after settlement
   assert.equal(rows[0].attachments?.[0].id, 'assistant-image')
   assert.deepEqual(rows[0].artifacts, [])
 })
+
+test('displayable reasoning streams independently of answers, excluding partial signatures and discarded attempts', () => {
+  const delta = (text: string) => live({ type: 'reasoning-delta', index: 0, text })
+  const prefix = [delta('<sign'), delta('ature>opaque')]
+  assert.equal(projectSession(prefix, 's').length, 0)
+  const visible = [...prefix, delta('</signature>\n先读'), delta('资料')]
+  const [row] = projectSession(visible, 's')
+  assert.equal(row.reasoning, '先读资料')
+  assert.equal(row.text, '')
+  assert.equal(row.streaming, true)
+  assert.equal(projectSession([...visible, event(2, 'llm/retry', { turn: 1, step: 1 })], 's').length, 0)
+  const done = projectSession([...visible, assistant(4, [
+    { type: 'reasoning', text: '<signature>secret</signature>\r\n核对来源' },
+    { type: 'reasoning', text: '检查版本' }, text('答复'),
+  ])], 's')[0]
+  assert.equal(done.reasoning, '核对来源\n\n检查版本')
+  assert.equal(done.text, '答复')
+  assert.equal(done.turn, 1)
+  assert.equal(projectSession([...visible, assistant(5, [text('答复')])], 's')[0].reasoning, undefined)
+})

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  artifactPreviewKind, citationMarkerMap, formatAttachmentSize, formatToolValue, resolveRecordedLink, safeWorkbenchHref, workbenchNoticeHeading,
+  artifactPreviewKind, citationMarkerMap, citationCaption, formatAttachmentSize, formatToolValue, resolveRecordedLink, safeWorkbenchHref, workbenchNoticeHeading,
 } from '../src/components/workbench/reading.ts'
 
 const origin = 'http://127.0.0.1:9876'
@@ -70,4 +70,11 @@ test('recorded attachment sizes are readable without invented metadata', () => {
   assert.equal(formatAttachmentSize(512), '512 B')
   assert.equal(formatAttachmentSize(1536), '1.5 KB')
   assert.equal(formatAttachmentSize(1024 * 1024), '1 MB')
+})
+
+test('source chips identify the recorded file and position without inventing missing coordinates', () => {
+  const citation = { id: 'ref', label: 'S1', path: '资料/手册.md', lineStart: 18, lineEnd: 23 }
+  assert.equal(citationCaption(citation), 'S1 · 手册.md · 18–23 行')
+  assert.equal(citationCaption({ ...citation, label: '索引', lineEnd: 18 }), '索引 · 18 行')
+  assert.equal(citationCaption({ id: 'b', label: '手册.md' }), '手册.md')
 })

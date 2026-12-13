@@ -1,13 +1,38 @@
 <template>
-  <KnowledgePageShell title="主题 Wiki">
-    <div class="topic-toolbar knowledge-toolbar"><el-select v-model="baseId" class="knowledge-select is-responsive" aria-label="选择书籍" placeholder="选择一本书" :disabled="working" @change="changeBook"><el-option v-for="book in books" :key="book.id" :label="book.book_name" :value="book.id" /></el-select><div class="topic-actions"><el-button type="primary" @click="openAgent">在 dsh 中编译 / 研究</el-button><el-button :disabled="!writable || working" @click="importVisible = !importVisible">导入草稿</el-button><el-button :disabled="!writable" :loading="syncing" @click="syncSources">同步来源索引</el-button></div></div>
+  <div class="wiki-topics">
+    <div class="topic-toolbar knowledge-toolbar"><el-select v-model="baseId" class="knowledge-select is-responsive" aria-label="选择书籍" placeholder="选择一本书" :disabled="working || editingMarkdown !== null || !!importText" @change="changeBook"><el-option v-for="book in books" :key="book.id" :label="book.book_name" :value="book.id" /></el-select><div class="topic-actions"><el-button type="primary" :disabled="!canCompile || compiling || working || syncing || editingMarkdown !== null || !!importText" @click="emit('compile', baseId)">编译知识库</el-button><el-button :disabled="!writable || working" @click="importVisible = !importVisible">导入草稿</el-button><el-button :disabled="!writable" :loading="syncing" @click="syncSources">同步来源索引</el-button></div></div>
     <p v-if="error" class="topic-alert" role="alert">{{ error }}</p>
     <p v-if="loading" role="status">正在读取知识库…</p>
     <form v-if="importVisible" class="topic-import knowledge-surface" data-glass="card" @submit.prevent="importDraft">
       <h2>导入待审核知识草稿</h2><p>在 dsh 工作区生成 JSON 变更包后，由你显式导入。服务将核对来源版本、引用范围与当前主题版本；导入只形成草稿。</p><label for="draft-json">JSON 变更包</label><el-input id="draft-json" v-model="importText" type="textarea" :rows="10" aria-label="JSON 变更包" placeholder='{"title":"主题","markdown":"… [S1]","sources":[{"document_id":"…","span_id":"…","version_id":"…","length":100}]}' /><el-button :disabled="working" @click="draftFileInput?.click()">选择 JSON 草稿文件</el-button><input ref="draftFileInput" hidden type="file" accept=".json,application/json" aria-label="选择 JSON 草稿文件" :disabled="working" @change="readDraftFile" /><small>修订现有主题还需 page_id 和 expected_revision_id。来源为 1–12 项、合计最多 20000 字符；正文最多 12000 字符。</small><div class="topic-actions"><el-button native-type="submit" type="primary" :loading="working" :disabled="!writable || !importText.trim()">校验并创建审核草稿</el-button><el-button :disabled="working" @click="importVisible = false">关闭</el-button></div>
     </form>
     <div v-if="baseId" class="topic-layout">
-      <aside class="topic-directory knowledge-surface" data-glass="structural"><h2>主题目录</h2><button class="topic-text-link directory-home" type="button" @click="selected = null">全书导览</button><p v-if="!pages.length" class="topic-note">暂无主题。可在 dsh 中编写，再导入审核。</p><button v-for="page in pages" :key="page.id" class="topic-directory-item" :class="{ selected: selected?.page.id === page.id }" type="button" :disabled="reading || working || editingMarkdown !== null" @click="openPage(page.id)"><strong>{{ page.title }}</strong><small>{{ page.has_draft ? '待审核草稿' : page.has_publication ? '已发布' : '无正文' }}{{ page.needs_review ? ' · 来源待复核' : '' }}</small></button><details class="source-directory"><summary>已索引来源（{{ sources.length }}）</summary><p v-for="source in sources" :key="source.id"><strong>{{ source.title }}</strong><code>{{ source.relative_path }}</code><small>{{ source.span_count }} 段 · {{ source.current_version_id }}</small></p></details></aside>
+      <aside class="topic-directory knowledge-surface" data-glass="structural">
+        <button
+          class="topic-text-link directory-home" type="button" :aria-current="!selected ? 'page' : undefined"
+          :disabled="editingMarkdown !== null || working" @click="showOverview"
+        >全书导览</button>
+        <details class="directory-group" open>
+          <summary>主题目录（{{ pages.length }}）</summary>
+          <p v-if="!pages.length" class="topic-note">暂无主题。点击「编译知识库」生成草稿，再导入审核。</p>
+          <button
+            v-for="page in pages" :key="page.id" class="directory-row topic-directory-item" type="button"
+            :aria-current="selected?.page.id === page.id ? 'page' : undefined"
+            :disabled="reading || working || editingMarkdown !== null" @click="openPage(page.id)"
+          >
+            <strong>{{ page.title }}</strong>
+            <small>{{ page.has_draft ? '待审核草稿' : page.has_publication ? '已发布' : '无正文' }}{{ page.needs_review ? ' · 来源待复核' : '' }}</small>
+          </button>
+        </details>
+        <details class="directory-group source-directory">
+          <summary>已索引来源（{{ sources.length }}）</summary>
+          <p v-for="source in sources" :key="source.id" class="directory-row">
+            <strong>{{ source.title }}</strong>
+            <code>{{ source.relative_path }}</code>
+            <small>{{ source.span_count }} 段 · {{ source.current_version_id }}</small>
+          </p>
+        </details>
+      </aside>
       <article v-if="selected" ref="readingPane" tabindex="-1" class="topic-content knowledge-surface" data-glass="card" aria-label="主题正文">
         <header><h2>{{ selected.page.title }}</h2><div class="topic-actions"><el-button v-if="shown && editingMarkdown === null" :disabled="!writable || working" @click="editingMarkdown = shown.markdown">编辑为草稿</el-button><el-button v-if="selected.draft && shown?.id === selected.draft.id" type="primary" :loading="working" :disabled="!writable || editingMarkdown !== null" @click="publish">审核通过并发布</el-button></div></header>
         <p v-if="selected.page.needs_review" class="topic-alert" role="status">引用的原文已变化，请复核后发布修订。</p><p v-if="selected.page.last_error" class="topic-alert">历史记录：{{ selected.page.last_error }}</p>
@@ -20,15 +45,16 @@
       <article v-else class="topic-content knowledge-surface" data-glass="card" aria-label="全书导览"><h2>全书导览</h2><p v-if="index?.overview">{{ index.overview }}</p><ol class="wiki-index"><li v-for="page in index?.pages" :key="page.page_id"><button class="topic-text-link" type="button" @click="openPage(page.page_id)">{{ page.title }}</button><small v-if="page.needs_review"> · 来源待复核</small><p>{{ page.summary || page.scope }}</p></li></ol><details v-if="index?.issues.length"><summary>结构检查（{{ index.issues.length }}）</summary><p v-for="(issue, position) in index.issues" :key="position"><button class="topic-text-link" type="button" @click="openPage(issue.page_id)">{{ pageTitle(issue.page_id) }}</button> · {{ issue.detail }}</p></details><WikiTopicReview :base-id="baseId" :revision-key="index?.publications[0]?.revision_id ?? ''" @open-page="openPage" /><details v-if="index?.publications.length || index?.builds.length"><summary>历史维护记录</summary><p v-for="release in index.publications" :key="release.revision_id">{{ dateLabel(release.published_at) }} · 发布 <button class="topic-text-link" type="button" @click="openPage(release.page_id)">{{ release.title }}</button></p><p v-for="build in index.builds" :key="build.attempt_id">{{ dateLabel(build.recorded_at) }} · 历史编译 {{ build.status }} · {{ build.written_pages }}/{{ build.planned_pages }} 篇</p></details></article>
     </div>
     <KnowledgeCitationPreview v-model="citationVisible" :entry="null" :run-id="shown?.run_id" :source-index="citationIndex" />
-  </KnowledgePageShell>
+  </div>
 </template>
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { listBookKnowledgeBases, syncBookKnowledgeBase, type KnowledgeBaseSummary } from '@/api/knowledge'
 import { editTopicMarkdown, getTopicPage, getTopicRevision, getTopicWikiIndex, importTopicDraft, listTopicPages, listTopicSources, publishTopicPage, resolveTopicQuestion, topicErrorMessage, type TopicPage, type TopicPageSummary, type TopicRevision, type TopicSourceDocument, type TopicWikiIndex } from '@/api/wikiTopics'
 import { parseTopicDraftImport } from '@/utils/topicDraftImport'
-import KnowledgePageShell from '@/components/knowledge/KnowledgePageShell.vue'
+defineProps<{ compiling: boolean }>()
+const emit = defineEmits<{ compile: [id: string] }>()
 import KnowledgeAnswerMarkdown from '@/components/knowledge/KnowledgeAnswerMarkdown.vue'
 import KnowledgeCitationPreview from '@/components/knowledge/KnowledgeCitationPreview.vue'
 import WikiTopicReview from '@/components/knowledge/WikiTopicReview.vue'
@@ -40,8 +66,14 @@ const writable = computed(() => books.value.find(book => book.id === baseId.valu
 let generation = 0; let pageGeneration = 0
 const dateLabel = (value: string) => new Date(value).toLocaleString('zh-CN')
 const pageTitle = (id: string) => pages.value.find(page => page.id === id)?.title || id
-function openAgent() { void router.push({ path: '/knowledge/agent', query: baseId.value ? { base: baseId.value } : {} }) }
+const canCompile = computed(() => writable.value && books.value.some(book => book.id === baseId.value && book.source_available))
 async function refresh() { const book = baseId.value; const request = ++generation; try { const result = await Promise.all([listTopicPages(book), listTopicSources(book), getTopicWikiIndex(book)]); if (request !== generation) return; [pages.value, sources.value, index.value] = result } catch (failure) { if (request === generation) error.value = topicErrorMessage(failure) } }
+function showOverview() {
+  ++pageGeneration
+  reading.value = false
+  selected.value = null
+  void router.replace({ path: '/knowledge/wiki', query: { base: baseId.value } })
+}
 async function changeBook() { ++pageGeneration; reading.value = false; selected.value = null; shown.value = null; editingMarkdown.value = null; error.value = ''; loading.value = true; await router.replace({ path: '/knowledge/wiki', query: { base: baseId.value } }); await refresh(); loading.value = false }
 async function openPage(id: string) { if (editingMarkdown.value !== null || working.value) return; const request = ++pageGeneration; const book = baseId.value; reading.value = true; error.value = ''; try { const page = await getTopicPage(book, id); if (request !== pageGeneration || book !== baseId.value) return; selected.value = page; shown.value = page.draft || page.published; await router.replace({ path: '/knowledge/wiki', query: { base: book, page: id } }); await nextTick(); if (request !== pageGeneration) return; if (readingPane.value) readingPane.value.scrollTop = 0; readingPane.value?.focus({ preventScroll: true }); readingPane.value?.scrollIntoView({ behavior: 'smooth', block: 'start' }) } catch (failure) { if (request === pageGeneration) error.value = topicErrorMessage(failure) } finally { if (request === pageGeneration) reading.value = false } }
 async function showRevision(id: string) { if (!selected.value) return; const request = ++pageGeneration; const book = baseId.value; reading.value = true; try { const revision = await getTopicRevision(book, selected.value.page.id, id); if (request === pageGeneration && book === baseId.value) shown.value = revision } catch (failure) { if (request === pageGeneration) error.value = topicErrorMessage(failure) } finally { if (request === pageGeneration) reading.value = false } }
@@ -53,12 +85,37 @@ async function syncSources() { if (!writable.value) return; syncing.value = true
 async function importDraft() { if (!writable.value) return; try { const draft = parseTopicDraftImport(importText.value); await maintain(() => importTopicDraft(baseId.value, draft)); if (!error.value) { importVisible.value = false; importText.value = '' } } catch (failure) { error.value = topicErrorMessage(failure) } }
 async function readDraftFile(event: Event) { const input = event.target as HTMLInputElement; const file = input.files?.[0]; input.value = ''; if (!file) return; if (file.size > 1_000_000) { error.value = '草稿文件超过 1 MB'; return }; try { importText.value = await file.text() } catch { error.value = '无法读取草稿文件' } }
 function viewCitation(index: number) { citationIndex.value = index; citationVisible.value = true }
-onMounted(async () => { loading.value = true; try { const response = await listBookKnowledgeBases(); if (response.status !== 'success' || !response.result) throw new Error(response.error?.message || '知识库读取失败'); books.value = response.result.items.flatMap(card => card.knowledge_base ? [card.knowledge_base] : []); baseId.value = books.value.find(book => book.id === route.query.base)?.id ?? books.value[0]?.id ?? ''; if (baseId.value) { await refresh(); if (typeof route.query.page === 'string') await openPage(route.query.page) } } catch (failure) { error.value = topicErrorMessage(failure) } finally { loading.value = false } })
+function canClose() {
+  return !working.value && ((editingMarkdown.value === null && !importText.value) || window.confirm('关闭会丢弃尚未保存的草稿，确定关闭吗？'))
+}
+onBeforeRouteLeave(canClose)
+onBeforeRouteUpdate(to => to.query.panel === 'wiki' || canClose())
+onMounted(async () => { loading.value = true; try { const response = await listBookKnowledgeBases(); if (response.status !== 'success' || !response.result) throw new Error(response.error?.message || '知识库读取失败'); books.value = response.result.items.flatMap(card => card.knowledge_base ? [card.knowledge_base] : []); baseId.value = typeof route.query.base === 'string' ? books.value.find(book => book.id === route.query.base)?.id ?? '' : books.value[0]?.id ?? ''; if (!baseId.value) error.value = '没有可打开的知识库。'; if (baseId.value) { await refresh(); if (typeof route.query.page === 'string') await openPage(route.query.page) } } catch (failure) { error.value = topicErrorMessage(failure) } finally { loading.value = false } })
 onBeforeUnmount(() => { ++generation; ++pageGeneration })
 </script>
 <style scoped>
-.topic-toolbar,.topic-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }.topic-toolbar { justify-content:space-between; margin-bottom:16px; }.topic-actions .el-button { margin:0; }.topic-alert { color:var(--el-color-danger); overflow-wrap:anywhere; margin:12px 0; }.topic-note { font-size:13px; color:var(--text-muted); }.topic-layout { display:grid; grid-template-columns:250px minmax(0, 1fr); gap:18px; }.topic-directory,.topic-content,.topic-import { padding:20px; min-width:0; display:grid; align-content:start; gap:15px; }.topic-import { margin-bottom:18px; }.topic-content h2,.topic-directory h2,.topic-import h2 { font-size:18px; }.topic-directory-item { display:grid; gap:6px; padding:12px; text-align:left; font:inherit; color:inherit; background:var(--bg-glass-subtle); border:1px solid var(--border-subtle); border-radius:10px; cursor:pointer; overflow-wrap:anywhere; }.topic-directory-item.selected { border-color:var(--accent); }.topic-directory-item small,.source-directory small,.topic-import small { color:var(--text-muted); font-size:12px; }.topic-text-link { border:0; background:transparent; color:var(--accent); font:inherit; cursor:pointer; text-align:left; padding:5px 0; min-height:36px; }.topic-versions,.topic-form { display:grid; gap:12px; }.topic-form label { display:grid; gap:8px; }.topic-content header { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; }.source-directory p { display:grid; gap:4px; margin:12px 0; overflow-wrap:anywhere; font-size:12px; }.source-directory code { font-size:11px; }.wiki-index { padding-left:22px; display:grid; gap:12px; }.topic-links { display:grid; gap:12px; }.topic-links h3 { font-size:15px; }
-@media(min-width:1101px) { .topic-directory,.topic-content { min-height:0; overflow:auto; } }
+.topic-toolbar,.topic-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }.topic-toolbar { justify-content:space-between; margin-bottom:16px; }.topic-actions .el-button { margin:0; }.topic-alert { color:var(--el-color-danger); overflow-wrap:anywhere; margin:12px 0; }.topic-note { font-size:13px; color:var(--text-muted); }.topic-layout { display:grid; grid-template-columns:250px minmax(0, 1fr); gap:18px; }.topic-directory,.topic-content,.topic-import { padding:20px; min-width:0; display:grid; align-content:start; gap:15px; }.topic-import { margin-bottom:18px; }.topic-content h2,.topic-import h2 { font-size:18px; }
+.topic-directory { gap:8px; grid-template-columns:minmax(0, 1fr); }
+.directory-group summary { font-size:14px; font-weight:600; line-height:1.5; padding:7px 0; cursor:pointer; }
+.directory-group summary::marker { color:var(--text-muted); }
+.directory-group + .directory-group { border-top:1px solid var(--border-subtle); padding-top:8px; }
+.directory-row {
+  display:grid; grid-template-columns:minmax(0, 1fr); gap:4px; width:100%; margin:0; padding:8px 0;
+  text-align:left; font:inherit; font-size:13px; line-height:1.5; color:inherit; overflow-wrap:anywhere;
+}
+.directory-row strong { font-weight:600; }
+.directory-row small,.topic-import small { color:var(--text-muted); font-size:12px; }
+.directory-row code { font-size:11px; }
+.topic-directory-item { background:none; border:0; cursor:pointer; }
+.topic-directory-item:hover:not(:disabled),.topic-directory-item[aria-current] strong { color:var(--accent); }
+.topic-directory-item[aria-current] { box-shadow:inset 2px 0 var(--accent); padding-left:8px; }
+.topic-directory-item:disabled { cursor:default; }
+.topic-text-link { border:0; background:transparent; color:var(--accent); font:inherit; cursor:pointer; text-align:left; padding:5px 0; min-height:36px; }.topic-versions,.topic-form { display:grid; gap:12px; }.topic-form label { display:grid; gap:8px; }.topic-content header { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; }.wiki-index { padding-left:22px; display:grid; gap:12px; }.topic-links { display:grid; gap:12px; }.topic-links h3 { font-size:15px; }
+@media(min-width:901px) {
+  .wiki-topics:not(:has(.topic-import)) { display:flex; flex-direction:column; height:100%; }
+  .topic-layout { min-height:0; flex:1; }
+  .topic-directory,.topic-content { min-height:0; overflow:auto; }
+}
 @media(max-width:900px) { .topic-layout { grid-template-columns:minmax(0, 1fr); }.topic-directory { max-height:360px; overflow:auto; } }
-@media(max-width:768px) { .topic-content,.topic-directory,.topic-import { padding:14px; }.topic-toolbar .el-select { width:100%; }.topic-text-link { min-height:44px; } }
+@media(max-width:768px) { .topic-content,.topic-directory,.topic-import { padding:14px; }.topic-toolbar .el-select { width:100%; }.topic-text-link,.directory-group summary { min-height:44px; } }
 </style>

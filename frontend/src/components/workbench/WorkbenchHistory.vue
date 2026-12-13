@@ -7,6 +7,18 @@
         <el-button data-icon-only text circle aria-label="关闭会话列表" @click="$emit('close')"><el-icon><Close /></el-icon></el-button>
       </div>
     </header>
+    <el-select
+      v-model="filter" class="history-base-filter knowledge-select is-fluid" aria-label="按知识库筛选会话"
+      popper-class="system-select-popper" placement="bottom-start" :offset="0"
+      :fit-input-width="true" :empty-values="[null, undefined]"
+    >
+      <template #prefix><el-icon><Collection /></el-icon></template>
+      <el-option label="全部知识库" value="" />
+      <el-option v-for="base in bases" :key="base.id" :value="base.id" :label="base.title">
+        <span class="history-base-title" :title="base.title">{{ base.title }}</span>
+      </el-option>
+      <el-option label="未绑定知识库" value="unbound" />
+    </el-select>
     <form class="workbench-history-search" @submit.prevent="search">
       <el-input v-model="query" clearable aria-label="搜索会话内容" placeholder="搜索会话" @input="resetSearch">
         <template #prefix><el-icon><Search /></el-icon></template>
@@ -21,9 +33,9 @@
         :aria-current="state.sessionId === session.id ? 'true' : undefined" :disabled="state.sending"
         @click="$emit('select', session.id)">
         <span class="workbench-history-title"><span>{{ session.title }}</span><i v-if="session.running" class="workbench-live-dot" aria-label="正在执行" /></span>
-        <small>{{ dateLabel(session.updatedAt) }}</small>
+        <small class="session-info"><span :title="baseLabel(session.baseIds)">{{ baseLabel(session.baseIds) }}</span><time>{{ dateLabel(session.updatedAt) }}</time></small>
       </button>
-      <p v-if="!shownSessions.length && !searching" class="workbench-empty-note">{{ query.trim() ? '没有匹配的会话' : state.connection === 'ready' ? '还没有会话' : '等待连接…' }}</p>
+      <p v-if="!shownSessions.length && !searching" class="workbench-empty-note">{{ query.trim() || filter ? '没有匹配的会话' : state.connection === 'ready' ? '还没有会话' : '等待连接…' }}</p>
     </div>
     <div class="workbench-folder" :title="state.workspacePath"><el-icon><FolderOpened /></el-icon>Skerry 工作区</div>
   </section>
@@ -31,11 +43,18 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { Close, FolderOpened, Plus, Right, Search } from '@element-plus/icons-vue'
+import { Close, Collection, FolderOpened, Plus, Right, Search } from '@element-plus/icons-vue'
+import { matchesLibrary } from '@/services/dsh/libraries'
 import type { WorkbenchController, WorkbenchState } from '@/services/dsh/types'
 
-const props = withDefaults(defineProps<{ state: WorkbenchState; controller: WorkbenchController; closable?: boolean }>(), { closable: true })
+const props = withDefaults(defineProps<{ bases: Array<{ id: string; title: string }>; state: WorkbenchState; controller: WorkbenchController; closable?: boolean }>(), { closable: true })
 defineEmits<{ select: [id: string]; 'new-session': []; close: [] }>()
+const filter = defineModel<string>('filter', { default: '' })
+const titles = computed(() => new Map(props.bases.map(base => [base.id, base.title])))
+function baseLabel(ids?: string[]) {
+  if (!ids) return '待确认'
+  return ids.map(id => titles.value.get(id) || '不可用的知识库').join('、') || '未绑定'
+}
 const query = ref('')
 const results = ref<string[]>([])
 const searched = ref(false)
@@ -46,7 +65,7 @@ let searchVersion = 0
 const shownSessions = computed(() => {
   const text = query.value.trim().toLocaleLowerCase()
   const hits = new Set(results.value)
-  return props.state.sessions.filter(s => !s.child && (hits.has(s.id) || s.title.toLocaleLowerCase().includes(text)))
+  return props.state.sessions.filter(s => !s.child && matchesLibrary(s.baseIds, filter.value) && (hits.has(s.id) || s.title.toLocaleLowerCase().includes(text)))
 })
 async function search() {
   if (!query.value.trim()) { resetSearch(); return }

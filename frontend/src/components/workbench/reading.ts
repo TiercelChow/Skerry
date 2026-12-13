@@ -92,3 +92,12 @@ export function formatAttachmentSize(bytes: number | undefined): string {
   while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1 }
   return `${value >= 10 ? value.toFixed(0) : value.toFixed(1).replace(/\.0$/, '')} ${units[unit]}`
 }
+
+export function citationCaption(source: WorkbenchCitation) {
+  const file = source.path?.split(/[\\/]/).pop()
+  const title = file && /^\[?S[1-9]\d*\]?$/.test(source.label) ? source.label + ' · ' + file : source.label
+  if (source.lineStart === undefined) return title
+  const range = source.lineEnd && source.lineEnd > source.lineStart
+    ? source.lineStart + '–' + source.lineEnd : String(source.lineStart)
+  return title + ' · ' + range + ' 行'
+}

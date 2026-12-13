@@ -19,8 +19,7 @@ const router = createRouter({
     {
       path: '/knowledge/wiki',
       name: 'KnowledgeWiki',
-      component: () => import('@/views/knowledge/WikiTopics.vue'),
-      meta: { title: 'Wiki 工作台' },
+      redirect: to => ({ path: '/knowledge', query: { ...to.query, panel: 'wiki' } }),
     },
     {
       path: '/knowledge/wiki/topics',
@@ -37,8 +36,7 @@ const router = createRouter({
     {
       path: '/knowledge/tasks',
       name: 'KnowledgeTasks',
-      component: () => import('@/views/knowledge/KnowledgeTasks.vue'),
-      meta: { title: '历史成果' },
+      redirect: to => ({ path: '/knowledge/agent', query: { ...to.query, panel: 'history' } }),
     },
     {
       path: '/knowledge/settings',

@@ -19,7 +19,7 @@ defineProps<{ phase: Activity['phase']; label: string }>()
   gap: 8px;
   min-height: 22px;
   color: var(--text-muted);
-  font: 400 12px/1.5 var(--font-sans);
+  font: 400 13px/1.5 var(--font-sans);
 }
 .activity-wave {
   display: inline-flex;

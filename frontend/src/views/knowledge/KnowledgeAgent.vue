@@ -1,14 +1,15 @@
 <template>
   <section class="skerry-workbench" aria-label="Skerry 工作台">
-    <header class="workbench-header">
+    <header class="page-header knowledge-heading workbench-header">
       <div class="workbench-heading">
+        <h1 class="page-title">工作台</h1>
         <el-button data-icon-only text circle class="workbench-toggle-history" :aria-expanded="historyVisible" :aria-label="historyVisible ? '收起会话列表' : '展开会话列表'" :title="historyVisible ? '收起会话列表' : '展开会话列表'" @click="historyVisible = !historyVisible"><el-icon><Fold v-if="historyVisible" /><Expand v-else /></el-icon></el-button>
         <el-button data-icon-only text circle class="workbench-mobile-history" aria-label="打开会话列表" @click="historyOpen = true"><el-icon><ChatDotRound /></el-icon></el-button>
-        <h1 class="page-title">工作台</h1>
         <span v-if="state.sessionId" class="workbench-title-separator" aria-hidden="true">/</span><span v-if="state.sessionId" class="workbench-session-title" :title="state.title">{{ state.title || '未命名会话' }}</span>
       </div>
       <div class="header-actions workbench-header-actions">
         <el-button :disabled="state.sending" aria-label="新会话" @click="newConversation"><el-icon><Plus /></el-icon><span class="workbench-header-label">新会话</span></el-button>
+        <el-button aria-label="历史成果" title="历史成果" @click="showArchive"><el-icon><Clock /></el-icon><span class="workbench-header-label">历史成果</span></el-button>
         <el-button :class="{ 'is-selected': panelOpen }" aria-label="资料与成果" :aria-expanded="panelOpen" @click="panelOpen = !panelOpen"><el-icon><Files /></el-icon><span class="workbench-header-label">资料与成果</span></el-button>
       </div>
     </header>
@@ -21,36 +22,27 @@
 
     <div class="workbench-body">
       <aside v-if="historyVisible" class="workbench-rail" aria-label="工作台会话">
-        <WorkbenchHistory :state="state" :controller="workbench" :closable="false" @select="selectSession" />
+        <WorkbenchHistory v-model:filter="historyFilter" :bases="libraryOptions" :state="state" :controller="workbench" :closable="false" @select="selectSession" />
       </aside>
       <div class="workbench-conversation" :class="{ 'is-empty': emptyConversation }">
         <div v-if="emptyConversation" class="workbench-welcome">
           <img src="/skerry-icon-64.png" class="workbench-welcome-icon" width="42" height="42" alt="" />
-          <h2>今天想探索什么？</h2>
+          <h2 v-if="state.sending" role="status">正在提交到工作台…</h2><h2 v-else>今天想探索什么？</h2>
         </div>
         <div v-show="!emptyConversation" ref="scrollRoot" class="workbench-message-scroll" @scroll="rememberScroll">
           <div v-if="!emptyConversation" class="workbench-transcript">
             <div v-if="state.hasOlder" class="workbench-history-load"><el-button text :loading="state.loadingHistory" @click="loadOlder">读取更早的消息</el-button></div>
             <div v-if="state.loadingHistory && !state.messages.length" class="workbench-loading" role="status"><el-icon class="is-loading"><Loading /></el-icon><span>正在读取会话…</span></div>
-            <template v-for="entry in transcript" :key="entry.row.id">
-              <details v-if="entry.context" class="workbench-context-group">
-                <summary>会话上下文 · {{ entry.context.length }} 项</summary>
-                <WorkbenchMessage v-for="message in entry.context" :key="message.id" :message="message" />
-              </details>
-              <WorkbenchMessage v-else :message="entry.row" :activity="activity?.messageId === entry.row.id ? activity.phase : undefined" @citation="openCitation" @artifact="openArtifact" @continue="continueWith" />
-            </template>
+            <WorkbenchMessage v-for="entry in transcript" :key="entry.key"
+              :message="entry.row" :steps="entry.steps" :phase="entry.phase"
+              @citation="openCitation" @artifact="openArtifact" @continue="continueWith" />
             <WorkbenchInteractions :items="currentInteractions" @approval="answerApproval" @questions="answerQuestions" />
-            <div v-if="activity?.phase === 'stopping' || (activity?.phase === 'thinking' && showThinking)" class="workbench-reply-heading workbench-waiting">
-              <img src="/skerry-icon-64.png" alt="" width="22" height="22" />
-              <span>Skerry</span>
-              <WorkbenchActivity :phase="activity.phase" :label="activity.phase === 'stopping' ? '正在停止' : '正在思考'" />
-            </div>
           </div>
         </div>
         <WorkbenchComposer
           ref="composer"
           v-model="draft.text"
-          v-model:selected-bases="draft.bases"
+          v-model:selected-bases="sessionBases"
           v-model:skill="draft.skill"
           v-model:files="draft.files"
           :bases="bases"
@@ -68,31 +60,36 @@
           </button>
         </div>
       </div>
-      <WorkbenchInspector :open="panelOpen" v-model:tab="panelTab" :artifacts="state.artifacts" :citations="state.citations" :selected-artifact="selectedArtifact" :selected-citation="selectedCitation" @close="panelOpen = false" @artifact="openArtifact" @citation="openCitation" @continue="continueWith">
+      <WorkbenchInspector :open="panelOpen" :docked="inspectorDocked" v-model:tab="panelTab" :artifacts="state.artifacts" :citations="state.citations" :selected-artifact="selectedArtifact" :selected-citation="selectedCitation" @clear-citation="selectedCitation = null" @close="panelOpen = false" @artifact="openArtifact" @citation="openCitation" @continue="continueWith">
         <template #sources>
-          <section class="workbench-reference-picker" aria-label="下一条消息的参考资料">
-            <h3>参考知识库</h3><p>修改选择仅影响后续消息。</p>
-            <el-checkbox-group v-model="draft.bases" class="workbench-reference-options"><el-checkbox v-for="base in bases" :key="base.id" :value="base.id"><span>{{ base.title }}</span></el-checkbox></el-checkbox-group>
+          <section class="workbench-reference-picker" aria-label="会话知识库">
+            <h3>会话知识库</h3><p>选择会保留在当前会话中，修改后对后续消息生效。</p>
+            <el-checkbox-group v-model="sessionBases" :disabled="state.sending" class="workbench-reference-options"><el-checkbox v-for="base in bases" :key="base.id" :value="base.id"><span>{{ base.title }}</span></el-checkbox></el-checkbox-group>
             <p v-if="sourcesError" class="workbench-inline-error" role="alert">{{ sourcesError }} <button type="button" @click="loadBases">重试</button></p>
             <p v-else-if="!bases.length" class="workbench-empty-note">{{ loadingBases ? '正在读取知识库…' : '还没有可用的知识库。可以先在书籍知识库中初始化资料。' }}<RouterLink v-if="!loadingBases" to="/knowledge">前往知识库</RouterLink></p>
           </section>
         </template>
       </WorkbenchInspector>
     </div>
+    <KnowledgeDialog :open="archiveOpen" title="历史成果" @close="closeArchive">
+      <KnowledgeTasks />
+    </KnowledgeDialog>
     <MotionDrawer v-model="historyOpen" direction="left" aria-label="工作台会话">
-      <WorkbenchHistory :state="state" :controller="workbench" @select="selectSession" @new-session="newConversation" @close="historyOpen = false" />
+      <WorkbenchHistory v-model:filter="historyFilter" :bases="libraryOptions" :state="state" :controller="workbench" @select="selectSession" @new-session="newConversation" @close="historyOpen = false" />
     </MotionDrawer>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, defineAsyncComponent, markRaw, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElCheckbox, ElCheckboxGroup } from 'element-plus'
-import { ChatDotRound, Collection, Document, Expand, Files, Fold, Loading, Monitor, Plus, Search } from '@element-plus/icons-vue'
+import { ChatDotRound, Clock, Collection, Document, Expand, Files, Fold, Loading, Monitor, Plus, Search } from '@element-plus/icons-vue'
 import { listBookKnowledgeBases } from '@/api/knowledge'
+import KnowledgeDialog from '@/components/knowledge/KnowledgeDialog.vue'
+import { usePhoneViewport } from '@/composables/usePhoneViewport'
 import MotionDrawer from '@/components/motion/MotionDrawer.vue'
-import WorkbenchActivity from '@/components/workbench/WorkbenchActivity.vue'
+import { conversationRows } from '@/components/workbench/transcript'
 import { currentActivity } from '@/components/workbench/activity'
 import WorkbenchComposer from '@/components/workbench/WorkbenchComposer.vue'
 import WorkbenchHistory from '@/components/workbench/WorkbenchHistory.vue'
@@ -100,11 +97,22 @@ import WorkbenchInteractions from '@/components/workbench/WorkbenchInteractions.
 import WorkbenchMessage from '@/components/workbench/WorkbenchMessage.vue'
 import WorkbenchInspector from '@/components/workbench/WorkbenchInspector.vue'
 import { useWorkbench } from '@/services/dsh/workbench'
+import { matchesLibrary } from '@/services/dsh/libraries'
 import type { QuestionAnswer, WorkbenchArtifact, WorkbenchCitation } from '@/services/dsh/types'
 import '@/components/workbench/workbench.css'
 
 const props = defineProps<{ active: boolean }>()
 const route = useRoute()
+const router = useRouter()
+const KnowledgeTasks = defineAsyncComponent(() => import('./KnowledgeTasks.vue'))
+const archiveOpen = computed(() => props.active && route.query.panel === 'history')
+function showArchive() {
+  panelOpen.value = false
+  void router.push({ path: '/knowledge/agent', query: { panel: 'history' } })
+}
+function closeArchive() { void router.replace('/knowledge/agent') }
+const historyFilter = ref('')
+const libraryOptions = ref<Array<{ id: string; title: string }>>([])
 const workbench = useWorkbench()
 const state = workbench.state
 const bases = ref<Array<{ id: string; title: string }>>([])
@@ -112,6 +120,8 @@ const sourcesError = ref('')
 const loadingBases = ref(false)
 const reconnecting = ref(false)
 const actionError = ref('')
+const { width } = usePhoneViewport()
+const inspectorDocked = computed(() => width.value > 1400)
 const panelOpen = ref(false)
 const panelTab = ref<'sources' | 'artifacts'>('sources')
 const historyOpen = ref(false)
@@ -134,32 +144,21 @@ function draftFor(id: string | null): Draft {
   return value
 }
 const draft = computed(() => draftFor(state.sessionId))
+const sessionBases = computed({
+  get: () => state.sessionId
+    ? state.sessions.find(session => session.id === state.sessionId)?.baseIds ?? []
+    : draft.value.bases,
+  set: (ids: string[]) => {
+    if (state.sessionId) workbench.bindBases(ids)
+    else draft.value.bases = ids
+  },
+})
 let creatingDraft: Draft | null = null
 // The native controller owns request scope, including its active child sessions.
 const currentInteractions = computed(() => state.interactions)
 const activity = computed(() => props.active ? currentActivity(state) : null)
-const showThinking = ref(false)
-// Suppress the gap between a settled message and dsh's turn/end event.
-// Never delay the first token, tool status or a request for user input.
-watch([() => activity.value?.phase, () => state.sessionId], ([phase], _, onCleanup) => {
-  showThinking.value = false
-  if (phase !== 'thinking') return
-  const timer = setTimeout(() => { showThinking.value = true }, 160)
-  onCleanup(() => clearTimeout(timer))
-}, { immediate: true })
 const emptyConversation = computed(() => !state.messages.length && !state.loadingHistory && !state.running && !currentInteractions.value.length)
-const transcript = computed(() => {
-  type Row = typeof state.messages[number]
-  const groups: Array<{ row: Row; context?: Row[] }> = []
-  for (const row of state.messages) {
-    if (row.role === 'notice' && !row.error && row.id.includes(':input:') && !row.attachments?.length) {
-      const previous = groups[groups.length - 1]
-      if (previous?.context) previous.context.push(row)
-      else groups.push({ row, context: [row] })
-    } else groups.push({ row })
-  }
-  return groups
-})
+const transcript = computed(() => conversationRows(state.messages, activity.value))
 const intents = [
   { id: 'question', title: '问资料', description: '解释概念，核对来源', skill: 'skerry-knowledge', icon: markRaw(Search), text: '请基于选定资料回答我的问题，并保留可定位的来源：' },
   { id: 'research', title: '做研究', description: '比较观点，形成完整报告', skill: 'skerry-research', icon: markRaw(Collection), text: '请基于选定资料研究这个问题，比较关键观点与取舍，形成有来源依据的完整报告：' },
@@ -178,9 +177,12 @@ async function loadBases() {
     const response = await listBookKnowledgeBases()
     if (response.status !== 'success' || !response.result) throw new Error(response.error?.message || '无法读取知识库')
     if (request !== basesRequest) return
-    bases.value = response.result.items.flatMap(card => card.knowledge_base?.lifecycle === 'active' ? [{ id: card.knowledge_base.id, title: card.knowledge_base.book_name || card.book.name }] : [])
-    const contextBase = typeof route.query.base === 'string' ? route.query.base : ''
-    if (!draft.value.bases.length && bases.value.some(base => base.id === contextBase)) draft.value.bases = [contextBase]
+    const books = response.result.items.flatMap(card => card.knowledge_base ? [{
+      id: card.knowledge_base.id, title: card.knowledge_base.book_name || card.book.name,
+      active: card.knowledge_base.lifecycle === 'active',
+    }] : [])
+    libraryOptions.value = books
+    bases.value = books.filter(book => book.active)
   } catch (failure) { if (request === basesRequest) sourcesError.value = (failure as Error).message }
   finally { if (request === basesRequest) loadingBases.value = false }
 }
@@ -193,7 +195,7 @@ async function sendMessage() {
   const submitted = draft.value
   const text = submitted.text
   const files = submitted.files
-  const selected = submitted.bases.map(id => bases.value.find(base => base.id === id))
+  const selected = sessionBases.value.map(id => bases.value.find(base => base.id === id))
   if (selected.some(base => !base)) { actionError.value = '所选参考资料已不可用，请重新选择。'; return }
   actionError.value = ''
   if (!state.sessionId) creatingDraft = submitted
@@ -208,7 +210,17 @@ async function sendMessage() {
 async function selectSession(id: string) {
   await runAction(async () => { await workbench.selectSession(id); historyOpen.value = false })
 }
-function newConversation() { workbench.newSession(); panelOpen.value = false; historyOpen.value = false; actionError.value = ''; void nextTick(() => composer.value?.focus()) }
+function newConversation() {
+  if (state.sending) return
+  workbench.newSession()
+  const filter = historyFilter.value
+  if (filter === 'unbound') draft.value.bases = []
+  else if (bases.value.some(book => book.id === filter)) draft.value.bases = [filter]
+  panelOpen.value = false
+  historyOpen.value = false
+  actionError.value = ''
+  void nextTick(() => composer.value?.focus())
+}
 async function reconnect() { reconnecting.value = true; try { await runAction(() => workbench.reconnect()) } finally { reconnecting.value = false } }
 function chooseModel(id: string) { void runAction(() => workbench.chooseModel(id)) }
 function removeQueued(id: string) { void runAction(() => workbench.removeQueued(id)) }
@@ -216,7 +228,7 @@ function answerApproval(id: string, optionId: string) { void runAction(() => wor
 function answerQuestions(id: string, answers: QuestionAnswer[]) { void runAction(() => workbench.answerQuestions(id, answers)) }
 function openCitation(citation: WorkbenchCitation) { selectedCitation.value = citation; panelTab.value = 'sources'; panelOpen.value = true }
 function openArtifact(artifact: WorkbenchArtifact) { selectedArtifact.value = artifact; panelTab.value = 'artifacts'; panelOpen.value = true }
-function continueWith(text: string) { if (!draft.value.text.trim() && text.trim()) draft.value.text = text; if (window.matchMedia('(max-width: 1180px)').matches) panelOpen.value = false; void nextTick(() => composer.value?.focus()) }
+function continueWith(text: string) { if (!draft.value.text.trim() && text.trim()) draft.value.text = text; if (!inspectorDocked.value) panelOpen.value = false; void nextTick(() => composer.value?.focus()) }
 function rememberScroll() { const root = scrollRoot.value; if (root) autoFollow = root.scrollHeight - root.scrollTop - root.clientHeight < 96 }
 async function loadOlder() {
   const root = scrollRoot.value
@@ -230,24 +242,32 @@ async function loadOlder() {
 }
 watch(() => state.sessionId, (next, previous) => {
   if (scrollRoot.value) scrollPositions.set(keyOf(previous), scrollRoot.value.scrollTop)
-  if (previous === null && next && creatingDraft && !drafts.has(next)) { drafts.set(next, creatingDraft); drafts.set('unsent', { text: '', bases: [...creatingDraft.bases], skill: creatingDraft.skill, files: [] }) }
+  if (previous === null && next && creatingDraft && !drafts.has(next)) { drafts.set(next, creatingDraft); drafts.set('unsent', { text: '', bases: [], skill: '', files: [] }) }
+  if (next && state.sending && !matchesLibrary(sessionBases.value, historyFilter.value)) historyFilter.value = ''
   selectedCitation.value = null
   selectedArtifact.value = null
   if (next === null) panelOpen.value = false
   pendingRestore = scrollPositions.get(keyOf(next))
   autoFollow = pendingRestore === undefined
 }, { flush: 'sync' })
-watch(() => [state.messages.length, state.messages[state.messages.length - 1]?.text, state.messages[state.messages.length - 1]?.streaming, state.running, currentInteractions.value.length, showThinking.value], async () => {
+watch(() => [state.messages.length, state.messages[state.messages.length - 1]?.text, state.messages[state.messages.length - 1]?.streaming, state.running, currentInteractions.value.length, activity.value?.phase], async () => {
   await nextTick()
   const root = scrollRoot.value
   if (!root || !props.active) return
   if (pendingRestore !== undefined && !state.loadingHistory) { root.scrollTop = pendingRestore; pendingRestore = undefined }
   else if (autoFollow) root.scrollTop = root.scrollHeight
 })
+// A reader deep link starts a draft, never a submission or a rebind of the last session.
+watch(() => props.active && !archiveOpen.value && route.query.base, id => {
+  if (typeof id !== 'string' || !id || state.sending) return
+  workbench.newSession()
+  draft.value.bases = [id]
+  void router.replace('/knowledge/agent')
+}, { immediate: true })
 watch(() => props.active, active => {
-  if (!active) { historyOpen.value = false; return }
+  if (!active) { historyOpen.value = false; panelOpen.value = false; return }
   void runAction(() => workbench.connect())
-  if (!bases.value.length && !loadingBases.value) void loadBases()
+  void loadBases()
 }, { immediate: true })
 function confirmLeaving(event: BeforeUnloadEvent) {
   const hasDraft = [...drafts.values()].some(draft => draft.text.trim() || draft.files.length)

@@ -38,12 +38,12 @@
           <button data-icon-only type="button" class="composer-tool" aria-label="添加文件" title="添加文件" :disabled="state.sending" @click="fileInput?.click()"><el-icon><Paperclip /></el-icon></button>
           <el-popover placement="top-start" :width="260" trigger="click">
             <template #reference>
-              <button type="button" class="composer-tool composer-bases" aria-label="选择参考知识库" title="选择参考知识库" :class="{ active: selectedBases.length }" :disabled="state.sending">
+              <button type="button" class="composer-tool composer-bases" aria-label="选择会话知识库" title="选择会话知识库" :class="{ active: selectedBases.length }" :disabled="state.sending">
                 <el-icon><Collection /></el-icon><span>知识库</span>
               </button>
             </template>
             <div class="composer-menu">
-              <strong>参考知识库</strong>
+              <strong>会话知识库</strong>
               <input v-if="bases.length > 6" v-model="filter" aria-label="筛选知识库" placeholder="筛选知识库" />
               <button v-if="sourcesError" type="button" @click="$emit('reload-bases')">读取失败，点击重试</button>
               <p v-else-if="!bases.length">暂无可用知识库</p>

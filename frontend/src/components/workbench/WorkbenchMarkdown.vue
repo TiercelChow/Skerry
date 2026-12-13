@@ -85,17 +85,23 @@ function handleClick(event: MouseEvent) {
     if (artifact) emit('artifact', artifact)
   }
 }
-watch(() => [props.content, props.streaming, props.citations, props.artifacts], schedule, { immediate: true })
+// dsh reprojects the full history for each live event. Reparse only if
+// the text or a link target used by this Markdown document changed.
+watch([
+  () => props.content,
+  () => props.streaming,
+  () => JSON.stringify(props.citations.map(c => [c.id, c.label, c.href])),
+  () => JSON.stringify(props.artifacts.map(a => [a.id, a.title, a.path, a.url, a.downloadUrl])),
+], schedule, { immediate: true })
 onBeforeUnmount(() => { clearTimeout(timer) })
 </script>
 
 <style scoped>
-.workbench-markdown { min-width: 0; color: var(--text-secondary); font-size: 14px; line-height: 1.85; overflow-wrap: anywhere; }
-.workbench-markdown :deep(> :first-child) { margin-top: 0; }.workbench-markdown :deep(> :last-child) { margin-bottom: 0; }
-.workbench-markdown :deep(p),.workbench-markdown :deep(ul),.workbench-markdown :deep(ol),.workbench-markdown :deep(blockquote),.workbench-markdown :deep(pre),.workbench-markdown :deep(.table-scroll) { margin: .8em 0; }
-.workbench-markdown :deep(h1),.workbench-markdown :deep(h2),.workbench-markdown :deep(h3),.workbench-markdown :deep(h4) { margin: 1.2em 0 .55em; line-height: 1.45; color: var(--text-primary); }
+.workbench-markdown { min-width: 0; color: var(--text-secondary); font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
+.workbench-markdown :deep(p),.workbench-markdown :deep(ul),.workbench-markdown :deep(ol),.workbench-markdown :deep(blockquote),.workbench-markdown :deep(pre),.workbench-markdown :deep(.table-scroll) { margin: .55em 0; }
+.workbench-markdown :deep(h1),.workbench-markdown :deep(h2),.workbench-markdown :deep(h3),.workbench-markdown :deep(h4) { margin: .9em 0 .4em; line-height: 1.45; color: var(--text-primary); }
 .workbench-markdown :deep(h1) { font-size: 1.5em; }.workbench-markdown :deep(h2) { font-size: 1.35em; }.workbench-markdown :deep(h3) { font-size: 1.15em; }
-.workbench-markdown :deep(ul),.workbench-markdown :deep(ol) { padding-left: 1.5em; }.workbench-markdown :deep(li + li) { margin-top: .35em; }
+.workbench-markdown :deep(ul),.workbench-markdown :deep(ol) { padding-left: 1.5em; }.workbench-markdown :deep(li + li) { margin-top: .2em; }
 .workbench-markdown :deep(blockquote) { padding: .2em 1em; border-left: 3px solid var(--accent-border); color: var(--text-muted); }
 .workbench-markdown :deep(code) { padding: .12em .35em; background: var(--code-bg); border-radius: 5px; font-family: var(--font-mono); font-size: .9em; }
 .workbench-markdown :deep(pre) { max-width: 100%; overflow: auto; padding: 14px; border-radius: 12px; border: 1px solid var(--border-faint); background: var(--bg-glass-subtle); }
@@ -111,4 +117,6 @@ onBeforeUnmount(() => { clearTimeout(timer) })
   .workbench-markdown.is-streaming { animation: workbench-text-enter var(--motion-fast) var(--ease-out); }
 }
 @keyframes workbench-text-enter { from { opacity: .4; } }
+.workbench-markdown :deep(> :first-child) { margin-top: 0; }
+.workbench-markdown :deep(> :last-child) { margin-bottom: 0; }
 </style>

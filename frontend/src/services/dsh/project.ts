@@ -9,6 +9,16 @@ const textOf = (content: unknown): string => typeof content === 'string' ? conte
   ? content.filter(block => record(block).type === 'text').map(block => string(record(block).text) ?? '').join('\n\n') : ''
 const basename = (path: string): string => path.split(/[\\/]/).pop() || path
 
+// dsh can prefix a display block with provider metadata, split across deltas.
+function visibleReasoning(block: RecordValue): string {
+  if (block.type !== 'reasoning' || typeof block.text !== 'string') return ''
+  const text = block.text.trimStart()
+  if ('<signature>'.startsWith(text)) return ''
+  if (!text.startsWith('<signature>')) return text
+  const end = text.indexOf('</signature>')
+  return end < 0 ? '' : text.slice(end + '</signature>'.length).trimStart()
+}
+
 /** Upload references are input metadata, never generated deliverables or URLs. */
 function attachmentsOf(content: unknown): WorkbenchAttachment[] {
   if (!Array.isArray(content)) return []
@@ -122,6 +132,7 @@ export function projectSession(entries: readonly any[], sessionId: string): Work
     let state = steps.get(key)
     if (!state) {
       state = { row: add(message(`${sessionId}:assistant:${key}`, 'assistant')), turn, blocks: new Map(), settled: false }
+      state.row.turn = turn
       steps.set(key, state)
     }
     return state
@@ -142,6 +153,7 @@ export function projectSession(entries: readonly any[], sessionId: string): Work
   function renderBlocks(state: StepState): void {
     const blocks = [...state.blocks].sort(([a], [b]) => a - b).map(([, block]) => block)
     state.row.text = textOf(blocks)
+    state.row.reasoning = blocks.map(visibleReasoning).filter(Boolean).join('\n\n') || undefined
     const attachments = attachmentsOf(blocks)
     state.row.attachments = attachments.length ? attachments : undefined
     const currentIds = new Set(blocks.filter(block => block.type === 'tool-call').map(block => block.id))
@@ -200,7 +212,7 @@ export function projectSession(entries: readonly any[], sessionId: string): Work
     }
     if (event.type === 'assistant/live-chunk') {
       const chunk = record(data.chunk)
-      if (!['block-start', 'text-delta', 'tool-call-delta', 'block-end'].includes(chunk.type)) continue
+      if (!['block-start', 'text-delta', 'reasoning-delta', 'tool-call-delta', 'block-end'].includes(chunk.type)) continue
       const state = step(data)
       if (state.settled) continue
       const attempt = string(data.attemptId)
@@ -208,9 +220,10 @@ export function projectSession(entries: readonly any[], sessionId: string): Work
       const index = integer(chunk.index)
       if (index === undefined) continue
       if (chunk.type === 'block-start') state.blocks.set(index, { type: chunk.blockType, text: '' })
-      if (chunk.type === 'text-delta') {
+      if (chunk.type === 'text-delta' || chunk.type === 'reasoning-delta') {
+        const type = chunk.type === 'text-delta' ? 'text' : 'reasoning'
         const block = state.blocks.get(index)
-        state.blocks.set(index, { type: 'text', text: (block?.type === 'text' ? block.text : '') + (typeof chunk.text === 'string' ? chunk.text : '') })
+        state.blocks.set(index, { type, text: (block?.type === type ? block.text : '') + (typeof chunk.text === 'string' ? chunk.text : '') })
       }
       if (chunk.type === 'tool-call-delta') {
         const block = state.blocks.get(index)
@@ -290,5 +303,5 @@ export function projectSession(entries: readonly any[], sessionId: string): Work
       }
     }
   }
-  return rows.filter(row => row.role !== 'assistant' || row.text || row.tools.length || row.artifacts.length || row.attachments?.length || row.error)
+  return rows.filter(row => row.role !== 'assistant' || row.text || row.reasoning || row.tools.length || row.artifacts.length || row.attachments?.length || row.error)
 }

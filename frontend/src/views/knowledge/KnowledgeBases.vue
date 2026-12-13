@@ -106,10 +106,9 @@
               <el-button
                 v-if="card.book.kind === 'folder'"
                 :icon="MagicStick"
-                :disabled="card.knowledge_base.lifecycle !== 'active' || !card.knowledge_base.source_available"
-
+                :disabled="workbench.state.sending || card.knowledge_base.lifecycle !== 'active' || !card.knowledge_base.source_available"
                 @click="compileWiki(card)"
-              >{{ compileActionLabel(card) }}</el-button>
+              >编译知识库</el-button>
               <el-button type="primary" @click="openWiki(card.knowledge_base.id)">打开 Wiki</el-button>
             </template>
           </div>
@@ -125,12 +124,15 @@
       <el-button type="primary" @click="$router.push('/reader')">前往阅境轩</el-button>
     </div>
 
+    <KnowledgeDialog :open="wikiOpen" title="主题 Wiki" @close="closeWiki">
+      <WikiTopics :compiling="workbench.state.sending" @compile="compileBase" />
+    </KnowledgeDialog>
     <MotionModal v-model="actionSheetVisible" aria-label="知识库操作">
       <div v-if="actionCard" class="knowledge-modal-card">
         <header class="knowledge-modal-head"><h3>知识库操作</h3><p>{{ actionCard.book.name }}</p></header>
         <div class="knowledge-modal-body book-action-sheet">
           <template v-if="actionCard.knowledge_base">
-            <el-button v-if="actionCard.book.kind === 'folder'" :disabled="actionCard.knowledge_base.lifecycle !== 'active' || !actionCard.knowledge_base.source_available"  @click="actionSheetVisible = false; compileWiki(actionCard)"><el-icon><MagicStick /></el-icon>{{ compileActionLabel(actionCard) }}</el-button>
+            <el-button v-if="actionCard.book.kind === 'folder'" :disabled="workbench.state.sending || actionCard.knowledge_base.lifecycle !== 'active' || !actionCard.knowledge_base.source_available" @click="actionSheetVisible = false; compileWiki(actionCard)"><el-icon><MagicStick /></el-icon>编译知识库</el-button>
             <el-button :disabled="actionCard.knowledge_base.lifecycle !== 'active' || !actionCard.knowledge_base.source_available" :loading="busyBookId === actionCard.book.id" @click="actionSheetVisible = false; sync(actionCard)"><el-icon><Refresh /></el-icon>同步来源</el-button>
             <el-button @click="actionSheetVisible = false; openManage(actionCard)">管理知识库</el-button>
           </template>
@@ -167,11 +169,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Collection, FolderOpened, Loading, MagicStick, MoreFilled, Reading, Refresh, Setting } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 import KnowledgePageShell from '@/components/knowledge/KnowledgePageShell.vue'
+import KnowledgeDialog from '@/components/knowledge/KnowledgeDialog.vue'
+import { startCompilation } from '@/services/dsh/libraries'
+import { useWorkbench } from '@/services/dsh/workbench'
 import MotionModal from '@/components/motion/MotionModal.vue'
 import UiAction from '@/components/motion/UiAction'
 import { usePhoneViewport } from '@/composables/usePhoneViewport'
@@ -187,6 +192,14 @@ import {
 } from '@/api/knowledge'
 
 const router = useRouter()
+const WikiTopics = defineAsyncComponent(() => import('./WikiTopics.vue'))
+const workbench = useWorkbench()
+const wikiOpen = computed(() => router.currentRoute.value.query.panel === 'wiki')
+async function closeWiki() {
+  const { panel, base, page, entry, pending, ...query } = router.currentRoute.value.query
+  await router.replace({ path: '/knowledge', query })
+  if (!wikiOpen.value) void loadCards(true)
+}
 const { isMobile } = usePhoneViewport()
 const cards = ref<BookKnowledgeCard[]>([])
 const runningOnly = computed(() => router.currentRoute.value.query.activity === 'running')
@@ -260,8 +273,18 @@ async function sync(card: BookKnowledgeCard) {
   }
 }
 
+function compileBase(id: string) {
+  const card = cards.value.find(item => item.knowledge_base?.id === id)
+  if (card) compileWiki(card)
+  else ElMessage.error('知识库已不可用，请刷新书籍列表。')
+}
 function compileWiki(card: BookKnowledgeCard) {
-  if (card.knowledge_base) void router.push({ path: '/knowledge/agent', query: { base: card.knowledge_base.id } })
+  const base = card.knowledge_base
+  if (!base || base.lifecycle !== 'active' || !base.source_available || workbench.state.sending) return
+  // Start immediately, independent of navigation. A bookmarked URL cannot submit a prompt.
+  void startCompilation(workbench, { id: base.id, title: base.book_name || card.book.name })
+    .catch(error => ElMessage.error('编译提交未确认：' + (error as Error).message))
+  void router.push('/knowledge/agent')
 }
 
 function openWiki(baseId: string) {
@@ -325,7 +348,6 @@ function sourceStatusClass(card: BookKnowledgeCard) {
   return card.knowledge_base ? `is-${card.knowledge_base.sync_state}` : 'is-draft'
 }
 
-function compileActionLabel(_card: BookKnowledgeCard) { return '在 dsh 中编译' }
 
 function topicBuildLabel(card: BookKnowledgeCard) {
   const build = card.topic_build
