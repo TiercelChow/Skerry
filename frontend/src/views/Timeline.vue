@@ -160,6 +160,7 @@
           class="memo-list"
         >
           <div v-for="group in groupedMemos" :key="group.date" class="memo-day-group">
+            <h2 v-if="monthStarts.has(group.date)" class="axis-month"><span>{{ monthStarts.get(group.date) }}</span></h2>
             <div class="day-group-header" :id="'date-' + group.date">
               <div class="day-header-left">
                 <span class="day-header-date">{{ formatGroupDate(group.date) }}</span>
@@ -169,7 +170,7 @@
             </div>
 
             <TransitionGroup name="collection-flow" tag="div" class="day-group-memos" @before-leave="freezeCollectionLeave" @before-enter="resetCollectionEnter">
-                <div v-for="memo in group.memos" :key="memo.id" class="memo-card">
+              <div v-for="memo in group.memos" :key="memo.id" class="memo-card">
                 <div class="memo-card-left">
                   <div class="memo-time-dot"></div>
                   <div class="memo-time-line"></div>
@@ -461,6 +462,7 @@ import MotionModal from '@/components/motion/MotionModal.vue'
 import MobilePageAction from '@/components/MobilePageAction.vue'
 import AppDatePicker from '@/components/controls/AppDatePicker.vue'
 import { freezeCollectionLeave, resetCollectionEnter } from '@/utils/collectionMotion'
+import { layoutTimelineDays } from '@/utils/timelineLayout'
 import { pickActiveDate, type SpyHeader } from '@/utils/timelineSpy'
 import { useModalEnvironment } from '@/composables/useModalEnvironment'
 
@@ -504,8 +506,11 @@ function onResize() { windowWidth.value = window.innerWidth }
 const selectedDate = ref('')
 const memoScrollRef = ref<HTMLElement | null>(null)
 // Scroll-spy: left-nav highlight follows the day group at the top of the memo list.
-const SPY_THRESHOLD = 90
+let spyThreshold = 90
+let clampedDate = ''
+let lastScrollTop = 0
 let spyRafId: number | null = null
+let memoResizeObserver: ResizeObserver | undefined
 const hasMore = ref(true)
 const showCreateDialog = ref(false)
 const tagsInput = ref('')
@@ -660,10 +665,13 @@ watch(viewerStageRef, stage => {
 
 onMounted(() => {
   window.addEventListener('resize', onResize)
+  memoResizeObserver = new ResizeObserver(positionDays)
+  observeDays()
 })
 onUnmounted(() => {
   document.removeEventListener('keydown', onViewerKeydown)
   window.removeEventListener('resize', onResize)
+  memoResizeObserver?.disconnect()
   if (spyRafId !== null) cancelAnimationFrame(spyRafId)
   if (searchTimer) clearTimeout(searchTimer)
   void releaseDraftImages()
@@ -806,6 +814,8 @@ const timelineMonths = computed((): TimelineMonth[] => {
       }
     })
 })
+
+const monthStarts = computed(() => new Map(timelineMonths.value.map(month => [month.days[0].date, month.label])))
 
 // ── Data Loading ──
 let loadSequence = 0
@@ -1120,25 +1130,43 @@ function renderContent(content: string, query: string): string {
 
   return html
 }
+function dateAnchor(date: string) {
+  const header = document.getElementById('date-' + date)
+  const month = header?.previousElementSibling
+  return month instanceof HTMLElement && month.classList.contains('axis-month') && month.offsetHeight ? month : header
+}
+
 function scrollToDate(date: string) {
+  const scroller = memoScrollRef.value
+  const header = dateAnchor(date)
+  if (!scroller || !header) return
   selectedDate.value = date
-  document.getElementById('date-' + date)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  // Several short days can share the last viewport. Keep the clicked date
+  // selected when the scroll ends before its heading can reach the top.
+  const distance = header.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+  const remaining = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop
+  clampedDate = distance > remaining ? date : ''
+  header.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
 function updateActiveFromScroll() {
   spyRafId = null
   const container = memoScrollRef.value
   if (!container || isMobile.value) return
+  if (clampedDate && container.scrollTop + container.clientHeight >= container.scrollHeight - 1) {
+    selectedDate.value = clampedDate
+    return
+  }
   const baseTop = container.getBoundingClientRect().top
   const headers: SpyHeader[] = []
   for (const group of groupedMemos.value) {
-    const el = document.getElementById('date-' + group.date)
+    const el = dateAnchor(group.date)
     if (!el) continue
     const top = el.getBoundingClientRect().top - baseTop
     headers.push({ date: group.date, top })
-    if (top > SPY_THRESHOLD) break
+    if (top > spyThreshold) break
   }
-  const next = pickActiveDate(headers, SPY_THRESHOLD)
+  const next = pickActiveDate(headers, spyThreshold)
   if (next === null) {
     selectedDate.value = ''
     return
@@ -1154,12 +1182,43 @@ function requestSpyUpdate() {
   spyRafId = requestAnimationFrame(updateActiveFromScroll)
 }
 
-// Re-sync after data changes (load / load-more / filter / create) so the
-// highlight never points at a date that left the list.
-watch(groupedMemos, () => { nextTick(requestSpyUpdate) })
+// Keep DOM order and the existing date anchors. Only the wide layout uses
+// measured positions, so loading images and rewrapping text can rebalance it.
+let renderedDays: HTMLElement[] = []
+function observeDays() {
+  const scroller = memoScrollRef.value
+  if (!scroller || !memoResizeObserver) return
+  clampedDate = ''
+  memoResizeObserver.disconnect()
+  memoResizeObserver.observe(scroller)
+  renderedDays = Array.from(scroller.querySelectorAll<HTMLElement>('.memo-day-group:not(.memo-anim-leave-active)'))
+  for (const day of renderedDays) memoResizeObserver.observe(day)
+  positionDays()
+}
+function positionDays() {
+  const list = renderedDays[0]?.parentElement
+  const wide = list && getComputedStyle(list).getPropertyValue('--day-columns').trim() === '2'
+  // The next marker may be only 36px below the current date on the central axis.
+  spyThreshold = wide ? 16 : 90
+  if (list && wide) {
+    const layout = layoutTimelineDays(
+      renderedDays.map(day => day.offsetHeight),
+      renderedDays.map(day => day.querySelector<HTMLElement>('.axis-month')?.offsetHeight ?? 0),
+    )
+    for (const [i, day] of renderedDays.entries()) {
+      day.dataset.side = layout.days[i].side
+      day.style.setProperty('--day-top', layout.days[i].top + 'px')
+    }
+    list.style.setProperty('--feed-height', layout.height + 'px')
+  }
+  requestSpyUpdate()
+}
+watch(groupedMemos, observeDays, { flush: 'post' })
 
 function onMemoScroll(e: Event) {
   const el = e.target as HTMLElement
+  if (el.scrollTop < lastScrollTop) clampedDate = ''
+  lastScrollTop = el.scrollTop
   if (el.scrollTop + el.clientHeight >= el.scrollHeight - 100) loadMore()
   requestSpyUpdate()
 }
@@ -2661,5 +2720,111 @@ onMounted(() => { applyHomepageContext(); if (route.query.storage === '1') stora
   .memo-card-body { padding-top: 54px; }
   .memo-time { top: 19px; left: 16px; }
   .memo-action-btn .el-icon { font-size: 20px; }
+}
+
+.axis-month { display: none; }
+
+/* Measure the space left after both navigation rails, not the window. */
+@media (min-width: 769px) {
+  .memo-scroll { container: memo-feed / inline-size; min-width: 0; }
+}
+@container memo-feed (min-width: 780px) {
+  .memo-list {
+    --day-columns: 2;
+    --axis-gap: clamp(22px, 2.4cqw, 34px);
+    --axis-color: color-mix(in srgb, var(--accent) 24%, var(--border-subtle));
+    height: var(--feed-height);
+    max-width: 1360px;
+    margin-inline: auto;
+  }
+  .memo-list::before {
+    content: '';
+    position: absolute;
+    inset: 16px auto 0 50%;
+    width: 2px;
+    transform: translateX(-50%);
+    background: var(--axis-color);
+  }
+  .memo-day-group {
+    position: absolute;
+    top: var(--day-top, 0);
+    left: 6px;
+    width: calc(50% - var(--axis-gap) - 6px);
+    margin: 0;
+  }
+  .memo-day-group[data-side="right"] { left: calc(50% + var(--axis-gap)); }
+  /* The first day of each month starts on the left at a fresh pair of edges. */
+  .axis-month {
+    position: absolute;
+    bottom: 100%;
+    left: calc(100% + var(--axis-gap));
+    transform: translateX(-50%);
+    display: grid;
+    place-items: center;
+    margin: 0;
+    padding: 6px 0 12px;
+    font-size: 15px;
+    line-height: 30px;
+    white-space: nowrap;
+    color: var(--text-primary);
+  }
+  .axis-month span {
+    padding: 0 15px;
+    border-radius: 99px;
+    background: var(--bg-base);
+    box-shadow: inset 0 0 0 1px var(--axis-color), 0 0 0 4px var(--bg-base);
+  }
+  .day-group-header {
+    position: relative;
+    justify-content: flex-end;
+    gap: 10px;
+    min-height: 32px;
+    margin: 0;
+    padding: 0;
+    border: none;
+  }
+  [data-side="right"] .day-group-header { justify-content: flex-start; }
+  .day-group-header::before, .day-group-header::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    right: calc(-1 * var(--axis-gap));
+    transform: translateY(-50%);
+    background: var(--axis-color);
+  }
+  .day-group-header::before { width: calc(var(--axis-gap) - 6px); height: 1px; }
+  .day-group-header::after {
+    width: 10px;
+    height: 10px;
+    margin-right: -5px;
+    border-radius: 50%;
+    border: 2px solid var(--accent);
+    background: var(--bg-base);
+    box-shadow: 0 0 0 3px var(--bg-base);
+  }
+  [data-side="right"] .day-group-header::before,
+  [data-side="right"] .day-group-header::after { right: auto; left: calc(-1 * var(--axis-gap)); }
+  [data-side="right"] .day-group-header::after { margin: 0 0 0 -5px; }
+  .day-group-memos { gap: 8px; }
+  .memo-card { padding: 32px 0 0; }
+  .memo-card-left { display: none; }
+  .memo-card-body {
+    position: relative;
+    margin: 0;
+    padding: 12px 72px 12px 16px;
+    overflow: visible;
+    border-radius: 14px;
+  }
+  .memo-time { top: -26px; left: 4px; line-height: 20px; color: var(--text-muted); }
+  [data-side="left"] .memo-time { left: auto; right: 4px; }
+  .memo-actions { top: 8px; right: 8px; gap: 0; }
+  .memo-action-btn { width: 28px; height: 28px; }
+  .memo-action-btn .el-icon { font-size: 15px; }
+  @media (hover: hover) and (pointer: fine) {
+    .memo-card-body:not(:hover, :focus-within) .memo-actions { opacity: 0; pointer-events: none; }
+  }
+  .memo-images-wrap { width: min(38%, 200px); height: auto; aspect-ratio: 1; }
+  .memo-tags { margin-top: 8px; }
+  .memo-tag { max-width: 100%; overflow-wrap: anywhere; }
 }
 </style>
