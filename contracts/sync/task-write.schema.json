@@ -33,7 +33,8 @@
             "task_audit",
             "memo",
             "reader_bookmark",
-            "reader_position"
+            "reader_position",
+            "reader_book"
           ]
         },
         "entity_id": {

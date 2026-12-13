@@ -430,6 +430,11 @@ const MIGRATIONS: &[Migration] = &[
         description: "reader bookmark and device position heads",
         sql: include_str!("../../migrations/076_sync_reader.sql"),
     },
+    Migration {
+        version: 77,
+        description: "reader shelf metadata versions",
+        sql: include_str!("../../migrations/077_sync_shelf.sql"),
+    },
 ];
 
 #[cfg(test)]

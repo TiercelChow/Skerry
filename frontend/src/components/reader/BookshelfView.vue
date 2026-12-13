@@ -301,7 +301,7 @@ async function submit() {
       ok = await shelf.addBook({ ...base, id: makeBookId(), addedAt: Date.now() })
     }
     if (!ok) {
-      ElMessage.error('保存失败，请重试')
+      ElMessage.error(shelf.saveError.value || '保存失败，请刷新后重试')
       return
     }
     formVisible.value = false
@@ -312,8 +312,8 @@ async function submit() {
 
 async function confirmRemove(b: ReaderBook) {
   try {
-    await ElMessageBox.confirm(`删除「${b.name}」？阅读进度会一并移除（不会动磁盘文件）。`, '删除书籍', {
-      confirmButtonText: '删除',
+    await ElMessageBox.confirm(`从书架移除「${b.name}」？原文件和已下载的副本会保留。`, '移除书籍', {
+      confirmButtonText: '移除',
       cancelButtonText: '取消',
       type: 'warning',
     })
@@ -321,7 +321,7 @@ async function confirmRemove(b: ReaderBook) {
     return
   }
   const ok = await shelf.removeBook(b.id)
-  if (!ok) ElMessage.error('删除失败，请重试')
+  if (!ok) ElMessage.error(shelf.saveError.value || '移除失败，请刷新后重试')
 }
 </script>
 

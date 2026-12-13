@@ -30,6 +30,7 @@ pub fn router(ctx: Arc<AppContext>) -> Router {
     Router::new()
         .route("/memos", post(memos::pull))
         .route("/reader", post(reader::pull))
+        .route("/shelf", post(reader::pull_shelf))
         .route("/memo-images", get(memos::download))
         .route(
             "/memo-images/:id",
@@ -216,6 +217,7 @@ async fn push(
                 .push_sync(&request.identity, &request.device_id, &operation)
                 .await
         } else if operation.kind.starts_with("reader.bookmark.")
+            || operation.kind.starts_with("reader.book.")
             || operation.kind == "reader.position.record"
         {
             reader::push(

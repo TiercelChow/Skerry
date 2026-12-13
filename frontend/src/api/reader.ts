@@ -138,18 +138,19 @@ export interface ReaderBook {
 }
 
 /** Get the bookshelf from the server. */
-export function getReaderBooks(): Promise<ToolEnvelope<{ books: ReaderBook[] }>> {
+export function getReaderBooks(): Promise<ToolEnvelope<{ books: ReaderBook[]; shelf_version?: string }>> {
   return callTool('get_reader_books', {}) as unknown as Promise<
-    ToolEnvelope<{ books: ReaderBook[] }>
+    ToolEnvelope<{ books: ReaderBook[]; shelf_version?: string }>
   >
 }
 
 /** Save the full bookshelf to the server (replaces existing). */
 export function saveReaderBooks(
   books: ReaderBook[],
-): Promise<ToolEnvelope<{ ok: boolean; count: number }>> {
-  return callTool('save_reader_books', { books }) as unknown as Promise<
-    ToolEnvelope<{ ok: boolean; count: number }>
+  expectedShelf?: string,
+): Promise<ToolEnvelope<{ ok: boolean; count: number; shelf_version?: string }>> {
+  return callTool('save_reader_books', { books, expected_shelf: expectedShelf }) as unknown as Promise<
+    ToolEnvelope<{ ok: boolean; count: number; shelf_version?: string }>
   >
 }
 

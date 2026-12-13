@@ -1293,3 +1293,74 @@ async fn sync_reader_device_positions_are_causal_and_legacy_edits_survive() {
     push_operations(&app, &hello, &b, vec![pos(&b, 3, seen, 5)]).await;
     assert_eq!(current(), 20.);
 }
+
+#[tokio::test]
+async fn shelf_versions_guard_full_saves_and_merge_independent_fields() {
+    use crate::infra::book_wiki_store::BookWikiStore;
+    let (ctx, _dir, _) = crate::AppContext::for_test();
+    let store = BookWikiStore::new(ctx.db.clone());
+    let app = crate::api::router::create_router(ctx.clone());
+    let device = uuid::Uuid::new_v4().to_string();
+    let (_, hello) = post(&app, "/v2/sync/handshake", handshake(&device)).await;
+    let book = serde_json::from_value(
+        json!({"id":"one","kind":"folder","path":"/read","name":"A","addedAt":10}),
+    )
+    .unwrap();
+    let (_, initial) = store.save_versioned_shelf(&[book], Some("0")).unwrap();
+    let (mut books, version) = store.versioned_shelf().unwrap();
+    assert_eq!(initial, version);
+    assert_eq!(
+        store
+            .save_versioned_shelf(&books, Some(&version))
+            .unwrap()
+            .1,
+        initial
+    );
+    let req = json!({"identity":hello["identity"],"device_id":device,"after":"0"});
+    let (_, feed) = post(&app, "/v2/sync/shelf", req).await;
+    let rev = feed["changes"][0]["revision"].clone();
+    assert_eq!(rev.to_string(), initial);
+    books[0].category = "分类".into();
+    store.save_versioned_shelf(&books, Some(&version)).unwrap();
+    assert!(store.save_versioned_shelf(&[], Some(&version)).is_err());
+    let op = |name: &str| {
+        json!({"operation_id":uuid::Uuid::new_v4().to_string(),"kind":"reader.book.update","entity_id":"one","aggregate_id":"book:one",
+        "base":{"server_revision":rev},"depends_on":[],"client_time":"2026-12-13T00:00:00Z",
+        "preconditions":{"name":"A","path":"/read","kind":"folder"},"patch":{"name":name}})
+    };
+    let edit = op("B");
+    let mut bad = op("bad");
+    bad["patch"] = json!({"path":"/other"});
+    let results = push_operations(
+        &app,
+        &hello,
+        &device,
+        vec![edit.clone(), edit, op("C"), bad],
+    )
+    .await;
+    assert_eq!(results[0]["status"], "accepted", "{results}");
+    assert_eq!(results[0], results[1]);
+    assert_eq!(results[2]["status"], "conflict");
+    assert_eq!(results[3]["status"], "rejected");
+    let (books, version) = store.versioned_shelf().unwrap();
+    assert_eq!(books[0].name, "B");
+    assert_eq!(books[0].category, "分类");
+    let mut remove = op("ignored");
+    remove["kind"] = json!("reader.book.remove");
+    remove["patch"] = json!({});
+    remove["preconditions"] =
+        json!({"path":"/read","kind":"folder","name":"A","category":"","description":""});
+    assert_eq!(
+        push_operations(&app, &hello, &device, vec![remove]).await[0]["status"],
+        "conflict"
+    );
+    store.save_versioned_shelf(&[], Some(&version)).unwrap();
+    store.save_versioned_shelf(&books, None).unwrap();
+    let mut stale = op("after");
+    stale["base"] = json!({"server_revision":version.parse::<i64>().unwrap()});
+    stale["preconditions"]["name"] = json!("B");
+    assert_eq!(
+        push_operations(&app, &hello, &device, vec![stale]).await[0]["status"],
+        "conflict"
+    );
+}

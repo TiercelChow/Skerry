@@ -357,12 +357,14 @@ impl ToolHandler for SaveReaderHistoryHandler {
 
 /// Read from the normalized table. The store also performs the one-time
 /// migration from the former `app_state.reader_books` JSON value.
+#[cfg(test)]
 fn get_books(db: &Arc<SqliteStore>) -> Result<Vec<ReaderBook>, SkerryError> {
     BookWikiStore::new(db.clone()).list_reader_books()
 }
 
 /// Persist the active list. Missing books are soft removed so an attached
 /// knowledge base is never silently destroyed.
+#[cfg(test)]
 fn save_books(db: &Arc<SqliteStore>, json: &Value) -> Result<usize, SkerryError> {
     let books: Vec<ReaderBook> = serde_json::from_value(json.clone())
         .map_err(|e| SkerryError::Internal(format!("books 格式错误: {e}")))?;
@@ -388,10 +390,10 @@ impl ToolHandler for GetReaderBooksHandler {
     }
 
     async fn handle(&self, _args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
-        let books = get_books(&ctx.db)?;
+        let (books, version) = BookWikiStore::new(ctx.db.clone()).versioned_shelf()?;
         let books_json = serde_json::to_value(&books)
             .map_err(|e| SkerryError::Internal(format!("序列化失败: {e}")))?;
-        Ok(json!({ "books": books_json }))
+        Ok(json!({ "books": books_json, "shelf_version":version }))
     }
 }
 
@@ -410,6 +412,7 @@ impl ToolHandler for SaveReaderBooksHandler {
         json!({
             "type": "object",
             "properties": {
+                "expected_shelf": {"type":"string","pattern":"^(0|[1-9][0-9]*)$"},
                 "books": {
                     "type": "array",
                     "items": {
@@ -448,8 +451,11 @@ impl ToolHandler for SaveReaderBooksHandler {
         let books_arg = args
             .get("books")
             .ok_or_else(|| SkerryError::Internal("缺少必需参数 'books'".to_string()))?;
-        let count = save_books(&ctx.db, books_arg)?;
-        Ok(json!({ "ok": true, "count": count }))
+        let books: Vec<ReaderBook> = serde_json::from_value(books_arg.clone())
+            .map_err(|e| SkerryError::KnowledgeValidation(e.to_string()))?;
+        let (count, version) = BookWikiStore::new(ctx.db.clone())
+            .save_versioned_shelf(&books, args.get("expected_shelf").and_then(Value::as_str))?;
+        Ok(json!({ "ok": true, "count": count,"shelf_version":version }))
     }
 }
 

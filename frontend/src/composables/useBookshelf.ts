@@ -43,6 +43,7 @@ export interface Bookshelf {
   books: Ref<ReaderBook[]>
   loaded: Ref<boolean>
   loadError: Ref<string>
+  saveError: Ref<string>
   progressError: Ref<string>
   ensureLoaded: (refresh?: boolean) => Promise<void>
   addBook: (book: ReaderBook) => Promise<boolean>
@@ -62,11 +63,13 @@ export function createBookshelf(deps: BookshelfDeps): Bookshelf {
   const books = ref<ReaderBook[]>([])
   const loaded = ref(false)
   const loadError = ref('')
+  const saveError = ref('')
   const progressError = ref('')
   let progressMap: Record<string, BookProgressState> = {}
   const pending = new Map<string, BookProgressState>()
   let writing: Promise<void> | null = null
   let loading: Promise<void> | null = null
+  let saving = false
 
   function queue(id: string, state: BookProgressState, full = false) {
     const patch = {
@@ -109,7 +112,7 @@ export function createBookshelf(deps: BookshelfDeps): Bookshelf {
   }
 
   async function ensureLoaded(refresh = false) {
-    if (loaded.value && !refresh) return
+    if (saving || (loaded.value && !refresh)) return
     if (loading) return loading
     loading = (async () => {
       try {
@@ -157,6 +160,12 @@ export function createBookshelf(deps: BookshelfDeps): Bookshelf {
 
   /** Strict CRUD: optimistic update, rollback + false on persist failure (FR-11). */
   async function mutate(next: ReaderBook[]): Promise<boolean> {
+    saveError.value = ''
+    if (saving || loading || !loaded.value) {
+      saveError.value = '请等待书架加载或保存完成'
+      return false
+    }
+    saving = true
     const prev = books.value
     books.value = next
     try {
@@ -166,8 +175,10 @@ export function createBookshelf(deps: BookshelfDeps): Bookshelf {
       return true
     } catch (e) {
       books.value = prev
-      console.warn('书架保存失败:', e)
+      saveError.value = (e as Error)?.message || '书架保存失败，请刷新后重试'
       return false
+    } finally {
+      saving = false
     }
   }
 
@@ -220,6 +231,7 @@ export function createBookshelf(deps: BookshelfDeps): Bookshelf {
     books,
     loaded,
     loadError,
+    saveError,
     progressError,
     ensureLoaded,
     addBook,
@@ -240,6 +252,7 @@ const PROGRESS_KEY = READER_PROGRESS_KEY
 let singleton: Bookshelf | null = null
 
 export function useBookshelf(): Bookshelf {
+  let version: string | undefined
   singleton ??= createBookshelf({
     load: async () => {
       const { getReaderBooks } = await import('@/api/reader')
@@ -247,14 +260,16 @@ export function useBookshelf(): Bookshelf {
       if (res.status !== 'success' || !res.result) {
         throw new Error(res.error?.message || '书架加载失败')
       }
+      version = res.result.shelf_version
       return res.result.books
     },
     persist: async (list) => {
       const { saveReaderBooks } = await import('@/api/reader')
-      const res = await saveReaderBooks(list)
+      const res = await saveReaderBooks(list, version)
       if (res.status !== 'success') {
         throw new Error(res.error?.message || '书架保存失败')
       }
+      version = res.result?.shelf_version
     },
     loadProgress: () => loadSkerryReaderProgress(localStorage),
     saveProgress: (map) => {

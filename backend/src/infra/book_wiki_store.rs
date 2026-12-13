@@ -337,6 +337,20 @@ impl BookWikiStore {
     }
 
     pub fn list_reader_books(&self) -> Result<Vec<ReaderBook>, SkerryError> {
+        self.versioned_shelf().map(|(books, _)| books)
+    }
+
+    fn shelf_version(conn: &rusqlite::Connection) -> Result<String, SkerryError> {
+        Ok(conn
+            .query_row(
+                "SELECT COALESCE(MAX(seq),0) FROM sync_shelf_versions",
+                [],
+                |row| row.get::<_, i64>(0),
+            )?
+            .to_string())
+    }
+
+    pub fn versioned_shelf(&self) -> Result<(Vec<ReaderBook>, String), SkerryError> {
         self.ensure_reader_books_migrated()?;
         self.db.with_connection(|conn| {
             let mut stmt = conn.prepare(
@@ -360,40 +374,66 @@ impl BookWikiStore {
                 ))
             })?;
 
-            rows.map(|row| {
-                let (id, path, kind, name, description, category, added_at, progress_json) = row?;
-                let kind =
-                    BookKind::try_from(kind.as_str()).map_err(SkerryError::KnowledgeValidation)?;
-                let progress = progress_json
-                    .map(|raw| serde_json::from_str(&raw))
-                    .transpose()
-                    .map_err(|error| SkerryError::Internal(format!("阅读进度解析失败: {error}")))?;
-                Ok(ReaderBook {
-                    id,
-                    path,
-                    kind,
-                    name,
-                    description,
-                    category,
-                    added_at,
-                    progress,
+            let books = rows
+                .map(|row| {
+                    let (id, path, kind, name, description, category, added_at, progress_json) =
+                        row?;
+                    let kind = BookKind::try_from(kind.as_str())
+                        .map_err(SkerryError::KnowledgeValidation)?;
+                    let progress = progress_json
+                        .map(|raw| serde_json::from_str(&raw))
+                        .transpose()
+                        .map_err(|error| {
+                            SkerryError::Internal(format!("阅读进度解析失败: {error}"))
+                        })?;
+                    Ok(ReaderBook {
+                        id,
+                        path,
+                        kind,
+                        name,
+                        description,
+                        category,
+                        added_at,
+                        progress,
+                    })
                 })
-            })
-            .collect()
+                .collect::<Result<Vec<_>, SkerryError>>()?;
+            Ok((books, Self::shelf_version(conn)?))
         })
     }
 
+    #[cfg(test)]
     pub fn save_reader_books(&self, books: &[ReaderBook]) -> Result<usize, SkerryError> {
+        self.save_versioned_shelf(books, None)
+            .map(|(count, _)| count)
+    }
+
+    pub fn save_versioned_shelf(
+        &self,
+        books: &[ReaderBook],
+        expected: Option<&str>,
+    ) -> Result<(usize, String), SkerryError> {
         self.ensure_reader_books_migrated()?;
         let now = Utc::now().to_rfc3339();
         self.db.transaction(|conn| {
-            conn.execute(
-                "UPDATE reader_books
-                 SET shelf_state = 'removed', removed_at = ?1, revision = revision + 1,
-                     updated_at = ?1
-                 WHERE shelf_state = 'active'",
-                params![now],
-            )?;
+            let version = Self::shelf_version(conn)?;
+            if expected.is_some_and(|v| v != version) {
+                return Err(SkerryError::KnowledgeConflict("书架已在其他设备修改，请刷新后重试".into()));
+            }
+            let mut ids = std::collections::HashSet::new();
+            let mut paths = std::collections::HashSet::new();
+            for book in books {
+                if !ids.insert(book.id.as_str()) || !paths.insert(book.path.as_str()) {
+                    return Err(SkerryError::KnowledgeValidation("书籍编号或路径重复".into()));
+                }
+            }
+            let mut stmt = conn.prepare("SELECT id FROM reader_books WHERE shelf_state='active'")?;
+            let active = stmt.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+            for id in active {
+                if !ids.contains(id.as_str()) {
+                    conn.execute("UPDATE reader_books SET shelf_state='removed',removed_at=?1,revision=revision+1,updated_at=?1 WHERE id=?2",params![now,id])?;
+                }
+            }
 
             for book in books {
                 if book.id.trim().is_empty()
@@ -412,6 +452,9 @@ impl BookWikiStore {
                     )
                     .optional()?;
                 if let Some(existing_id) = &replaced_id {
+                    if ids.contains(existing_id.as_str()) {
+                        return Err(SkerryError::KnowledgeConflict("目标路径仍属于书架上的其他书籍".into()));
+                    }
                     let retired_path = format!("{}#replaced:{existing_id}", book.path);
                     conn.execute(
                         "UPDATE reader_books SET path = ?2 WHERE id = ?1",
@@ -442,7 +485,12 @@ impl BookWikiStore {
                         shelf_state = 'active',
                         removed_at = NULL,
                         revision = reader_books.revision + 1,
-                        updated_at = excluded.updated_at",
+                        updated_at = excluded.updated_at
+                     WHERE reader_books.shelf_state <> 'active' OR reader_books.path <> excluded.path
+                        OR reader_books.kind <> excluded.kind OR reader_books.name <> excluded.name
+                        OR reader_books.description <> excluded.description OR reader_books.category <> excluded.category
+                        OR reader_books.added_at <> excluded.added_at
+                        OR (reader_books.progress_json IS NULL AND excluded.progress_json IS NOT NULL)",
                     params![
                         book.id,
                         book.path,
@@ -461,13 +509,11 @@ impl BookWikiStore {
                          updated_at = ?3 WHERE book_id = ?1",
                         params![existing_id, book.id, now],
                     )?;
-                    conn.execute(
-                        "DELETE FROM reader_books WHERE id = ?1",
-                        params![existing_id],
-                    )?;
+                    // Keep the retired ID and its bookmarks. Reusing a filesystem
+                    // path does not prove the new file is the same edition.
                 }
             }
-            Ok(books.len())
+            Ok((books.len(),Self::shelf_version(conn)?))
         })
     }
 

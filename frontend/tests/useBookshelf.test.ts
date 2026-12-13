@@ -216,3 +216,25 @@ test('a delayed response cannot overwrite a newer queued progress and saves are 
   assert.equal(calls,2)
   assert.equal(shelf.getFileProgressState('a')?.byFile['/a/a.md'].position,.9)
 })
+
+test('a refresh or a second editor cannot replace a shelf during a pending save', async () => {
+  const deps = makeDeps()
+  let complete!: () => void
+  const shelf = createBookshelf({ ...deps, persist: () => new Promise<void>(resolve => { complete = resolve }) })
+  assert.equal(await shelf.removeBook('a'), false)
+  await shelf.ensureLoaded()
+  const first = shelf.updateBook({ ...book('a', '/a'), name: '新书名' })
+  await shelf.ensureLoaded(true)
+  assert.equal(await shelf.removeBook('a'), false)
+  complete()
+  assert.equal(await first, true)
+  assert.equal(shelf.books.value[0].name, '新书名')
+})
+
+test('an outdated web shelf keeps the displayed book and reports the conflict', async () => {
+  const shelf = createBookshelf({ ...makeDeps(), persist: async () => { throw new Error('书架已在其他设备修改，请刷新后重试') } })
+  await shelf.ensureLoaded()
+  assert.equal(await shelf.removeBook('a'), false)
+  assert.equal(shelf.books.value[0].id, 'a')
+  assert.match(shelf.saveError.value, /其他设备/)
+})

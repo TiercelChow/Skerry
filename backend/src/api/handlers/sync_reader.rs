@@ -30,6 +30,23 @@ pub(super) async fn pull(
     headers: HeaderMap,
     bytes: Bytes,
 ) -> Result<Json<Value>, SkerryError> {
+    pull_collection(ctx, headers, bytes, false).await
+}
+
+pub(super) async fn pull_shelf(
+    State(ctx): State<Arc<AppContext>>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Result<Json<Value>, SkerryError> {
+    pull_collection(ctx, headers, bytes, true).await
+}
+
+async fn pull_collection(
+    ctx: Arc<AppContext>,
+    headers: HeaderMap,
+    bytes: Bytes,
+    shelf: bool,
+) -> Result<Json<Value>, SkerryError> {
     guard(&headers)?;
     let req = body::<ReaderPage>(bytes)?;
     let after = req
@@ -38,20 +55,34 @@ pub(super) async fn pull(
         .ok()
         .filter(|n| *n >= 0 && n.to_string() == req.after)
         .ok_or_else(invalid)?;
-    run(move || read_page(&ctx, req, after)).await
+    run(move || read_page(&ctx, req, after, shelf)).await
 }
 
-fn read_page(ctx: &AppContext, req: ReaderPage, after: i64) -> Result<Value, SkerryError> {
+fn read_page(
+    ctx: &AppContext,
+    req: ReaderPage,
+    after: i64,
+    shelf: bool,
+) -> Result<Value, SkerryError> {
     SyncFeedStore::new(ctx.db.clone()).verify_session(&SyncSession {
         identity: req.identity.clone(),
         device_id: req.device_id,
     })?;
+    if shelf {
+        crate::infra::book_wiki_store::BookWikiStore::new(ctx.db.clone())
+            .ensure_reader_books_migrated()?;
+    }
     ctx.db.with_connection(|conn| {
         SyncStore::verify_identity(conn, &req.identity)?;
-        let mut query = conn.prepare(
+        let sql=if shelf {
+            "SELECT seq,'reader_book',book_id,seq,payload FROM sync_shelf_versions v
+             WHERE seq>? AND NOT EXISTS(SELECT 1 FROM sync_shelf_versions n WHERE n.book_id=v.book_id AND n.seq>v.seq)
+             ORDER BY seq LIMIT 51"
+        } else {
             "SELECT seq,kind,entity_id,COALESCE(revision,seq),payload
-             FROM sync_reader_heads WHERE seq>? ORDER BY seq LIMIT 51",
-        )?;
+             FROM sync_reader_heads WHERE seq>? ORDER BY seq LIMIT 51"
+        };
+        let mut query=conn.prepare(sql)?;
         let mut rows = query.query([after])?;
         let mut changes = Vec::new();
         let mut size = 0;
@@ -91,10 +122,13 @@ pub(super) async fn push(
 ) -> Result<SyncReceipt, SkerryError> {
     run(move || {
         SyncStore::new(ctx.db.clone()).apply(&identity, &device, &op, |conn| {
-            if op.preconditions != json!({}) {
+            let shelf = op.kind.starts_with("reader.book.");
+            if !shelf && op.preconditions != json!({}) {
                 return Err(invalid());
             }
-            let change = if op.kind == "reader.position.record" {
+            let change = if shelf {
+                edit_shelf(conn, &identity, &device, &op)
+            } else if op.kind == "reader.position.record" {
                 position(conn, &device, &op)
             } else {
                 bookmark(conn, &identity, &device, &op)
@@ -245,6 +279,117 @@ fn position(
         kind: "reader_position".into(),
         entity_id: op.entity_id.clone(),
         revision: conn.last_insert_rowid(),
+        deleted: false,
+        payload,
+    })
+}
+
+fn shelf_conflict() -> SkerryError {
+    failure("CONFLICT", "书籍信息已更改，请核对本机与电脑版本")
+}
+
+fn shelf_head(conn: &Connection, id: &str) -> Result<(i64, Value), SkerryError> {
+    let (seq, row): (i64, String) = conn
+        .query_row(
+            "SELECT seq,payload FROM sync_shelf_versions WHERE book_id=? ORDER BY seq DESC LIMIT 1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+        .ok_or_else(shelf_conflict)?;
+    Ok((
+        seq,
+        serde_json::from_str(&row).map_err(|e| SkerryError::Internal(e.to_string()))?,
+    ))
+}
+
+// Only explicit metadata fields may be merged. An edit never moves a path,
+// restores a book or writes reading state. A removal checks every field.
+fn edit_shelf(
+    conn: &Connection,
+    identity: &SyncIdentity,
+    device: &str,
+    op: &SyncCommand,
+) -> Result<SyncEntityChange, SkerryError> {
+    let id = &op.entity_id;
+    let remove = op.kind == "reader.book.remove";
+    if op.aggregate_id != format!("book:{id}") || id.len() > 200 {
+        return Err(invalid());
+    }
+    let base = match op.base.as_ref().ok_or_else(invalid)? {
+        SyncBase::Revision { server_revision } => *server_revision as i64,
+        SyncBase::Operation { operation_id } => {
+            let (_, receipt) = SyncStore::read_receipt(conn, identity, device, operation_id)?
+                .ok_or_else(invalid)?;
+            receipt
+                .canonical_changes
+                .iter()
+                .find(|c| c.kind == "reader_book" && c.entity_id == *id)
+                .ok_or_else(invalid)?
+                .revision
+        }
+    };
+    let (seq, mut current) = shelf_head(conn, id)?;
+    if current["removed"] == true {
+        return Err(failure("ENTITY_DELETED", "书籍已移除，已保留本机记录"));
+    }
+    let old: String = conn
+        .query_row(
+            "SELECT payload FROM sync_shelf_versions WHERE book_id=? AND seq=?",
+            params![id, base],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or_else(shelf_conflict)?;
+    let original: Value = serde_json::from_str(&old).map_err(|_| invalid())?;
+    if original["removed"]!=false || original["path"]!=current["path"] || original["kind"]!=current["kind"] ||
+        conn.query_row("SELECT EXISTS(SELECT 1 FROM sync_shelf_versions WHERE book_id=? AND seq>? AND json_extract(payload,'$.removed')=1)",params![id,base],|r|r.get::<_,bool>(0))? {
+        return Err(shelf_conflict());
+    }
+    let patch = op.patch.as_object().ok_or_else(invalid)?;
+    let fields = ["name", "category", "description"];
+    if remove != patch.is_empty() || patch.keys().any(|k| !fields.contains(&k.as_str())) {
+        return Err(invalid());
+    }
+    let mut expected = json!({"path":original["path"],"kind":original["kind"]});
+    for field in fields {
+        if remove || patch.contains_key(field) {
+            expected[field] = original[field].clone();
+        }
+        if let Some(new) = patch.get(field) {
+            let value = new.as_str().ok_or_else(invalid)?;
+            if value.len() > if field == "description" { 65536 } else { 1024 }
+                || value.contains('\0')
+                || (field == "name" && value.trim().is_empty())
+            {
+                return Err(invalid());
+            }
+            if current[field] != original[field] && current[field] != *new {
+                return Err(shelf_conflict());
+            }
+            current[field] = new.clone();
+        }
+    }
+    // The preceding receipt may already have merged an independent remote edit
+    // that the user did not see when preparing a dependent offline command.
+    if op.preconditions != expected || (remove && base != seq) {
+        return Err(shelf_conflict());
+    }
+    let now = chrono::Utc::now().to_rfc3339();
+    let changed = if remove {
+        conn.execute("UPDATE reader_books SET shelf_state='removed',removed_at=?1,updated_at=?1,revision=revision+1 WHERE id=?2 AND shelf_state='active'",params![now,id])?
+    } else {
+        conn.execute("UPDATE reader_books SET name=?,category=?,description=?,updated_at=?,revision=revision+1 WHERE id=? AND shelf_state='active'",
+            params![current["name"].as_str(),current["category"].as_str(),current["description"].as_str(),now,id])?
+    };
+    if changed != 1 {
+        return Err(shelf_conflict());
+    }
+    let (revision, payload) = shelf_head(conn, id)?;
+    Ok(SyncEntityChange {
+        kind: "reader_book".into(),
+        entity_id: id.clone(),
+        revision,
         deleted: false,
         payload,
     })
