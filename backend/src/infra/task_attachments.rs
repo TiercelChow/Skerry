@@ -81,7 +81,11 @@ impl TaskAttachmentStore {
             Ok(result)
         })
     }
-    pub(crate) fn check_owner(&self, task: &str, progress: Option<&str>) -> Result<(), SkerryError> {
+    pub(crate) fn check_owner(
+        &self,
+        task: &str,
+        progress: Option<&str>,
+    ) -> Result<(), SkerryError> {
         self.db.with_connection(|c| owner(c, task, progress))
     }
     pub fn reserve(

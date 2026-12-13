@@ -2770,7 +2770,9 @@ mod tests {
         doc.trailer.set("Root", root);
         let file = tempfile::NamedTempFile::new().unwrap();
         doc.save(file.path()).unwrap();
-        assert!(super::pdf_text(file.path()).unwrap().contains("Skerry offline"));
+        assert!(super::pdf_text(file.path())
+            .unwrap()
+            .contains("Skerry offline"));
     }
 
     #[tokio::test]
