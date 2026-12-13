@@ -7,7 +7,7 @@
         <el-button data-icon-only text circle aria-label="移除这条排队消息" :disabled="state.connection !== 'ready'" @click="$emit('remove-queued', item.id)"><el-icon><Close /></el-icon></el-button>
       </div>
     </div>
-    <form class="workbench-composer knowledge-surface" data-glass="card" aria-label="会话输入" @submit.prevent="send">
+    <form class="workbench-composer knowledge-surface" data-glass="floating" data-glass-rim aria-label="会话输入" @submit.prevent="send">
       <input ref="fileInput" hidden type="file" multiple @change="selectFiles" />
       <div v-if="selectedBases.length" class="workbench-attached-files" aria-label="已选知识库">
         <span v-for="id in selectedBases" :key="id" class="workbench-attached-file">
@@ -25,7 +25,7 @@
         ref="textInput"
         :model-value="modelValue"
         type="textarea" resize="none"
-        :autosize="{ minRows: 2, maxRows: 7 }"
+        :autosize="{ minRows: 1, maxRows: 7 }"
         :placeholder="pending ? '可以保留草稿，先回应上方请求再发送' : '输入问题，或描述你想完成的任务…'"
         aria-label="输入你的需求" title="Enter 发送 · Shift + Enter 换行"
         class="workbench-draft-input"

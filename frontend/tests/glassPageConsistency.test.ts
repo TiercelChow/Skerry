@@ -37,7 +37,6 @@ test('each product page explicitly marks its principal content surfaces', async 
     ['views/CodeRepo.vue', ['repo-card']],
     ['views/knowledge/KnowledgeBases.vue', ['overview-strip knowledge-surface', 'book-wiki-card knowledge-surface']],
     ['views/knowledge/WikiTopics.vue', ['topic-content knowledge-surface']],
-    ['components/workbench/WorkbenchComposer.vue', ['workbench-composer knowledge-surface']],
     ['views/knowledge/KnowledgeTasks.vue', ['history-result knowledge-surface']],
   ] as const) {
     const template = (await source(file)).split('<script')[0]
@@ -53,4 +52,13 @@ test('native configuration uses one content surface per section', async () => {
   assert.equal((settings.match(/class="settings-card knowledge-surface" data-glass="card"/g) || []).length, 3)
   const css = await source('styles/materials.css')
   assert.match(css, /\[data-glass="card"\] \[data-glass="card"\][^{]*\{[^}]*--material-filter:\s*none/)
+})
+
+test('workbench messages avoid Reader page padding and the composer shares floating glass', async () => {
+  const markdown = await source('components/workbench/WorkbenchMarkdown.vue')
+  assert.doesNotMatch(markdown.split('<script')[0], /\bmarkdown-body\b/)
+  const composer = await source('components/workbench/WorkbenchComposer.vue')
+  assert.match(composer, /<form class="workbench-composer knowledge-surface"[^>]*data-glass="floating"[^>]*data-glass-rim/)
+  const styles = await source('components/workbench/workbench.css')
+  assert.doesNotMatch(styles, /\.workbench-composer\b[^{]*\{[^}]*--material-fill:/)
 })

@@ -39,11 +39,11 @@
 .is-empty .workbench-composer-wrap { max-height:none; overflow:visible; }
 .workbench-composer,.workbench-queue,.workbench-composer-hint { max-width:800px; margin-inline:auto; }
 .is-empty .workbench-composer { max-width:740px; }
-:root[data-theme] .skerry-workbench .workbench-composer.knowledge-surface {
-  --material-fill: var(--glass-solid);
-  --material-shadow: var(--glass-content-shadow), 0 8px 24px var(--glass-contact-shadow);
-  border:1px solid var(--border-subtle); border-radius:20px; min-width:0; overflow:hidden; padding:0; box-shadow:var(--shadow-sm); }
-.skerry-workbench .workbench-composer:focus-within { border-color:var(--accent-border) !important; }
+.skerry-workbench .workbench-composer {
+  position:relative; min-width:0; overflow:hidden; padding:0;
+  border:1px solid var(--glass-edge); border-radius:20px;
+}
+:root[data-theme] .workbench-composer:focus-within { --material-border:var(--accent-border); }
 :root[data-theme] .workbench-composer .workbench-draft-input .el-textarea__inner {
   border:0; box-shadow:none !important; border-radius:0; background:transparent !important; padding:12px 16px 4px; font-size:15px; line-height:1.65; outline:0 !important;
 }

@@ -1,5 +1,5 @@
 <template>
-  <div ref="root" class="workbench-markdown markdown-body" :class="{ 'is-streaming': streaming }" v-html="html" @click="handleClick"></div>
+  <div ref="root" class="workbench-markdown" :class="{ 'is-streaming': streaming }" v-html="html" @click="handleClick"></div>
 </template>
 
 <script setup lang="ts">
