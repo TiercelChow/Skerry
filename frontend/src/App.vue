@@ -5,6 +5,7 @@
     :class="{ 'mobile-focus': isMobile && mobileFocusMode, 'has-mobile-subnav': !!mobileSubnav?.items.length, 'mobile-keyboard-open': dockKeyboardOpen }"
     :style="mobileChatDockStyle"
   >
+    <SkerryBackdrop />
     <!-- Mobile root header: one title. Page-level actions occupy the right slot. -->
     <div v-if="isMobile && !mobileFocusMode && !isNativeAgent" v-glass-lens="'css'" class="mobile-global-header" data-glass="scroll-edge" :class="{ 'header-scrolled': isScrolled }">
       <div class="mobile-header-spacer"></div>
@@ -57,6 +58,7 @@
 import { computed, nextTick, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from './stores/app'
+import SkerryBackdrop from './components/SkerryBackdrop.vue'
 import Sidebar from './components/Sidebar.vue'
 import KnowledgeAgent from './views/knowledge/KnowledgeAgent.vue'
 import MobileDock from './components/MobileDock.vue'
