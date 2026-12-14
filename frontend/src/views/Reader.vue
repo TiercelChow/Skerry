@@ -16,6 +16,11 @@
       <div>
         <h1 class="page-title">阅境轩</h1>
       </div>
+      <div v-if="!isMobile && viewMode === 'shelf'" class="header-actions">
+        <el-button type="primary" class="reader-shelf-add" aria-label="添加书籍" title="添加书籍" @click="bookshelfRef?.openAdd()">
+          <el-icon><Plus /></el-icon><span>添加书籍</span>
+        </el-button>
+      </div>
     </header>
 
     <!-- Compact trigger bar — always visible; the view switch leads it like
@@ -31,9 +36,6 @@
         <input v-model="shelfQuery" type="search" aria-label="搜索书籍" placeholder="搜索书名、描述或类别" />
         <button data-icon-only v-if="shelfQuery" type="button" class="shelf-search-clear" aria-label="清除搜索" @click="shelfQuery = ''"><el-icon class="ui-action-icon" :size="16" aria-hidden="true"><Close /></el-icon></button>
       </div>
-      <button data-icon-only v-if="!isMobile" v-show="viewMode === 'shelf'" type="button" class="reader-shelf-add ui-icon-action" aria-label="添加书籍" title="添加书籍" @click="bookshelfRef?.openAdd()">
-        <el-icon><Plus /></el-icon>
-      </button>
       <button
         v-show="viewMode === 'read'"
         class="path-trigger reader-file-search-trigger reader-search-field"
@@ -1592,9 +1594,9 @@ onBeforeUnmount(()=>{bookmarkRequest++;stopBookmarkHold()})
   position: relative;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  width: 174px;
+  width: 164px;
   padding: 3px;
-  border-radius: 13px;
+  border-radius: 11px;
   isolation: isolate;
   flex-shrink: 0;
 }
@@ -1602,17 +1604,18 @@ onBeforeUnmount(()=>{bookmarkRequest++;stopBookmarkHold()})
   position: absolute;
   inset: 3px auto 3px 3px;
   width: calc(50% - 3px);
-  border-radius: 10px;
-  transition: transform var(--motion-normal) var(--ease-spring-gentle);
+  border-radius: 8.5px;
+  transition: transform 300ms var(--ease-spring-gentle);
   z-index: -1;
 }
 .switch-indicator.read { transform: translateX(100%); }
 .view-switch button {
-  min-height: 36px;
+  min-height: 34px;
   border: 0;
   background: transparent;
   color: var(--text-muted);
-  font-weight: 570;
+  font-size: 13.5px;
+  font-weight: 560;
   cursor: pointer;
 }
 .view-switch button.active { color: var(--text-primary); }
@@ -1748,20 +1751,20 @@ onBeforeUnmount(()=>{bookmarkRequest++;stopBookmarkHold()})
 }
 /* ── Top bar — glass container like the Tasks toolbar ── */
 .glass-surface {
-  background: var(--bg-glass);
-  border: 1px solid var(--border-glass);
-  box-shadow: var(--shadow-sm), var(--inset-highlight);
+  background: var(--glass-sheen), var(--glass-content-fill);
+  border: 1px solid var(--glass-edge-soft);
+  box-shadow: var(--glass-content-shadow);
   backdrop-filter: var(--glass-content-filter);
   -webkit-backdrop-filter: var(--glass-content-filter);
 }
 .reader-topbar {
   display: flex;
-  gap: 12px;
+  gap: 10px;
   align-items: center;
   flex-shrink: 0;
-  min-height: 58px;
-  padding: 8px 10px;
-  border-radius: 18px;
+  min-height: 52px;
+  padding: 6px 8px;
+  border-radius: 16px;
 }
 .reader-shelf-add { flex: none; }
 /* Shelf, reading trigger and dialog use one nested search control. */

@@ -6,8 +6,8 @@
       </div>
       <div class="header-actions">
         <UiAction :icon="Refresh" label="刷新仓库" :loading="loading" @click="loadRepos" />
-        <el-button data-icon-only type="primary" class="ui-icon-action" aria-label="注册仓库" title="注册仓库" @click="showAddDialog = true">
-          <el-icon><Plus /></el-icon>
+        <el-button type="primary" aria-label="注册仓库" title="注册仓库" @click="showAddDialog = true">
+          <el-icon><Plus /></el-icon><span v-if="!isMobile">注册仓库</span>
         </el-button>
       </div>
     </header>
@@ -105,7 +105,7 @@ import { addCodeRepo, listCodeRepos, getRepoDetail, openInVscode } from '@/api'
 import { Refresh, Plus, Connection, View, Monitor, CopyDocument } from '@element-plus/icons-vue'
 import { freezeCollectionLeave, resetCollectionEnter } from '@/utils/collectionMotion'
 import UiAction from '@/components/motion/UiAction'
-import { ElMessage } from 'element-plus'
+import { ElDescriptions, ElDescriptionsItem, ElMessage } from 'element-plus'
 
 interface RepoInfo {
   name: string
@@ -209,32 +209,33 @@ onUnmounted(() => window.removeEventListener('resize', onResize))
 
 <style scoped>
 .code-repo-page {
+  width: 100%;
   max-width: 100%;
   min-height: 100%;
 }
 .code-repo-page .repo-card {
   animation: fade-in var(--duration-normal) var(--ease-out) both;
 }
-.code-repo-page .repo-card:nth-child(2) { animation-delay: 0.06s; }
-.code-repo-page .repo-card:nth-child(3) { animation-delay: 0.12s; }
-.code-repo-page .repo-card:nth-child(4) { animation-delay: 0.18s; }
+.code-repo-page .repo-card:nth-child(2) { animation-delay: 0.04s; }
+.code-repo-page .repo-card:nth-child(3) { animation-delay: 0.08s; }
+.code-repo-page .repo-card:nth-child(4) { animation-delay: 0.12s; }
 
 .repo-grid { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 16px; }
-.repo-card { min-width: 0; padding: 20px; border-radius: 16px; transition: box-shadow var(--duration-fast) var(--ease-out); display: flex; flex-direction: column; }
-.repo-card:hover { box-shadow: 0 4px 12px rgba(0,0,0,0.04); }
-.repo-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-.repo-name { min-width: 0; overflow-wrap: anywhere; font-size: 16px; font-weight: 600; color: var(--text-primary); }
-.repo-branch { display: flex; align-items: center; gap: 4px; font-size: 13px; color: var(--accent); margin-bottom: 4px; }
+.repo-card { min-width: 0; padding: 20px; border: 1px solid var(--border-faint); border-radius: var(--radius-content); transition: box-shadow var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out); display: flex; flex-direction: column; }
+.repo-card:hover { border-color: var(--border-subtle); box-shadow: var(--shadow-md); }
+.repo-header { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
+.repo-name { min-width: 0; overflow-wrap: anywhere; font-size: 16px; font-weight: 650; color: var(--text-primary); letter-spacing: var(--tracking-tight); }
+.repo-branch { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 550; color: var(--accent); margin-bottom: 6px; }
 .repo-branch-name { min-width: 0; overflow-wrap: anywhere; }
 .repo-branch :deep(.el-icon) { flex-shrink: 0; }
 .repo-path {
-  font-size: 12px; color: var(--text-faint); font-family: var(--font-mono); margin-bottom: 12px;
+  font-size: 12px; color: var(--text-faint); font-family: var(--font-mono); margin-bottom: 14px;
   word-break: break-all; overflow: hidden; text-overflow: ellipsis;
-  display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; max-height: 2.4em;
+  display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; max-height: 2.8em;
 }
-.repo-meta { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
-.lang-tag { max-width: 100%; overflow-wrap: anywhere; font-size: 11px; padding: 2px 8px; border-radius: 8px; color: var(--text-tertiary); }
-.repo-actions { display: flex; gap: 8px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border-faint); justify-content: flex-end; }
+.repo-meta { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+.lang-tag { max-width: 100%; overflow-wrap: anywhere; font-size: 11px; font-weight: 550; padding: 3px 9px; border-radius: 999px; background: var(--surface-subtle); color: var(--text-secondary); }
+.repo-actions { display: flex; gap: 6px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border-faint); justify-content: flex-end; }
 
 /* Target only this dialog: Element Plus overlays may render outside the page. */
 :global(:root[data-theme] .repo-detail-dialog) {

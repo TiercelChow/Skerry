@@ -21,13 +21,13 @@ test('reader keeps navigation chrome until immersive mode and balances its botto
   assert.match(bookshelf, /defineExpose\(\{ openAdd \}\)/)
 })
 
-test('bookshelf moves phone creation above the dock and retains its desktop toolbar action', async () => {
+test('bookshelf moves phone creation above the dock and retains its desktop header action', async () => {
   const reader = await source('src/views/Reader.vue')
   const bookshelf = await source('src/components/reader/BookshelfView.vue')
   assert.equal((reader.match(/aria-label="添加书籍"/g) || []).length, 1)
   assert.equal((bookshelf.match(/aria-label="添加书籍"/g) || []).length, 0)
-  assert.match(reader, /class="reader-shelf-add ui-icon-action"[^>]*@click="bookshelfRef\?\.openAdd\(\)"/)
-  assert.match(reader, /<button[^>]*v-if="!isMobile"[^>]*class="reader-shelf-add ui-icon-action"/)
+  assert.match(reader, /class="reader-shelf-add"[^>]*@click="bookshelfRef\?\.openAdd\(\)"/)
+  assert.match(reader, /v-if="!isMobile && viewMode === 'shelf'"[^>]*class="header-actions"/)
   assert.match(reader, /<MobilePageAction\s+v-if="isMobile && viewMode === 'shelf'"[\s\S]*?label="添加书籍"[\s\S]*?@click="bookshelfRef\?\.openAdd\(\)"/)
   assert.doesNotMatch(bookshelf, /class="shelf-add|\.shelf-add\s*\{/)
   assert.match(bookshelf, /aria-label="添加第一本书"/)

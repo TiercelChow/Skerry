@@ -9,8 +9,8 @@
         <el-button data-icon-only class="desktop-sync-action ui-icon-action" aria-label="图片存储" title="图片存储" @click="storageOpen = true">
           <el-icon><FolderOpened /></el-icon>
         </el-button>
-        <el-button data-icon-only type="primary" class="ui-icon-action" aria-label="写小记" title="写小记" @click="openCreateDialog">
-          <el-icon><Plus /></el-icon>
+        <el-button type="primary" aria-label="写小记" title="写小记" @click="openCreateDialog">
+          <el-icon><Plus /></el-icon><span>写小记</span>
         </el-button>
       </div>
     </header>
@@ -453,7 +453,17 @@ import { getMemo } from '@/api'
 import { parseLocalDate } from '@/utils/taskDates'
 import { ElMessage } from 'element-plus'
 import { Plus, Minus, Close, Search, PriceTag, Loading, Picture, Refresh, ArrowLeft, ArrowRight, MoreFilled, Edit, Delete, FolderOpened } from '@element-plus/icons-vue'
-import hljs from 'highlight.js/lib/common'
+import type { HLJSApi } from 'highlight.js'
+let hljsApi: HLJSApi | null = null
+let hljsPromise: Promise<void> | null = null
+const hljsReady = ref(0)
+function ensureHljs() {
+  if (hljsApi || hljsPromise) return
+  hljsPromise = import('highlight.js/lib/common').then((mod) => {
+    hljsApi = mod.default
+    hljsReady.value += 1
+  }).catch(() => { hljsPromise = null })
+}
 import { createImageViewerMotion, type PhotoFrame } from '@/utils/imageViewerMotion'
 import { createMemo, browseTimeline, searchMemos, uploadImages, updateMemo, deleteMemo, discardMemoImages } from '@/api'
 import { memoImageUrl, memoImageSource, memoLocalDate, memoToolResult, type TimelineMemo } from '@/utils/timelineMemo'
@@ -1041,14 +1051,20 @@ function formatWeekday(date: string) {
 }
 function renderContent(content: string, query: string): string {
   // Phase 1: extract code blocks to protect them from later transforms
+  void hljsReady.value
   const codeBlocks: string[] = []
   let html = content.replace(/```(\w*)\n?([\s\S]*?)```/g, (_m, lang, code) => {
     const i = codeBlocks.length
     const trimmed = code.trim()
     // Syntax highlight if language is specified
     let highlighted: string
-    if (lang && hljs.getLanguage(lang)) {
-      highlighted = hljs.highlight(trimmed, { language: lang }).value
+    if (lang) {
+      if (hljsApi && hljsApi.getLanguage(lang)) {
+        highlighted = hljsApi.highlight(trimmed, { language: lang }).value
+      } else {
+        if (!hljsApi) ensureHljs()
+        highlighted = trimmed.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      }
     } else {
       highlighted = trimmed.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     }
@@ -1407,22 +1423,20 @@ onMounted(() => { applyHomepageContext(); if (route.query.storage === '1') stora
 .search-box {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 14px;
+  gap: 8px;
+  padding: 0 12px;
   height: 40px;
-  border-radius: 12px;
+  border-radius: var(--radius-control);
   flex: 1;
   max-width: 320px;
   transition: background-color var(--motion-fast) var(--ease-emphasized),
               border-color var(--motion-fast) var(--ease-emphasized),
-              box-shadow var(--motion-fast) var(--ease-emphasized),
-              transform var(--motion-normal) var(--ease-spring-gentle);
+              box-shadow var(--motion-fast) var(--ease-emphasized);
 }
 .search-box:focus-within {
-  background: var(--bg-glass-strong);
-  box-shadow:
-    0 4px 16px rgba(0, 0, 0, 0.06),
-    inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  background: var(--surface-card);
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 3px var(--accent-light);
 }
 .search-icon {
   color: var(--text-faint);
@@ -1452,8 +1466,9 @@ onMounted(() => { applyHomepageContext(); if (route.query.storage === '1') stora
 }
 
 .preset-chips {
-  padding: 0;
-  background: transparent;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--surface-subtle);
 }
 .chip-track {
   display: flex;
@@ -1461,9 +1476,9 @@ onMounted(() => { applyHomepageContext(); if (route.query.storage === '1') stora
 }
 .chip {
   padding: 6px 12px;
-  border-radius: 10px;
-  font-size: 12px;
-  font-weight: 500;
+  border-radius: 8.5px;
+  font-size: 12.5px;
+  font-weight: 540;
   color: var(--text-muted);
   cursor: pointer;
   transition: transform var(--motion-instant) var(--ease-emphasized),
@@ -1474,15 +1489,13 @@ onMounted(() => { applyHomepageContext(); if (route.query.storage === '1') stora
   user-select: none;
 }
 .chip:hover {
-  color: var(--text-secondary);
-  background: var(--bg-glass-subtle);
+  color: var(--text-primary);
 }
 .chip.active {
   color: var(--text-primary);
-  background: var(--glass-action-sheen), var(--glass-action-fill);
-  backdrop-filter: var(--glass-control-filter);
-  -webkit-backdrop-filter: var(--glass-control-filter);
-  box-shadow: var(--glass-action-shadow);
+  background: var(--surface-card);
+  font-weight: 600;
+  box-shadow: var(--shadow-xs);
 }
 
 /* ── Date Picker (scoped) ── */
@@ -1581,12 +1594,13 @@ onMounted(() => { applyHomepageContext(); if (route.query.storage === '1') stora
   position: relative;
 }
 .day-link:hover {
-  background: var(--bg-glass-subtle);
-  color: var(--text-secondary);
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 .day-link.active {
-  background: rgba(124, 124, 255, 0.15);
+  background: var(--accent-light);
   color: var(--accent);
+  font-weight: 600;
 }
 .day-dot {
   position: absolute;
@@ -1595,8 +1609,8 @@ onMounted(() => { applyHomepageContext(); if (route.query.storage === '1') stora
   transform: translate(-50%, -50%);
   width: 8px; height: 8px;
   border-radius: 50%;
-  border: 2px solid #d4d4d8;
-  background: var(--bg-glass);
+  border: 2px solid var(--border-strong);
+  background: var(--surface-card);
   flex-shrink: 0;
   z-index: 1;
   transition: transform var(--motion-normal) var(--ease-spring-gentle),
@@ -1607,8 +1621,8 @@ onMounted(() => { applyHomepageContext(); if (route.query.storage === '1') stora
 .day-link.active .day-dot {
   border-color: var(--accent);
   background: var(--accent);
-  box-shadow: 0 0 8px rgba(129, 140, 248, 0.5);
-  transform: translate(-50%, -50%) scale(1.2);
+  box-shadow: 0 0 0 3px var(--accent-light);
+  transform: translate(-50%, -50%) scale(1.15);
 }
 .day-line {
   position: absolute;
@@ -1726,7 +1740,7 @@ onMounted(() => { applyHomepageContext(); if (route.query.storage === '1') stora
 .memo-time-dot {
   width: 8px; height: 8px;
   border-radius: 50%;
-  background: rgba(129, 140, 248, 0.3);
+  background: color-mix(in srgb, var(--accent) 36%, transparent);
   flex-shrink: 0;
   transition: transform var(--motion-normal) var(--ease-spring-gentle),
               background-color var(--motion-fast) var(--ease-emphasized),
@@ -1734,35 +1748,28 @@ onMounted(() => { applyHomepageContext(); if (route.query.storage === '1') stora
 }
 .memo-card:hover .memo-time-dot {
   background: var(--accent);
-  box-shadow: 0 0 8px rgba(129, 140, 248, 0.4);
+  box-shadow: 0 0 0 3px var(--accent-light);
 }
 .memo-time-line {
   width: 2px;
   flex: 1;
-  background: rgba(0, 0, 0, 0.04);
+  background: var(--border-faint);
   margin-top: 4px;
 }
 .memo-card-body {
   flex: 1;
-  padding: 16px 20px;
-  border-radius: 18px;
+  padding: 18px 20px;
+  border: 1px solid var(--border-faint);
+  border-radius: var(--radius-content);
   margin-bottom: 6px;
-  transition: transform var(--motion-fast) var(--ease-emphasized),
-              box-shadow var(--motion-fast) var(--ease-emphasized),
-              background-color var(--motion-fast) var(--ease-emphasized),
+  transition: box-shadow var(--motion-fast) var(--ease-emphasized),
               border-color var(--motion-fast) var(--ease-emphasized);
-  transform: translateZ(0);
-  -webkit-backface-visibility: hidden;
-  backface-visibility: hidden;
   min-width: 0;
   overflow: hidden;
 }
 .memo-card-body:hover {
-  transform: translateY(-1px);
-  box-shadow:
-    0 8px 24px rgba(0, 0, 0, 0.06),
-    0 2px 6px rgba(0, 0, 0, 0.03),
-    inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-md);
 }
 .memo-time {
   font-size: 12px;

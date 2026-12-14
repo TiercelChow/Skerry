@@ -4,6 +4,16 @@ import vue from '@vitejs/plugin-vue'
 
 export default defineConfig({
   plugins: [vue()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return
+          if (id.includes('/highlight.js/')) return 'vendor-hljs'
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {

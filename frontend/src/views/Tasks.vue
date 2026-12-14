@@ -4,6 +4,11 @@
       <div>
         <h1 class="page-title">任务中枢</h1>
       </div>
+      <div v-if="!isPhone" class="header-actions">
+        <el-button type="primary" aria-label="新建任务" @click="openCreate()">
+          <el-icon><Plus /></el-icon><span>新建任务</span>
+        </el-button>
+      </div>
     </header>
 
     <section class="task-toolbar glass-surface" data-glass-rim>
@@ -1121,15 +1126,15 @@ onMounted(async () => {
 .tasks-page.view-tasks { display: flex; flex-direction: column; height: calc(100vh - 64px); height: calc(100dvh - 64px); overflow: hidden; }
 .tasks-page.view-tasks > :not(.task-workspace-stage) { flex-shrink: 0; }
 .task-workspace-stage { flex: 1 1 auto; min-height: 0; }
-.glass-surface { background: var(--bg-glass); border: 1px solid var(--border-glass); box-shadow: var(--shadow-sm), var(--inset-highlight); backdrop-filter: var(--glass-content-filter); -webkit-backdrop-filter: var(--glass-content-filter); }
-.task-toolbar { min-height: 58px; display: flex; align-items: center; gap: 12px; padding: 8px 10px; margin-bottom: 14px; border-radius: 18px; }
-.view-switch { position: relative; display: grid; grid-template-columns: 1fr 1fr; width: 174px; padding: 3px; border-radius: 13px; isolation: isolate; }
-.switch-indicator { position: absolute; inset: 3px auto 3px 3px; width: calc(50% - 3px); border-radius: 10px; transition: transform var(--motion-normal) var(--ease-spring-gentle); z-index: -1; }
+.glass-surface { background: var(--glass-sheen), var(--glass-content-fill); border: 1px solid var(--glass-edge-soft); box-shadow: var(--glass-content-shadow); backdrop-filter: var(--glass-content-filter); -webkit-backdrop-filter: var(--glass-content-filter); }
+.task-toolbar { min-height: 54px; display: flex; align-items: center; gap: 10px; padding: 7px 10px; margin-bottom: 14px; border-radius: 16px; }
+.view-switch { position: relative; display: grid; grid-template-columns: 1fr 1fr; width: 164px; padding: 3px; border-radius: 11px; isolation: isolate; }
+.switch-indicator { position: absolute; inset: 3px auto 3px 3px; width: calc(50% - 3px); border-radius: 8.5px; transition: transform 300ms var(--ease-spring-gentle); z-index: -1; }
 .switch-indicator.calendar { transform: translateX(100%); }
-.view-switch button { min-height: 36px; border: 0; background: transparent; color: var(--text-muted); font-weight: 570; cursor: pointer; }
+.view-switch button { min-height: 34px; border: 0; background: transparent; color: var(--text-muted); font-size: 13.5px; font-weight: 560; cursor: pointer; }
 .view-switch button.active { color: var(--text-primary); }
-.task-search { flex: 1; min-width: 170px; height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-radius: 12px; color: var(--text-faint); transition: background-color var(--motion-fast) var(--ease-emphasized), border-color var(--motion-fast) var(--ease-emphasized), box-shadow var(--motion-fast) var(--ease-emphasized), transform var(--motion-normal) var(--ease-spring-gentle); }
-.task-search:focus-within { background: var(--bg-glass-strong); box-shadow: 0 4px 16px rgba(0, 0, 0, .06), inset 0 1px 0 rgba(255, 255, 255, .03); }
+.task-search { flex: 1; min-width: 170px; height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: var(--radius-control); color: var(--text-faint); transition: background-color var(--motion-fast) var(--ease-emphasized), border-color var(--motion-fast) var(--ease-emphasized), box-shadow var(--motion-fast) var(--ease-emphasized); }
+.task-search:focus-within { background: var(--surface-card); border-color: var(--accent-border); box-shadow: 0 0 0 3px var(--accent-light); }
 .task-search-icon { flex: none; color: var(--text-faint); transition: color var(--motion-fast) var(--ease-emphasized); }
 .task-search:focus-within .task-search-icon { color: var(--accent); }
 .task-search input { width: 100%; min-width: 0; padding: 0; border: 0; outline: 0; appearance: none; -webkit-appearance: none; background: transparent; color: var(--text-primary); font: inherit; font-size: 14px; }
@@ -1184,10 +1189,10 @@ onMounted(async () => {
 .rail-expand:hover, .rail-create:hover { background: var(--bg-glass-strong); }
 .rail-items { width: 100%; min-height: 0; display: grid; justify-items: center; gap: 8px; overflow-y: auto; scrollbar-width: none; }
 .rail-items::-webkit-scrollbar { display: none; }
-.rail-task { position: relative; background: color-mix(in srgb, var(--text-primary) 4%, transparent); font-weight: 650; }
-.rail-task:hover { background: color-mix(in srgb, var(--accent) 9%, transparent); }
-.rail-task.selected { background: var(--glass-action-sheen), var(--glass-action-fill); color: var(--text-primary); box-shadow: var(--glass-action-shadow); }
-.rail-task i { position: absolute; right: 5px; bottom: 5px; width: 7px; height: 7px; border: 2px solid var(--bg-glass-strong); border-radius: 50%; background: var(--text-faint); }
+.rail-task { position: relative; background: var(--surface-subtle); font-weight: 650; }
+.rail-task:hover { background: var(--accent-light); color: var(--accent); }
+.rail-task.selected { background: var(--accent); color: var(--accent-contrast); box-shadow: var(--glass-action-shadow); }
+.rail-task i { position: absolute; right: 5px; bottom: 5px; width: 7px; height: 7px; border: 2px solid var(--surface-card); border-radius: 50%; background: var(--text-faint); }
 .rail-task i.status-in_progress { background: var(--accent); }.rail-task i.status-blocked { background: #ff9500; }.rail-task i.status-completed { background: #34c759; }
 .panel-heading-actions { display: flex !important; align-items: center !important; gap: 2px !important; }
 .focus-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; padding: 3px; border-radius: 12px; }
@@ -1206,10 +1211,10 @@ onMounted(async () => {
 .task-group-title span { font-size: 11px; font-weight: 650; }
 .task-group-title small { color: var(--text-faint); font-size: 9px; }
 .task-group-items { display: grid; gap: 5px; }
-.task-card { position: relative; min-height: 104px; display: grid; grid-template-columns: 4px minmax(0, 1fr) 18px; gap: 10px; padding: 12px 10px 11px 0; border: 1px solid transparent; border-radius: 16px; background: transparent; color: var(--text-primary); text-align: left; cursor: pointer; overflow: hidden; transition: background var(--motion-fast) ease, border-color var(--motion-fast) ease, transform var(--motion-instant) ease; }
-.task-card:hover { background: var(--bg-glass-strong); }
+.task-card { position: relative; min-height: 98px; display: grid; grid-template-columns: 4px minmax(0, 1fr) 18px; gap: 10px; padding: 11px 10px 11px 0; border: 1px solid transparent; border-radius: 14px; background: transparent; color: var(--text-primary); text-align: left; cursor: pointer; overflow: hidden; transition: background-color var(--motion-fast) var(--ease-emphasized), border-color var(--motion-fast) var(--ease-emphasized), box-shadow var(--motion-fast) var(--ease-emphasized), transform var(--motion-instant) ease; }
+.task-card:hover { background: var(--bg-hover); }
 .task-card:active { transform: scale(.985); }
-.task-card.selected { background: var(--bg-glass-strong); border-color: var(--border-subtle); box-shadow: var(--shadow-sm); }
+.task-card.selected { background: var(--accent-light); border-color: var(--accent-border); box-shadow: none; }
 .card-accent { align-self: stretch; border-radius: 0 4px 4px 0; background: var(--accent); }
 .task-card.importance-low .card-accent { background: #8e8e93; }
 .task-card.importance-high .card-accent { background: #ff9500; }

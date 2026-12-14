@@ -3,25 +3,18 @@ import { createPinia } from 'pinia'
 import {
   ElButton,
   ElContainer,
-  ElDatePicker,
-  ElDescriptions,
-  ElDescriptionsItem,
   ElDialog,
   ElEmpty,
   ElForm,
   ElFormItem,
   ElIcon,
   ElInput,
-  ElInputNumber,
   ElMain,
   ElOption,
   ElSelect,
-  ElSlider,
-  ElSwitch,
   ElTag,
 } from 'element-plus'
-import 'element-plus/dist/index.css'
-import 'element-plus/theme-chalk/dark/css-vars.css'
+import './styles/element-base.css'
 import './styles/motion.css'
 import './styles/knowledge.css'
 import './styles/mermaid.css'
@@ -39,21 +32,15 @@ const app = createApp(App)
 const elementComponents = {
   ElButton,
   ElContainer,
-  ElDatePicker,
-  ElDescriptions,
-  ElDescriptionsItem,
   ElDialog,
   ElEmpty,
   ElForm,
   ElFormItem,
   ElIcon,
   ElInput,
-  ElInputNumber,
   ElMain,
   ElOption,
   ElSelect,
-  ElSlider,
-  ElSwitch,
   ElTag,
 }
 for (const [name, component] of Object.entries(elementComponents)) {

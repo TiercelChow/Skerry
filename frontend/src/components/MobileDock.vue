@@ -173,13 +173,13 @@ onScopeDispose(() => observer?.disconnect())
 }
 .mobile-navigation.has-subnav { height: calc(var(--mobile-dock-height) + var(--mobile-sub-dock-height) + var(--dock-gap)); }
 .dock-glass {
-  border: 1px solid var(--border-glass);
+  border: 1px solid var(--glass-edge);
   /* The browser clamps the same pill contour to every live height and width. */
   border-radius: 999px;
-  background: color-mix(in srgb, var(--bg-glass-strong) 94%, transparent);
+  background: var(--glass-floating-fill);
   backdrop-filter: var(--glass-floating-filter);
   -webkit-backdrop-filter: var(--glass-floating-filter);
-  box-shadow: 0 8px 26px rgba(0, 0, 0, .1), var(--inset-highlight);
+  box-shadow: var(--glass-floating-shadow);
 }
 .mobile-dock {
   position: absolute;

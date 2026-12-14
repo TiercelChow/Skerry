@@ -35,15 +35,15 @@
 
     <!-- Collapse Toggle -->
     <div class="sidebar-footer">
-      <button class="collapse-btn theme-toggle" data-glass-action type="button" :aria-label="`切换主题，当前${themeName}`" :title="`切换主题，当前${themeName}`" @click="appStore.toggleTheme()">
-        <el-icon :size="18"><component :is="themeIcon" /></el-icon>
+      <button class="collapse-btn theme-toggle" type="button" :aria-label="`切换主题，当前${themeName}`" :title="`切换主题，当前${themeName}`" @click="appStore.toggleTheme()">
+        <el-icon :size="17"><component :is="themeIcon" /></el-icon>
         <span class="nav-label" :aria-hidden="isCollapsed ? true : undefined">外观 · {{ themeName }}</span>
       </button>
       <button class="collapse-btn" type="button" :aria-label="isCollapsed ? '展开导航' : '收起导航'" :aria-expanded="!isCollapsed" aria-controls="app-navigation" @click="appStore.toggleSidebar()">
         <el-icon :size="16">
           <component :is="isCollapsed ? Expand : Fold" />
         </el-icon>
-        <span class="nav-label" :aria-hidden="isCollapsed ? true : undefined">收起</span>
+        <span class="nav-label" :aria-hidden="isCollapsed ? true : undefined">收起侧栏</span>
       </button>
     </div>
   </div>
@@ -140,41 +140,41 @@ function isActive(path: string) {
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: var(--bg-glass);
+  background: var(--glass-structural-fill);
   backdrop-filter: var(--glass-structural-filter);
   -webkit-backdrop-filter: var(--glass-structural-filter);
-  border-right: 1px solid var(--border-glass);
-  box-shadow: inset -1px 0 0 var(--border-faint);
-  padding: 0 12px;
+  border-right: 1px solid var(--border-faint);
+  padding: 6px 12px 10px;
 }
 
 /* ── Logo ── */
 .logo-section {
-  height: 56px;
+  height: 54px;
   display: grid;
   grid-template-columns: var(--sidebar-icon-track) minmax(0, 1fr);
   align-items: center;
   padding: 0;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
   flex-shrink: 0;
 }
 
 .logo-mark {
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   display: block;
   justify-self: center;
   flex-shrink: 0;
   border-radius: 9px;
   object-fit: cover;
-  box-shadow: 0 5px 14px rgba(46, 43, 38, .14);
+  box-shadow: var(--shadow-sm);
 }
 
 .logo-name {
-  font-size: 15px;
-  font-weight: 600;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 680;
   color: var(--text-primary);
-  letter-spacing: var(--tracking-tight);
+  letter-spacing: -0.025em;
   white-space: nowrap;
 }
 
@@ -190,17 +190,17 @@ function isActive(path: string) {
 }
 
 .nav-group { display: flex; flex-direction: column; gap: 2px; }
-.nav-group + .nav-group { margin-top: 4px; }
+.nav-group + .nav-group { margin-top: 10px; }
 .nav-group-label {
   height: 22px;
   flex: none;
   display: flex;
   align-items: center;
-  padding: 4px 12px 2px;
+  padding: 2px 12px 2px;
   color: var(--text-faint);
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  font-weight: 650;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
@@ -209,13 +209,13 @@ function isActive(path: string) {
   inset-inline: 0;
   top: 0;
   z-index: 0;
-  border-radius: 12px;
-  background: var(--bg-glass);
-  border: 1px solid var(--border-subtle);
-  box-shadow: var(--shadow-sm), var(--inset-highlight);
+  border-radius: 11px;
+  background: var(--glass-selection-fill);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-selection-shadow);
   pointer-events: none;
-  transition: transform var(--motion-slow) var(--ease-spring-gentle),
-              height var(--motion-normal) var(--ease-spring-gentle),
+  transition: transform 320ms var(--ease-spring-gentle),
+              height 240ms var(--ease-spring-gentle),
               opacity var(--motion-fast) var(--ease-emphasized);
 }
 
@@ -223,42 +223,49 @@ function isActive(path: string) {
   display: grid;
   grid-template-columns: var(--sidebar-icon-track) minmax(0, 1fr);
   align-items: center;
-  min-height: 40px;
-  padding: 8px 0;
-  border-radius: 12px;
+  min-height: 38px;
+  padding: 7px 0;
+  border-radius: 10px;
   text-decoration: none;
   color: var(--text-muted);
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 13.5px;
+  font-weight: 520;
   cursor: pointer;
   position: relative;
   z-index: 1;
   transform-origin: calc(var(--sidebar-icon-track) / 2) 50%;
   transition: color var(--motion-fast) var(--ease-emphasized),
+              background-color var(--motion-fast) var(--ease-emphasized),
               transform var(--motion-instant) var(--ease-emphasized);
 }
 
 .nav-item:hover {
-  background: var(--bg-glass);
-  color: var(--text-secondary);
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 
 .nav-item.active {
   background: transparent;
   color: var(--text-primary);
-  font-weight: 650;
+  font-weight: 620;
 }
 
 .nav-icon {
   justify-self: center;
   flex-shrink: 0;
-  opacity: 0.85;
-  transition: opacity var(--motion-fast) var(--ease-emphasized);
+  opacity: 0.78;
+  transition: opacity var(--motion-fast) var(--ease-emphasized),
+              color var(--motion-fast) var(--ease-emphasized),
+              transform var(--motion-fast) var(--ease-spring-snappy);
 }
 
-.nav-item:hover .nav-icon,
+.nav-item:hover .nav-icon {
+  opacity: 1;
+}
+
 .nav-item.active .nav-icon {
   opacity: 1;
+  color: var(--accent);
 }
 
 .nav-label {
@@ -272,7 +279,10 @@ function isActive(path: string) {
 /* ── Footer ── */
 .sidebar-footer {
   border-top: 1px solid var(--border-faint);
-  padding: 12px 0;
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   flex-shrink: 0;
 }
 
@@ -280,14 +290,15 @@ function isActive(path: string) {
   display: grid;
   grid-template-columns: var(--sidebar-icon-track) minmax(0, 1fr);
   align-items: center;
-  min-height: 44px;
+  min-height: 38px;
   width: 100%;
-  padding: 8px 0;
+  padding: 7px 0;
   border: none;
-  border-radius: 12px;
+  border-radius: 10px;
   background: transparent;
-  color: var(--text-faint);
+  color: var(--text-muted);
   font-size: 13px;
+  font-weight: 500;
   text-align: left;
   cursor: pointer;
   transform-origin: calc(var(--sidebar-icon-track) / 2) 50%;
@@ -299,13 +310,14 @@ function isActive(path: string) {
 .collapse-btn > .el-icon { justify-self: center; }
 
 .collapse-btn:hover {
-  background: var(--bg-glass);
-  color: var(--text-tertiary);
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 
 /* Keep grid participants mounted: label fading never re-centers the icons. */
 @media (min-width: 769px) {
   .sidebar.collapsed .nav-group-label { height: 0; padding-block: 0; }
+  .sidebar.collapsed .nav-group + .nav-group { margin-top: 4px; }
   .logo-name, .nav-label, .nav-group-label {
     transition: opacity var(--motion-fast) var(--ease-emphasized),
                 visibility 0s;
@@ -322,6 +334,6 @@ function isActive(path: string) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .logo-name, .nav-label, .nav-group-label { transition-delay: 0s; }
+  .logo-name, .nav-label, .nav-group-label, .nav-active-indicator { transition: none; }
 }
 </style>

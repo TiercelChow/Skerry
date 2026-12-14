@@ -51,7 +51,15 @@
 <script setup lang="ts">
 import { ref, watch, nextTick, onMounted, computed } from 'vue'
 import { Document, Close, Loading, FullScreen, Picture, WarningFilled } from '@element-plus/icons-vue'
-import hljs from 'highlight.js/lib/common'
+import type { HLJSApi } from 'highlight.js'
+let hljsInstance: HLJSApi | null = null
+async function getHljs(): Promise<HLJSApi> {
+  if (!hljsInstance) {
+    const mod = await import('highlight.js/lib/common')
+    hljsInstance = mod.default
+  }
+  return hljsInstance
+}
 import {
   statLocalPath, listLocalDir, readLocalFile,
   type DirEntry, type PathStat,
@@ -186,7 +194,7 @@ async function load() {
   if (kind.value === 'md' && mdRef.value) {
     await enhance(mdRef.value)
   } else if (kind.value === 'code' && codeRef.value) {
-    try { hljs.highlightElement(codeRef.value) } catch (e) { console.warn(e) }
+    try { (await getHljs()).highlightElement(codeRef.value) } catch (e) { console.warn(e) }
   }
   await scrollToAnchor()
 }

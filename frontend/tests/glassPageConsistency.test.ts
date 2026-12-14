@@ -10,21 +10,26 @@ test('all search families share one material and geometry, with no separate Read
     const searches = template.match(/<[^>]*data-glass="search"[^>]*>/g) || []
     assert.equal(searches.length, count, file)
     for (const search of searches) {
-      assert.match(search, /data-glass-rim/)
-      assert.doesNotMatch(search, /v-glass-lens/, 'same surface as the reference searches, not a second optic')
+      assert.doesNotMatch(search, /v-glass-lens/)
     }
   }
   const controls = await source('styles/controls.css')
-  assert.match(controls, /\[data-glass="search"\]\s*\{[^}]*height:\s*44px/)
-  assert.match(controls, /\[data-glass="search"\]\s*\{[^}]*border-radius:\s*14px/)
+  assert.match(controls, /\[data-glass="search"\]\s*\{[^}]*height:\s*40px/)
+  assert.match(controls, /\[data-glass="search"\]\s*\{[^}]*border-radius:\s*var\(--radius-control\)/)
 })
 
-test('main content cards share the unchanged My Tasks structural material', async () => {
-  const css = await source('styles/materials.css')
-  assert.match(css, /\[data-glass="card"\][^{}]*\[data-glass="structural"\][^{]*\{[^}]*--material-fill:\s*var\(--glass-structural-fill\)/)
-  const block = css.match(/\[data-glass="card"\][^{}]*\[data-glass="structural"\][^{]*\{([^}]+)\}/)?.[1] || ''
-  for (const property of ['--material-sheen', '--material-filter', '--material-shadow', '--material-border']) assert.ok(block.includes(property), property)
-  assert.doesNotMatch(css, /--glass-dashboard-fill/)
+test('main content cards use luminous satin liquid glass while all page headers stay flush-left', async () => {
+  const [css, home, repo, knowledge] = await Promise.all([
+    source('styles/materials.css'),
+    source('views/Home.vue'),
+    source('views/CodeRepo.vue'),
+    source('styles/knowledge.css'),
+  ])
+  assert.match(css, /\[data-glass="card"\][\s\S]*?--material-fill:\s*var\(--glass-content-fill\)/)
+  assert.match(css, /\[data-glass="card"\][\s\S]*?--material-filter:\s*var\(--glass-content-filter\)/)
+  assert.doesNotMatch(home, /\.home-page\s*\{[^}]*margin-inline:\s*auto/)
+  assert.doesNotMatch(repo, /\.code-repo-page\s*\{[^}]*margin-inline:\s*auto/)
+  assert.doesNotMatch(knowledge, /\.knowledge-page\s*\{[^}]*margin-inline:\s*auto/)
 })
 
 test('each product page explicitly marks its principal content surfaces', async () => {
@@ -50,15 +55,13 @@ test('each product page explicitly marks its principal content surfaces', async 
 test('native configuration uses one content surface per section', async () => {
   const settings = await source('views/knowledge/WikiSettings.vue')
   assert.equal((settings.match(/class="settings-card knowledge-surface" data-glass="card"/g) || []).length, 3)
-  const css = await source('styles/materials.css')
-  assert.match(css, /\[data-glass="card"\] \[data-glass="card"\][^{]*\{[^}]*--material-filter:\s*none/)
 })
 
 test('workbench messages avoid Reader page padding and the composer shares floating glass', async () => {
   const markdown = await source('components/workbench/WorkbenchMarkdown.vue')
   assert.doesNotMatch(markdown.split('<script')[0], /\bmarkdown-body\b/)
   const composer = await source('components/workbench/WorkbenchComposer.vue')
-  assert.match(composer, /<form class="workbench-composer knowledge-surface"[^>]*data-glass="floating"[^>]*data-glass-rim/)
+  assert.match(composer, /<form class="workbench-composer knowledge-surface"[^>]*data-glass="floating"/)
   const styles = await source('components/workbench/workbench.css')
   assert.doesNotMatch(styles, /\.workbench-composer\b[^{]*\{[^}]*--material-fill:/)
 })

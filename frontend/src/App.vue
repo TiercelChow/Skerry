@@ -17,7 +17,7 @@
       <aside
         v-if="!isMobile"
         class="app-aside"
-        :style="{ width: isCollapsed ? '72px' : '230px' }"
+        :style="{ width: isCollapsed ? '72px' : '232px' }"
       >
         <Sidebar />
       </aside>
@@ -55,12 +55,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch, onMounted, onUnmounted } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from './stores/app'
 import SkerryBackdrop from './components/SkerryBackdrop.vue'
 import Sidebar from './components/Sidebar.vue'
-import KnowledgeAgent from './views/knowledge/KnowledgeAgent.vue'
+const KnowledgeAgent = defineAsyncComponent(() => import('./views/knowledge/KnowledgeAgent.vue'))
 import MobileDock from './components/MobileDock.vue'
 import { shouldLockMobileReaderOuterScroll, shouldLockMobileTaskOuterScroll } from './utils/mobileLayoutPolicy'
 import { getMobileNavSection, getMobileRouteRedirect, isMobileFocusRoute } from './utils/mobileNavigationPolicy'
@@ -199,52 +199,42 @@ code, pre, .code-block { font-family: var(--font-mono); }
 .page-header {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 24px;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 22px;
   flex-shrink: 0;
 }
 .page-title {
-  font-size: 22px;
-  font-weight: 650;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
   line-height: var(--leading-tight);
   color: var(--text-primary);
-  letter-spacing: var(--tracking-tight);
+  letter-spacing: -0.028em;
   margin: 0;
 }
 .page-subtitle {
   margin: 4px 0 0;
-  color: var(--text-faint);
-  font-size: 14px;
-  letter-spacing: var(--tracking-wide);
+  color: var(--text-muted);
+  font-size: 13.5px;
+  letter-spacing: var(--tracking-normal);
 }
-.header-actions { display: flex; gap: 8px; flex-shrink: 0; }
-
-/* Header action buttons share one glass treatment on every view (Tasks' 新建任务
-   set the bar): 42px tap size, 13px radius, glass fill, accent fill for primary
-   actions. Colors ride Element Plus's button vars so hover/active/loading stay
-   native; only radius/weight need !important to beat the global .el-button rules
-   below. Placed before the mobile and dark blocks so those can still override:
-   mobile raises the tap size to 44px, dark steers its own glass palette. */
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
 .header-actions .el-button {
-  --el-button-bg-color: var(--bg-glass);
-  --el-button-text-color: var(--text-primary);
-  --el-button-border-color: var(--border-subtle);
-  --el-button-hover-bg-color: var(--bg-glass-strong);
-  --el-button-hover-text-color: var(--text-primary);
-  --el-button-hover-border-color: var(--border-subtle);
-  --el-button-active-bg-color: var(--bg-glass-strong);
-  --el-button-active-text-color: var(--text-primary);
-  --el-button-active-border-color: var(--border-subtle);
-  min-height: 42px;
-  padding: 0 15px;
-  border-radius: 13px !important;
-  box-shadow: var(--shadow-sm), var(--inset-highlight);
-  font-weight: 580 !important;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: var(--radius-control) !important;
+  font-weight: 560 !important;
 }
-.header-actions .el-button--primary {
-  --el-button-text-color: var(--text-primary);
-  --el-button-hover-text-color: var(--text-primary);
-  --el-button-active-text-color: var(--text-primary);
+.header-actions .el-button[data-icon-only] {
+  width: 38px;
+  min-width: 38px;
+  padding: 0 !important;
 }
 
 /* ── Task attribute pills (shared by Tasks view + subtask drawer) ── */
@@ -273,14 +263,14 @@ code, pre, .code-block { font-family: var(--font-mono); }
 .task-pill.type-audit { background: color-mix(in srgb, var(--text-primary) 6%, transparent); color: var(--text-secondary); }
 
 /* ── Scrollbar ── */
-::-webkit-scrollbar { width: 5px; }
+::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
-  background: rgba(0, 0, 0, 0.08);
-  border-radius: 3px;
+  background: color-mix(in srgb, var(--text-primary) 14%, transparent);
+  border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(0, 0, 0, 0.15);
+  background: color-mix(in srgb, var(--text-primary) 24%, transparent);
 }
 
 /* Mobile scroll planes: a desktop track must not consume one side of the page
@@ -310,25 +300,22 @@ code, pre, .code-block { font-family: var(--font-mono); }
 
 /* ── Element Plus overrides ── */
 .el-card {
-  border-radius: 20px !important;
+  border-radius: var(--radius-content) !important;
   transition: box-shadow var(--motion-fast) var(--ease-emphasized),
-              transform var(--motion-fast) var(--ease-emphasized) !important;
+              border-color var(--motion-fast) var(--ease-emphasized) !important;
 }
 .el-card:hover {
-  box-shadow:
-    0 4px 16px rgba(0, 0, 0, 0.06),
-    var(--inset-highlight) !important;
+  box-shadow: var(--shadow-md) !important;
 }
 
 .el-tag {
-  border-radius: 10px !important;
-  font-weight: 500 !important;
+  border-radius: var(--radius-xs) !important;
+  font-weight: 550 !important;
 }
 
 .el-button {
-  border-radius: 10px !important;
-  font-weight: 500 !important;
-  transform: translateZ(0);
+  border-radius: var(--radius-control) !important;
+  font-weight: 560 !important;
 }
 
 /* Mobile: buttons should be bigger and easier to tap. */
@@ -361,38 +348,26 @@ code, pre, .code-block { font-family: var(--font-mono); }
   .el-input-number,
   .el-date-editor {
     min-height: var(--tap-target) !important;
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
   }
-
-  .el-card,
-  .stat-card, .module-card, .status-card, .tool-card,
-  .stat-chip, .result-card, .recent-card,
-  .repo-card {
-    background: color-mix(in srgb, var(--bg-glass-strong) 88%, var(--bg-base)) !important;
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-  }
-
 }
 
 .el-empty__description p {
   color: var(--text-faint);
 }
 
-/* el-message glass styling (global — must be in App.vue, not per-view, so it loads on all routes) */
+/* el-message frosted toast styling */
 .el-message {
-  border-radius: 16px !important;
-  border: 1px solid var(--border-glass) !important;
-  background: var(--bg-glass-strong) !important;
+  border-radius: 14px !important;
+  border: 1px solid var(--glass-panel-edge) !important;
+  background: var(--glass-panel-fill) !important;
   backdrop-filter: var(--glass-panel-filter) !important;
   -webkit-backdrop-filter: var(--glass-panel-filter) !important;
-  box-shadow: var(--shadow-lg), var(--shadow-sm), var(--inset-highlight) !important;
-  padding: 14px 22px !important;
+  box-shadow: var(--glass-panel-shadow) !important;
+  padding: 12px 20px !important;
 }
 .el-message .el-message__content {
-  font-size: 14px !important;
-  font-weight: 500 !important;
+  font-size: 13.5px !important;
+  font-weight: 550 !important;
   color: var(--text-primary) !important;
 }
 

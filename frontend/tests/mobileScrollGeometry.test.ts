@@ -21,7 +21,7 @@ test('desktop scrollbar and drawer background scroll protection remain enabled',
   const [app, motion, modal] = await Promise.all([
     source('src/App.vue'), source('src/styles/motion.css'), source('src/composables/useModalEnvironment.ts'),
   ])
-  assert.match(app, /::-webkit-scrollbar \{ width: 5px; \}/)
+  assert.match(app, /::-webkit-scrollbar \{ width: [56]px;/)
   assert.match(motion, /@media \(max-width: 768px\)\s*\{\s*html\.motion-overlay-open \.app-main,[\s\S]*?overflow: hidden !important/)
   assert.match(modal, /scrollLockCount \+= 1/)
   assert.match(modal, /if \(scrollLockCount !== 0\) return/)

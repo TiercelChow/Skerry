@@ -32,7 +32,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElInputNumber, ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import UiAction from '@/components/motion/UiAction'
 import { getTimelineStorage, importTimelineImages, clearTimelineImageCache, saveConfig } from '@/api'

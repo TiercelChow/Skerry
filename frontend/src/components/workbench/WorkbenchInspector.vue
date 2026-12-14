@@ -9,7 +9,11 @@
         <h2>资料与成果</h2>
         <UiAction :icon="Close" label="关闭资料与成果面板" @click="emit('close')" />
       </header>
-      <nav class="inspector-tabs" aria-label="资料与成果分区"><button type="button" :class="{ active: tab === 'sources' }" :aria-pressed="tab === 'sources'" @click="emit('update:tab', 'sources')">资料与引用<span v-if="sources.length">{{ sources.length }}</span></button><button type="button" :class="{ active: tab === 'artifacts' }" :aria-pressed="tab === 'artifacts'" @click="emit('update:tab', 'artifacts')">成果文件<span v-if="artifacts.length">{{ artifacts.length }}</span></button></nav>
+      <nav ref="tabsRef" class="inspector-tabs" aria-label="资料与成果分区">
+        <span class="inspector-tab-indicator sliding-indicator" aria-hidden="true" :style="tabIndicatorStyle"></span>
+        <button type="button" :class="{ active: tab === 'sources' }" :aria-pressed="tab === 'sources'" @click="emit('update:tab', 'sources')">资料与引用<span v-if="sources.length">{{ sources.length }}</span></button>
+        <button type="button" :class="{ active: tab === 'artifacts' }" :aria-pressed="tab === 'artifacts'" @click="emit('update:tab', 'artifacts')">成果文件<span v-if="artifacts.length">{{ artifacts.length }}</span></button>
+      </nav>
       <div ref="inspectorBody" class="inspector-body">
         <template v-if="tab === 'sources'">
           <template v-if="selectedCitation">
@@ -72,6 +76,7 @@ import MotionDrawer from '@/components/motion/MotionDrawer.vue'
 import UiAction from '@/components/motion/UiAction'
 import WorkbenchMarkdown from './WorkbenchMarkdown.vue'
 import { artifactPreviewKind, citationCaption, safeWorkbenchHref, type ArtifactPreviewKind } from './reading'
+import { useSlidingIndicator } from '@/composables/useSlidingIndicator'
 
 const WorkbenchPdfPreview = defineAsyncComponent(() => import('./WorkbenchPdfPreview.vue'))
 const props = defineProps<{ open: boolean; docked: boolean; tab: 'sources' | 'artifacts'; artifacts: WorkbenchArtifact[]; citations: WorkbenchCitation[]; selectedArtifact?: WorkbenchArtifact | null; selectedCitation?: WorkbenchCitation | null }>()
@@ -90,6 +95,8 @@ const text = ref('')
 const version = ref('')
 const kind = ref<ArtifactPreviewKind>('unsupported')
 const inspectorBody = ref<HTMLElement | null>(null)
+const tabsRef = ref<HTMLElement | null>(null)
+const { style: tabIndicatorStyle } = useSlidingIndicator(tabsRef, () => props.tab)
 const sources = computed(() => [...new Map(props.citations.map(c => [c.id, c])).values()])
 const otherSources = computed(() => sources.value.filter(c => c.id !== props.selectedCitation?.id))
 watch([() => props.tab, () => props.selectedCitation?.id], () => {
@@ -176,13 +183,13 @@ watch(() => [props.open, props.tab, props.selectedArtifact?.id], () => {
 onBeforeUnmount(() => { request += 1; actionRequest += 1; cancellation?.abort(); clearPreview(); for (const url of downloads) URL.revokeObjectURL(url); downloads.clear() })
 </script>
 <style scoped>
-.inspector-dock { flex:0 0 370px; min-width:0; border-left:1px solid var(--border-subtle); }
+.inspector-dock { flex:0 0 370px; min-width:0; border-left:1px solid var(--border-faint); background:var(--surface-card); }
 :global(.motion-drawer__panel.is-right:has(> .workbench-inspector)) { width:min(92vw, 420px); }
 .workbench-inspector { min-width:0; height:100%; display:flex; flex-direction:column; }
 .inspector-heading { flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 14px 4px 18px; }
 .inspector-heading h2 { font-size:16px; font-weight:650; }
 .inspector-dock .inspector-heading h2 { font-size:14px; }
-.inspector-tabs { flex: none; display: flex; gap: 20px; padding: 0 18px; border-bottom: 1px solid var(--border-subtle); }.inspector-tabs button { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 0; border: 0; background: none; color: var(--text-muted); font: inherit; font-size: 13px; cursor: pointer; }.inspector-tabs button.active { color: var(--text-primary); font-weight: 600; }.inspector-tabs button.active::after { content: ''; position: absolute; bottom: -1px; left: 0; right: 0; height: 2px; border-radius: 2px; background: var(--accent); }.inspector-tabs span { color: var(--text-faint); font-size: 10px; }
+.inspector-tabs { position:relative; flex: none; display: flex; gap: 20px; padding: 0 18px; border-bottom: 1px solid var(--border-faint); }.inspector-tab-indicator { bottom: -1px; left: 0; height: 2px; border-radius: 2px; background: var(--accent); }.inspector-tabs button { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 8px 0; border: 0; background: none; color: var(--text-muted); font: inherit; font-size: 13px; cursor: pointer; }.inspector-tabs button.active { color: var(--text-primary); font-weight: 620; }.inspector-tabs span { color: var(--text-faint); font-size: 10px; }
 .inspector-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 18px max(14px, var(--safe-bottom)); overscroll-behavior: contain; }.inspector-body h3 { font-size: 13px; font-weight: 600; }.citation-heading { display: flex; align-items: flex-start; gap: 8px; }.citation-heading .el-icon { margin-top: 2px; color: var(--text-muted); flex: none; }.citation-heading h3 { overflow-wrap: anywhere; line-height: 1.6; }
 .source-path,.artifact-heading p { font: 11px/1.7 var(--font-mono); color: var(--text-muted); overflow-wrap: anywhere; margin-top: 8px; }.citation-coordinates { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; margin-top: 14px; font-size: 11px; color: var(--text-muted); }.citation-coordinates dt { color: var(--text-faint); }.citation-coordinates dd { margin: 0; overflow-wrap: anywhere; }
 .citation-excerpt { margin-top: 14px; padding-left: 12px; border-left: 2px solid var(--accent-border); }.citation-excerpt > span { display: block; margin-bottom: 10px; font-size: 11px; color: var(--text-muted); }.citation-excerpt :deep(.workbench-markdown) { font-size: 13px; }

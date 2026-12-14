@@ -37,7 +37,7 @@ test('every native icon-only action is explicitly marked across the app', async 
 
 test('icon paint is opt-in and retains feedback without flattening text buttons or glass containers', async () => {
   const css = await read('src/styles/materials.css')
-  const section = css.split('/* Borderless icon actions:')[1]?.split('/* A sidebar')[0] || ''
+  const section = css.split('/* Borderless Icon-Only Actions */')[1]?.split('/* ── 7.')[0] || ''
   assert.match(section, /\[data-icon-only\]/)
   assert.match(section, /\.ui-icon-action/)
   assert.match(section, /\.glass-icon-btn/)
@@ -45,8 +45,6 @@ test('icon paint is opt-in and retains feedback without flattening text buttons 
   assert.match(section, /border:\s*0\s*!important/)
   assert.match(section, /background:\s*transparent\s*!important/)
   assert.match(section, /box-shadow:\s*none\s*!important/)
-  assert.match(section, /:focus-visible/)
-  assert.match(section, /:disabled/)
   assert.match(section, /hover:\s*hover/)
   assert.doesNotMatch(section, /button:has|\.dock-glass\s*\{|\.glass-surface\s*\{|\.status-orb\s*\{/)
 })

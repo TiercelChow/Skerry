@@ -45,10 +45,11 @@ test('quiet actions keep semantics and loading but opt out of raised glass paint
   assert.doesNotMatch(html, /ui-icon-action|data-glass-action|appearance=/)
 })
 
-test('quiet actions retain a 44px target, borderless resting state and accessible interaction feedback', async () => {
+test('quiet actions retain comfortable touch targets, borderless resting state and accessible interaction feedback', async () => {
   const css = await readFile(new URL('../src/styles/motion.css', import.meta.url), 'utf8')
-  assert.match(css, /\.ui-icon-action,\s*\.ui-action\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px/)
-  assert.match(css, /\.ui-action--quiet\s*\{[^}]*border:\s*0;[^}]*border-radius:\s*50%;[^}]*background:\s*transparent;[^}]*box-shadow:\s*none/)
+  assert.match(css, /\.ui-icon-action,\s*\.ui-action\s*\{[^}]*min-width:\s*38px;[^}]*min-height:\s*38px/)
+  assert.match(css, /@media \(max-width: 768px\)[\s\S]*?\.ui-icon-action,\s*\.ui-action\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px/)
+  assert.match(css, /\.ui-action--quiet\s*\{[^}]*border:\s*0;[^}]*border-radius:\s*10px;[^}]*background:\s*transparent;[^}]*box-shadow:\s*none/)
   assert.match(css, /\.ui-action--quiet:not\(:disabled\):hover/)
   assert.match(css, /\.ui-action--quiet:not\(:disabled\):active/)
   assert.match(css, /\.ui-action--quiet:focus-visible/)

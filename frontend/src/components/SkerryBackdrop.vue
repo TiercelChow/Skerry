@@ -23,11 +23,11 @@
   position: absolute;
   bottom: 0;
   right: 0;
-  width: min(76vw, 101vh, 1472px);
+  width: min(72vw, 96vh, 1380px);
   height: auto;
   color: #243354;
-  opacity: .095;
-  mask-image: linear-gradient(to right, transparent, #000 52%);
+  opacity: .13;
+  mask-image: linear-gradient(to right, transparent 6%, #000 58%);
   pointer-events: none;
   user-select: none;
 }
@@ -37,7 +37,7 @@
   --tide: #195868;
   --deep: #385e9d;
   --foam: var(--bg-base);
-  opacity: .12;
+  opacity: .17;
 }
 :root[data-theme="eye-care"] .skerry-backdrop {
   color: #284637;
@@ -45,6 +45,7 @@
   --tide: #94b695;
   --deep: #567d6d;
   --foam: #f4ffec;
+  opacity: .13;
 }
 @media (max-width: 768px) {
   /* Extend the water under the dock without stretching the reef. */

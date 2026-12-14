@@ -1,126 +1,204 @@
-/* Palette and geometry have one owner. Materials consume these tokens;
-   pages choose layout, never another text or control palette. */
+/* Skerry Design Tokens — Single source of truth for palette, typography,
+   spacing, elevation, and radius across Light, Dark, and Eye-Care themes. */
 :root {
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
-  --mobile-header-height: 56px;
-  --mobile-dock-height: 62px;
-  --mobile-sub-dock-height: 50px;
+
+  /* Shell & Mobile Geometry */
+  --sidebar-width: 232px;
+  --sidebar-collapsed-width: 72px;
+  --page-max-width: 1200px;
+  --page-gutter: clamp(20px, 3vw, 36px);
+  --mobile-header-height: 54px;
+  --mobile-dock-height: 60px;
+  --mobile-sub-dock-height: 48px;
   --mobile-navigation-height: var(--mobile-dock-height);
   --mobile-page-action-size: 56px;
   --mobile-page-action-gap: 12px;
   --mobile-page-action-clearance: calc(var(--mobile-page-action-size) + var(--mobile-page-action-gap));
   --tap-target: 44px;
-  --page-gutter: clamp(20px, 3vw, 32px);
-  --radius-control: 12px;
-  --radius-content: 20px;
-  --radius-panel: 26px;
-  --control-height: 40px;
-  --font-ui: 15px;
-  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
-  --font-mono: 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
-  --tracking-tight: -0.02em;
-  --tracking-normal: 0;
-  --tracking-wide: 0.01em;
-  --leading-tight: 1.25;
+
+  /* Unified Radius Scale */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-control: 11px;
+  --radius-md: 14px;
+  --radius-content: 18px;
+  --radius-lg: 18px;
+  --radius-panel: 22px;
+  --radius-pill: 999px;
+  --control-height: 38px;
+
+  /* Typography (Apple Design §15: optical sizing, size-specific tracking & leading) */
+  --font-ui: 14.5px;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Segoe UI', sans-serif;
+  --font-mono: 'SF Mono', ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace;
+  --tracking-tight: -0.022em;
+  --tracking-normal: -0.004em;
+  --tracking-wide: 0.012em;
+  --leading-tight: 1.22;
   --leading-normal: 1.5;
-  --leading-relaxed: 1.75;
-  --space-1: .25rem;
-  --space-2: .5rem;
-  --space-3: .75rem;
+  --leading-relaxed: 1.72;
+
+  /* Spacing Scale */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
   --space-4: 1rem;
+  --space-5: 1.25rem;
   --space-6: 1.5rem;
   --space-8: 2rem;
-  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
-  --ease-out: cubic-bezier(0.32, 0.72, 0, 1);
-  --ease-spring: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --ease-ios: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+
+  /* Motion Easing Aliases */
+  --ease-standard: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.2, 0.9, 0.24, 1);
+  --ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
   --duration-fast: var(--motion-fast);
   --duration-normal: var(--motion-normal);
   --duration-slow: var(--motion-slow);
+
+  /* Semantic Status Aliases */
   --success: var(--glass-success-label);
   --warning: var(--glass-warning-label);
   --danger: var(--glass-danger-label);
 }
-:root, :root[data-theme="light"] {
+
+/* ── Light Theme: Luminous Porcelain Sky Canvas for Liquid Glass ── */
+:root,
+:root[data-theme="light"] {
   color-scheme: light;
-  --bg-base: #e9edf2;
-  --bg-hover: rgba(255, 255, 255, .48);
-  --border-faint: rgba(39, 52, 73, .08);
-  --text-primary: #172033;
-  --text-secondary: #323e51;
-  --text-tertiary: #4c586a;
-  --text-muted: #586578;
-  --text-faint: #5d697a;
-  --accent: #5558d8;
+  --bg-base: #eef1f7;
+  --bg-canvas:
+    radial-gradient(62% 58% at 10% 8%, rgba(92, 114, 245, 0.14), transparent 68%),
+    radial-gradient(56% 52% at 88% 14%, rgba(56, 189, 248, 0.11), transparent 65%),
+    radial-gradient(52% 48% at 24% 92%, rgba(167, 139, 250, 0.09), transparent 66%),
+    linear-gradient(160deg, #f3f5fb 0%, #eaedf5 52%, #eef3f7 100%);
+  --surface-card: rgba(255, 255, 255, 0.64);
+  --surface-subtle: rgba(17, 24, 39, 0.045);
+  --surface-elevated: #ffffff;
+  --bg-hover: rgba(17, 24, 39, 0.045);
+  --bg-active: rgba(17, 24, 39, 0.08);
+  --border-faint: rgba(17, 24, 39, 0.065);
+  --border-subtle: rgba(17, 24, 39, 0.11);
+  --border-strong: rgba(17, 24, 39, 0.18);
+  --text-primary: #111827;
+  --text-secondary: #374151;
+  --text-tertiary: #4b5563;
+  --text-muted: #525c6a;
+  --text-faint: #5e6877;
+  --accent: #4355e8;
+  --accent-hover: #3547db;
+  --accent-active: #2b3bc4;
   --accent-contrast: #ffffff;
-  --accent-light: rgba(85, 88, 216, .10);
-  --accent-border: rgba(85, 88, 216, .36);
-  --code-bg: rgba(24, 32, 51, .06);
-  --code-inline-color: #a1269d;
-  --code-block-bg: #1e2330;
-  --code-block-text: #d4dded;
-  --reader-bookmark-ink: #a44118;
-  --reader-bookmark-on-ink: #fff7f1;
-  --shadow-sm: 0 1px 3px rgba(31, 44, 66, .055);
-  --shadow-md: 0 3px 12px rgba(31, 44, 66, .065);
-  --shadow-lg: 0 16px 42px rgba(31, 44, 66, .14);
+  --accent-light: rgba(67, 85, 232, 0.09);
+  --accent-border: rgba(67, 85, 232, 0.34);
+  --code-bg: rgba(17, 24, 39, 0.055);
+  --code-inline-color: #9b268e;
+  --code-block-bg: #181c26;
+  --code-block-text: #d8e1f0;
+  --reader-bookmark-ink: #b24518;
+  --reader-bookmark-on-ink: #fff8f3;
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.025);
+  --shadow-md: 0 6px 20px -4px rgba(15, 23, 42, 0.07), 0 2px 6px -1px rgba(15, 23, 42, 0.04);
+  --shadow-lg: 0 22px 48px -10px rgba(15, 23, 42, 0.15), 0 6px 16px -4px rgba(15, 23, 42, 0.07);
 }
+
+/* ── Dark Theme: Deep Obsidian Luminosity for Liquid Glass ── */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg-base: #0c1018;
-  --bg-hover: rgba(255, 255, 255, .065);
-  --border-faint: rgba(225, 233, 247, .08);
-  --text-primary: #f3f6fc;
-  --text-secondary: #d5ddeb;
-  --text-tertiary: #bac4d5;
-  --text-muted: #a2abbc;
-  --text-faint: #8e9aaf;
-  --accent: #a3a6ff;
-  --accent-contrast: #111827;
-  --accent-light: rgba(163, 166, 255, .12);
-  --accent-border: rgba(163, 166, 255, .38);
-  --code-bg: rgba(255, 255, 255, .065);
-  --code-inline-color: #ef9bdd;
-  --code-block-bg: #10151f;
-  --code-block-text: #d5ddeb;
-  --reader-bookmark-ink: #ffac43;
-  --reader-bookmark-on-ink: #21160b;
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, .18);
-  --shadow-md: 0 4px 14px rgba(0, 0, 0, .18);
-  --shadow-lg: 0 18px 44px rgba(0, 0, 0, .34);
+  --bg-base: #0d1018;
+  --bg-canvas:
+    radial-gradient(60% 56% at 12% 10%, rgba(105, 122, 255, 0.17), transparent 68%),
+    radial-gradient(54% 50% at 86% 18%, rgba(34, 184, 207, 0.11), transparent 64%),
+    radial-gradient(50% 46% at 26% 92%, rgba(139, 92, 246, 0.10), transparent 66%),
+    linear-gradient(160deg, #0d1018 0%, #101420 55%, #0c1019 100%);
+  --surface-card: rgba(28, 33, 46, 0.58);
+  --surface-subtle: rgba(255, 255, 255, 0.055);
+  --surface-elevated: #232834;
+  --bg-hover: rgba(255, 255, 255, 0.055);
+  --bg-active: rgba(255, 255, 255, 0.095);
+  --border-faint: rgba(255, 255, 255, 0.065);
+  --border-subtle: rgba(255, 255, 255, 0.11);
+  --border-strong: rgba(255, 255, 255, 0.18);
+  --text-primary: #f3f5f9;
+  --text-secondary: #d4dbe8;
+  --text-tertiary: #b7c1d2;
+  --text-muted: #9aa5b8;
+  --text-faint: #8995aa;
+  --accent: #7f8eff;
+  --accent-hover: #93a0ff;
+  --accent-active: #6d7df7;
+  --accent-contrast: #0f1220;
+  --accent-light: rgba(127, 142, 255, 0.14);
+  --accent-border: rgba(127, 142, 255, 0.42);
+  --code-bg: rgba(255, 255, 255, 0.07);
+  --code-inline-color: #f09ee0;
+  --code-block-bg: #11151e;
+  --code-block-text: #d8e1f0;
+  --reader-bookmark-ink: #ffad47;
+  --reader-bookmark-on-ink: #22160a;
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.22);
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.24);
+  --shadow-md: 0 8px 24px -4px rgba(0, 0, 0, 0.36);
+  --shadow-lg: 0 24px 52px -8px rgba(0, 0, 0, 0.56);
 }
+
+/* ── Eye-Care Theme: Sunlit Botanical Sage Mist for Liquid Glass ── */
 :root[data-theme="eye-care"] {
   color-scheme: light;
-  --bg-base: #d8e0d0;
-  --bg-hover: rgba(249, 255, 241, .38);
-  --border-faint: rgba(41, 65, 35, .10);
-  --text-primary: #1b3020;
-  --text-secondary: #2d4230;
-  --text-tertiary: #3e543b;
-  --text-muted: #495d43;
-  --text-faint: #51644e;
-  --accent: #276b43;
+  --bg-base: #e2ead9;
+  --bg-canvas:
+    radial-gradient(60% 56% at 12% 10%, rgba(64, 150, 102, 0.13), transparent 68%),
+    radial-gradient(54% 50% at 86% 14%, rgba(217, 198, 130, 0.15), transparent 64%),
+    radial-gradient(50% 46% at 24% 92%, rgba(72, 148, 120, 0.10), transparent 66%),
+    linear-gradient(160deg, #e7efe0 0%, #dfe8d6 55%, #e5ede0 100%);
+  --surface-card: rgba(247, 251, 241, 0.66);
+  --surface-subtle: rgba(26, 46, 31, 0.055);
+  --surface-elevated: #f6f8f2;
+  --bg-hover: rgba(26, 46, 31, 0.05);
+  --bg-active: rgba(26, 46, 31, 0.09);
+  --border-faint: rgba(26, 46, 31, 0.075);
+  --border-subtle: rgba(26, 46, 31, 0.13);
+  --border-strong: rgba(26, 46, 31, 0.21);
+  --text-primary: #1a2e1f;
+  --text-secondary: #2e4433;
+  --text-tertiary: #3f5744;
+  --text-muted: #4b614f;
+  --text-faint: #556a59;
+  --accent: #246a45;
+  --accent-hover: #1d5939;
+  --accent-active: #16482d;
   --accent-contrast: #ffffff;
-  --accent-light: rgba(39, 107, 67, .10);
-  --accent-border: rgba(39, 107, 67, .36);
-  --code-bg: rgba(28, 53, 24, .08);
-  --code-inline-color: #265e31;
-  --code-block-bg: #1b2a1b;
-  --code-block-text: #c5dcc0;
-  --reader-bookmark-ink: #79405f;
-  --reader-bookmark-on-ink: #fff4fb;
-  --shadow-sm: 0 1px 3px rgba(40, 59, 34, .055);
-  --shadow-md: 0 3px 12px rgba(40, 59, 34, .065);
-  --shadow-lg: 0 16px 42px rgba(40, 59, 34, .14);
+  --accent-light: rgba(36, 106, 69, 0.10);
+  --accent-border: rgba(36, 106, 69, 0.38);
+  --code-bg: rgba(26, 46, 31, 0.075);
+  --code-inline-color: #255f35;
+  --code-block-bg: #1c291e;
+  --code-block-text: #cbe0c6;
+  --reader-bookmark-ink: #7d3f61;
+  --reader-bookmark-on-ink: #fff5fb;
+  --shadow-xs: 0 1px 2px rgba(26, 46, 31, 0.045);
+  --shadow-sm: 0 1px 3px rgba(26, 46, 31, 0.06), 0 1px 2px rgba(26, 46, 31, 0.03);
+  --shadow-md: 0 6px 20px -4px rgba(26, 46, 31, 0.08), 0 2px 6px -1px rgba(26, 46, 31, 0.04);
+  --shadow-lg: 0 22px 48px -10px rgba(26, 46, 31, 0.16), 0 6px 16px -4px rgba(26, 46, 31, 0.08);
 }
-/* Native and Element Plus controls follow the same three-theme palette. */
+
+/* Native and Element Plus controls consume the unified three-theme palette. */
 :root[data-theme] {
   --el-color-primary: var(--accent);
-  --el-bg-color: var(--glass-solid);
-  --el-bg-color-overlay: var(--glass-solid);
+  --el-color-primary-light-3: color-mix(in srgb, var(--accent) 72%, var(--surface-card));
+  --el-color-primary-light-5: color-mix(in srgb, var(--accent) 50%, var(--surface-card));
+  --el-color-primary-light-7: color-mix(in srgb, var(--accent) 30%, var(--surface-card));
+  --el-color-primary-light-8: color-mix(in srgb, var(--accent) 20%, var(--surface-card));
+  --el-color-primary-light-9: var(--accent-light);
+  --el-color-primary-dark-2: var(--accent-hover);
+  --el-bg-color: var(--surface-elevated);
+  --el-bg-color-overlay: var(--surface-elevated);
   --el-bg-color-page: var(--bg-base);
   --el-text-color-primary: var(--text-primary);
   --el-text-color-regular: var(--text-secondary);
@@ -129,20 +207,21 @@
   --el-border-color: var(--border-subtle);
   --el-border-color-light: var(--border-faint);
   --el-border-color-lighter: var(--border-faint);
-  --el-fill-color: var(--glass-control-fill);
+  --el-fill-color: var(--surface-subtle);
   --el-fill-color-light: var(--bg-hover);
   --el-fill-color-lighter: var(--bg-hover);
   --el-fill-color-blank: transparent;
-  --el-disabled-bg-color: var(--glass-control-fill);
+  --el-disabled-bg-color: var(--surface-subtle);
   --el-disabled-text-color: var(--text-faint);
   --el-disabled-border-color: var(--border-faint);
   --el-mask-color: var(--glass-scrim-fill);
   --el-overlay-color: var(--glass-scrim-fill);
 }
+
 @media (max-width: 768px) {
   :root {
-    --font-ui: 16px;
+    --font-ui: 15.5px;
     --control-height: 44px;
-    --page-gutter: 12px;
+    --page-gutter: 14px;
   }
 }

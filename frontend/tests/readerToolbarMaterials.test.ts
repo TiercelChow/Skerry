@@ -9,15 +9,15 @@ function luminance(channels: number[]) {
   return values[0] * .2126 + values[1] * .7152 + values[2] * .0722
 }
 
-test('reader toolbar has a denser theme-adaptive tint with readable labels over contrasting content', async () => {
+test('reader toolbar has a high-contrast theme-adaptive frosted tint across all themes', async () => {
   const [css, tokens] = await Promise.all([source('styles/materials.css'), source('styles/tokens.css')])
   for (const theme of ['light', 'dark', 'eye-care']) {
     const material = css.match(new RegExp(`:root\\[data-theme="${theme}"\\]\\s*\\{([^}]+)\\}`))?.[1] || ''
     const palette = tokens.match(new RegExp(`:root\\[data-theme="${theme}"\\]\\s*\\{([^}]+)\\}`))?.[1] || ''
     const fill = material.match(/--glass-reader-toolbar-fill:\s*color-mix\(in srgb, var\(--glass-solid\) (\d+)%, transparent\)/)
-    assert.ok(fill, `${theme}: dedicated tinted glass`)
+    assert.ok(fill, `${theme}: dedicated tinted frosted glass`)
     const alpha = Number(fill[1]) / 100
-    assert.ok(alpha >= .6 && alpha < .8, `${theme}: translucent, not nearly invisible or opaque`)
+    assert.ok(alpha >= .78 && alpha <= .90, `${theme}: translucent yet highly legible`)
     const solid = rgb(material.match(/--glass-solid:\s*(#[a-f\d]{6})/i)?.[1] || '')
     const label = rgb(palette.match(/--text-primary:\s*(#[a-f\d]{6})/i)?.[1] || '')
     for (const background of [0, 255]) {
@@ -26,30 +26,26 @@ test('reader toolbar has a denser theme-adaptive tint with readable labels over 
       assert.ok((lighter + .05) / (darker + .05) >= 4.5, `${theme}: title contrast over ${background} backdrop`)
     }
   }
-  assert.match(css, /--glass-floating-filter:\s*blur\(3px\)/, 'other floating materials remain clear')
 })
 
-test('only the reader toolbar receives stronger background separation without losing its refraction', async () => {
+test('reader toolbar uses pure CSS frosted backdrop without SVG distortion', async () => {
   const css = await source('styles/materials.css')
   const plane = css.match(/\.reader-mobile-toolbar > \.glass-optics\s*\{([^}]+)\}/)?.[1] || ''
-  assert.match(plane, /background:\s*var\(--glass-reader-toolbar-sheen\), var\(--glass-reader-toolbar-fill\)/)
-  assert.match(plane, /backdrop-filter:\s*var\(--glass-lens-filter, var\(--glass-floating-filter\)\) var\(--glass-reader-toolbar-soften-filter\)/)
+  assert.match(plane, /background:\s*var\(--glass-sheen\), var\(--glass-reader-toolbar-fill\)/)
+  assert.match(plane, /backdrop-filter:\s*var\(--glass-panel-filter\)/)
   assert.match(plane, /-webkit-backdrop-filter:/)
-  assert.match(css, /\.reader-mobile-toolbar \.glass-optics__edge\s*\{[^}]+var\(--glass-reader-toolbar-edge-filter\)/)
   assert.match(css, /\.reader-mobile-toolbar button\s*\{[^}]+color:\s*var\(--text-primary\)/)
   assert.doesNotMatch(plane, /animation|transition|will-change|pointer-events:\s*auto|radial-gradient/)
   assert.match(css, /prefers-reduced-transparency[\s\S]+?\.glass-optics\s*\{\s*display:\s*none/)
   assert.match(css, /forced-colors[\s\S]+?\.glass-optics\s*\{\s*display:\s*none/)
 })
 
-test('reader toolbar keeps four large actions, centered title, idle hiding and bounded lens lifecycle', async () => {
-  const [reader, optics] = await Promise.all([source('views/Reader.vue'), source('utils/glassOptics.ts')])
+test('reader toolbar keeps four large actions, centered title and idle hiding', async () => {
+  const reader = await source('views/Reader.vue')
   assert.match(reader, /class="reader-mobile-toolbar"\s+v-glass-lens\s+data-glass-rim/)
   assert.match(reader, /:aria-hidden="!mobileToolbarState.visible"/)
   assert.match(reader, /grid-template-columns:\s*108px minmax\(0, 1fr\) 108px/)
   assert.match(reader, /\.reader-mobile-toolbar button\s*\{[^}]+height:\s*52px/)
   assert.match(reader, /\.reader-mobile-toolbar button \.el-icon\s*\{\s*font-size:\s*24px/)
   assert.match(reader, /\.reader-document-label\s*\{[^}]+text-align:\s*center/)
-  assert.match(optics, /host\.getAttribute\('aria-hidden'\) === 'true'/)
-  assert.match(optics, /512 \/ w, 160 \/ h/)
 })

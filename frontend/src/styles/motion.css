@@ -1,16 +1,21 @@
-/* Skerry "知流 Motion" — shared motion, depth and accessibility rules. */
+/* Skerry Fluid Motion — Apple-inspired critically damped spring motion,
+   instant pointer-down tactile feedback, and compositor-friendly performance. */
 :root {
-  --motion-instant: 100ms;
-  --motion-fast: 180ms;
+  --motion-instant: 80ms;
+  --motion-fast: 170ms;
   --motion-normal: 260ms;
   --motion-slow: 360ms;
   --motion-page: 220ms;
   --motion-distance-sm: 6px;
   --motion-distance-md: 16px;
+
+  /* Critically damped Apple spring curves (damping ~1.0, response 0.3–0.4s) */
   --ease-emphasized: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-spring-gentle: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --ease-spring-playful: cubic-bezier(0.34, 1.35, 0.64, 1);
-  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 24%, transparent);
+  --ease-spring-gentle: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring-snappy: cubic-bezier(0.2, 0.9, 0.25, 1);
+  --ease-spring-playful: cubic-bezier(0.32, 1.24, 0.6, 1);
+
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 26%, transparent);
   --transition-interactive:
     transform var(--motion-instant) var(--ease-emphasized),
     opacity var(--motion-fast) var(--ease-emphasized),
@@ -20,39 +25,40 @@
     box-shadow var(--motion-fast) var(--ease-emphasized);
 }
 
-/* Compact actions share one geometry; semantics stay in labels/tooltips. */
-.ui-icon-action, .ui-action {
-  width: 44px;
-  min-width: 44px;
-  height: 44px;
-  min-height: 44px;
+/* ── Compact Icon Actions ── */
+.ui-icon-action,
+.ui-action {
+  width: 38px;
+  min-width: 38px;
+  height: 38px;
+  min-height: 38px;
   padding: 0 !important;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-control);
-  background: var(--bg-glass);
-  color: var(--text-primary);
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-secondary);
   cursor: pointer;
   font: inherit;
-  font-size: 22px;
+  font-size: 19px;
 }
-.ui-icon-action .el-icon { font-size: 22px; }
-.ui-action__glyph { width: 21px; height: 21px; flex: none; }
-.ui-action__glyph.is-loading { animation: ui-action-spin 900ms linear infinite; }
+.ui-icon-action .el-icon { font-size: 19px; }
+.ui-action__glyph { width: 19px; height: 19px; flex: none; }
+.ui-action__glyph.is-loading { animation: ui-action-spin 850ms linear infinite; }
 @keyframes ui-action-spin { to { transform: rotate(360deg); } }
 .ui-action { vertical-align: middle; }
-/* Inline content actions stay flat; the enclosing pane already supplies depth. */
+
 .ui-action--quiet {
   border: 0;
-  border-radius: 50%;
+  border-radius: 10px;
   background: transparent;
   color: var(--text-muted);
   box-shadow: none;
 }
-.ui-action--quiet .ui-action__glyph { width: 20px; height: 20px; }
+.ui-action--quiet .ui-action__glyph { width: 18px; height: 18px; }
 .ui-action--quiet.is-danger { color: var(--glass-danger-label); }
 @media (hover: hover) {
   .ui-action--quiet:not(:disabled):hover { background: var(--bg-hover); color: var(--text-primary); }
@@ -61,42 +67,55 @@
 .ui-action--quiet:not(:disabled):active { background: var(--accent-light); color: var(--accent); }
 .ui-action--quiet.is-danger:not(:disabled):active { color: var(--glass-danger-label); }
 .ui-action--quiet:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.ui-action--quiet:disabled { opacity: .45; cursor: not-allowed; }
+.ui-action--quiet:disabled { opacity: 0.45; cursor: not-allowed; }
 
-/* Spatial list changes: the selected/filtering collection moves as a whole. */
-/* Active-only precedence: scoped card hover styles cannot override FLIP. */
-.collection-flow-move { transition: transform 380ms var(--ease-spring-gentle) !important; }
-.collection-flow-enter-active { transition: transform 360ms var(--ease-spring-gentle), opacity 240ms ease !important; }
-.collection-flow-leave-active { position: absolute !important; pointer-events: none; transition: transform 220ms var(--ease-emphasized), opacity 180ms ease !important; }
-.collection-flow-enter-from { opacity: 0; transform: translateY(18px) scale(.96) !important; }
-.collection-flow-leave-to { opacity: 0; transform: translateY(-8px) scale(.96) !important; }
-
-.content-arrive-enter-active { transition: transform 360ms var(--ease-spring-gentle), opacity 240ms ease; }
-.content-arrive-leave-active { transition: opacity 160ms ease; }
-.content-arrive-enter-from { opacity: 0; transform: translateY(16px); }
-.content-arrive-leave-to { opacity: 0; }
-
-/* A quick compression and soft release supplies tactile feedback. Never apply
-   this to static cards or controls whose transform positions them on screen. */
-:is(.ui-icon-action, .ui-action, .mobile-compose-action, .mobile-filter-summary, .bc-more, .focus-filters button, .panel-heading-actions button, .detail-switch button, .calendar-nav button, .viewer-close, .viewer-zoom-btn, .settings-nav button) {
-  transition: transform 280ms var(--ease-spring-playful), color var(--motion-fast) ease,
-    background-color var(--motion-fast) ease, border-color var(--motion-fast) ease;
-}
-:is(.ui-icon-action, .ui-action, .mobile-compose-action, .mobile-filter-summary, .bc-more, .focus-filters button, .panel-heading-actions button, .detail-switch button, .calendar-nav button, .viewer-close, .viewer-zoom-btn, .settings-nav button):not(:disabled):active {
-  transform: scale(.94);
-  transition-duration: 70ms;
+@media (max-width: 768px) {
+  .ui-icon-action,
+  .ui-action {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    font-size: 21px;
+  }
 }
 
-html.motion-overlay-open .app-main,
-html.motion-overlay-open .pane-center,
-html.motion-overlay-open .memo-scroll,
-html.motion-overlay-open .task-list-scroll,
-html.motion-overlay-open .task-detail-zone,
-html.motion-overlay-open .pdf-viewer {
-  overscroll-behavior: none !important;
+/* ── Collection & Content Flow Transitions ── */
+.collection-flow-move {
+  transition: transform 340ms var(--ease-spring-gentle) !important;
+}
+.collection-flow-enter-active {
+  transition: transform 320ms var(--ease-spring-gentle), opacity 220ms var(--ease-emphasized) !important;
+}
+.collection-flow-leave-active {
+  position: absolute !important;
+  pointer-events: none;
+  transition: transform 200ms var(--ease-emphasized), opacity 160ms ease !important;
+}
+.collection-flow-enter-from {
+  opacity: 0;
+  transform: translate3d(0, 12px, 0) scale(0.975) !important;
+}
+.collection-flow-leave-to {
+  opacity: 0;
+  transform: translate3d(0, -6px, 0) scale(0.975) !important;
 }
 
-/* Feedback starts on pointer-down; keyboard users receive an equally clear ring. */
+.content-arrive-enter-active {
+  transition: transform 300ms var(--ease-spring-gentle), opacity 220ms var(--ease-emphasized);
+}
+.content-arrive-leave-active {
+  transition: opacity 150ms ease;
+}
+.content-arrive-enter-from {
+  opacity: 0;
+  transform: translate3d(0, 10px, 0);
+}
+.content-arrive-leave-to {
+  opacity: 0;
+}
+
+/* ── Instant Pointer-Down Tactile Feedback (Apple Design §1) ── */
 button,
 a,
 [role="button"],
@@ -117,7 +136,6 @@ a:focus-visible,
   box-shadow: var(--focus-ring) !important;
 }
 
-/* Text entry keeps a calm material response without a detached rectangular halo. */
 input:focus,
 input:focus-visible,
 textarea:focus,
@@ -129,44 +147,59 @@ select:focus-visible,
   outline: none !important;
 }
 
-.el-button,
-.glass-btn,
-.glass-icon-btn,
-.collapse-btn,
-.path-trigger,
-.pane-title-btn,
-.fab,
-.chip,
-.toc-item,
-.ft-row,
-.nav-item {
-  transition-property: transform, opacity, color, background-color, border-color, box-shadow;
-  transition-duration: var(--motion-fast);
-  transition-timing-function: var(--ease-emphasized);
+:is(
+  .ui-icon-action, .ui-action, .el-button, .glass-btn, .glass-icon-btn,
+  .collapse-btn, .path-trigger, .pane-title-btn, .fab, .chip, .toc-item,
+  .ft-row, .nav-item, .mobile-compose-action, .mobile-filter-summary,
+  .bc-more, .focus-filters button, .panel-heading-actions button,
+  .detail-switch button, .calendar-nav button, .viewer-close, .viewer-zoom-btn,
+  .settings-sections button, .workbench-intent, .composer-tool
+) {
+  transition:
+    transform 220ms var(--ease-spring-snappy),
+    opacity var(--motion-fast) var(--ease-emphasized),
+    color var(--motion-fast) var(--ease-emphasized),
+    background-color var(--motion-fast) var(--ease-emphasized),
+    border-color var(--motion-fast) var(--ease-emphasized),
+    box-shadow var(--motion-fast) var(--ease-emphasized);
 }
 
-.el-button:active,
-.glass-btn:active,
-.glass-icon-btn:active,
-.collapse-btn:active,
-.path-trigger:active,
-.pane-title-btn:active,
-.fab:active,
-.chip:active,
-.toc-item:active,
-.ft-row:active,
-.nav-item:active {
-  transform: scale(0.965);
-  transition-duration: var(--motion-instant);
+:is(
+  .ui-icon-action, .ui-action, .el-button, .glass-btn, .glass-icon-btn,
+  .collapse-btn, .path-trigger, .pane-title-btn, .fab, .chip, .toc-item,
+  .ft-row, .nav-item, .mobile-compose-action, .mobile-filter-summary,
+  .bc-more, .focus-filters button, .panel-heading-actions button,
+  .detail-switch button, .calendar-nav button, .viewer-close, .viewer-zoom-btn,
+  .settings-sections button, .workbench-intent, .composer-tool
+):not(:disabled):not(.is-disabled):active {
+  transform: scale(0.96);
+  transition-duration: 70ms;
 }
 
 .module-card:active,
 .repo-card[role="button"]:active {
   transform: scale(0.985);
-  transition-duration: 140ms;
+  transition-duration: 100ms;
 }
 
-/* Material layers arrive as objects, but large blur radii never animate per-frame. */
+/* Hover lift only on fine pointers and never fighting active press */
+@media (hover: hover) and (pointer: fine) {
+  .el-button--primary:not(.is-disabled):not(:active):hover,
+  .glass-btn.primary:not(:disabled):not(:active):hover {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 4px 12px color-mix(in srgb, var(--accent) 32%, transparent) !important;
+  }
+}
+
+/* ── Overlay, Dialog & Popover Materialization ── */
+html.motion-overlay-open .app-main,
+html.motion-overlay-open .pane-center,
+html.motion-overlay-open .memo-scroll,
+html.motion-overlay-open .task-list-scroll,
+html.motion-overlay-open .task-detail-zone,
+html.motion-overlay-open .pdf-viewer {
+  overscroll-behavior: none !important;
+}
+
 .el-overlay,
 .dialog-overlay,
 .path-overlay,
@@ -176,60 +209,63 @@ select:focus-visible,
 
 .el-dialog,
 .el-drawer {
-  transform-origin: center top;
+  transform-origin: center center;
   transition-property: transform, opacity, box-shadow !important;
   transition-duration: var(--motion-normal) !important;
   transition-timing-function: var(--ease-spring-gentle) !important;
 }
-
-.el-message {
-  transform-origin: center top;
+.dialog-fade-enter-from .el-dialog,
+.dialog-fade-leave-to .el-dialog {
+  opacity: 0;
+  transform: translate3d(0, 12px, 0) scale(0.97);
 }
 
-/* Attached placement stays gapless; shared control geometry owns all corners. */
+/* Shared sliding tab indicator utility */
+.sliding-indicator {
+  position: absolute;
+  pointer-events: none;
+  transition:
+    transform 300ms var(--ease-spring-gentle),
+    width 260ms var(--ease-spring-gentle),
+    opacity var(--motion-fast) var(--ease-emphasized);
+}
+
+/* Popover menus */
 .system-select-popper.el-popper {
   z-index: 2501 !important;
-  margin: 0 !important;
-  background: var(--bg-glass-strong) !important;
-  box-shadow: var(--shadow-lg), var(--inset-highlight) !important;
-  backdrop-filter: var(--glass-panel-filter) !important;
-  -webkit-backdrop-filter: var(--glass-panel-filter) !important;
+  margin: 4px 0 !important;
 }
 .system-select-popper .el-select-dropdown__item {
-  min-height: 38px;
+  min-height: 36px;
   display: flex;
   align-items: center;
   padding: 0 10px;
 }
-.system-select-popper .el-select-dropdown__item.selected {
-  background: color-mix(in srgb, var(--accent) 10%, transparent) !important;
-}
 .system-toolbar-popper .el-select-dropdown__item {
   justify-content: center;
-  padding: 0 28px 0 10px;
+  padding: 0 24px 0 10px;
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .el-button:not(.is-disabled):not(:active):hover,
-  .glass-btn:not(:disabled):not(:active):hover {
-    transform: translateY(-1px);
-  }
+/* ── Desktop & Mobile Feed Virtualization via content-visibility ── */
+.memo-card,
+.repo-card,
+.book-wiki-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 240px;
 }
+.memo-card { contain-intrinsic-size: auto 280px; }
 
-/* Motion and transparency are independent accessibility preferences. */
+/* ── Reduced Motion & Accessibility (Apple Design §14) ── */
 @media (prefers-reduced-motion: reduce) {
-  .collection-flow-move, .collection-flow-enter-active, .collection-flow-leave-active, .content-arrive-enter-active, .content-arrive-leave-active { transition: opacity 100ms ease !important; }
-  .collection-flow-enter-from, .collection-flow-leave-to, .content-arrive-enter-from { transform: none !important; }
-  :is(.ui-icon-action, .ui-action, .mobile-compose-action, .mobile-filter-summary, .bc-more, .focus-filters button, .panel-heading-actions button, .detail-switch button, .calendar-nav button, .viewer-close, .viewer-zoom-btn, .settings-nav button) { transform: none !important; transition: none !important; }
   :root {
-    --motion-instant: 80ms;
-    --motion-fast: 120ms;
-    --motion-normal: 160ms;
-    --motion-slow: 180ms;
-    --motion-page: 140ms;
-    --duration-fast: 120ms;
-    --duration-normal: 160ms;
-    --duration-slow: 180ms;
+    --motion-instant: 60ms;
+    --motion-fast: 100ms;
+    --motion-normal: 140ms;
+    --motion-slow: 160ms;
+    --motion-page: 120ms;
+    --duration-fast: 100ms;
+    --duration-normal: 140ms;
+    --duration-slow: 160ms;
   }
 
   *,
@@ -238,15 +274,19 @@ select:focus-visible,
     scroll-behavior: auto !important;
   }
 
-  .ambient-bg,
-  .empty-icon,
-  .day-dot,
-  .loading-dots span,
-  .memo-card,
-  .fs-ui {
-    animation: none !important;
+  .collection-flow-move,
+  .collection-flow-enter-active,
+  .collection-flow-leave-active,
+  .content-arrive-enter-active,
+  .content-arrive-leave-active {
+    transition: opacity 100ms ease !important;
   }
 
+  .collection-flow-enter-from,
+  .collection-flow-leave-to,
+  .content-arrive-enter-from,
+  .dialog-fade-enter-from .el-dialog,
+  .dialog-fade-leave-to .el-dialog,
   .page-slide-enter-from,
   .page-slide-leave-to,
   .page-next-enter-from,
@@ -254,69 +294,16 @@ select:focus-visible,
   .page-prev-enter-from,
   .page-prev-leave-to,
   .overlay-pop-enter-from,
-  .overlay-pop-leave-to,
-  .dialog-enter-from .dialog-content,
-  .dialog-leave-to .dialog-content {
+  .overlay-pop-leave-to {
     transform: none !important;
   }
-  :is(.el-button, .glass-btn, .glass-icon-btn, .collapse-btn, .path-trigger, .pane-title-btn, .fab, .chip, .toc-item, .ft-row, .nav-item):is(:active, :hover) {
+
+  :is(
+    .ui-icon-action, .ui-action, .el-button, .glass-btn, .glass-icon-btn,
+    .collapse-btn, .path-trigger, .pane-title-btn, .fab, .chip, .toc-item,
+    .ft-row, .nav-item, .sliding-indicator
+  ):is(:active, :hover) {
     transform: none !important;
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .sidebar,
-  .mobile-global-header,
-  .mobile-dock,
-  .reader-mobile-toolbar,
-  .mobile-context-actions,
-  .el-card,
-  .el-dialog,
-  .el-drawer,
-  .glass-surface,
-  .glass-surface-heavy,
-  .pane,
-  .path-card,
-  .el-message,
-  .reader-page:fullscreen .markdown-body h1:first-of-type {
-    background: var(--bg-glass-strong) !important;
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-  }
-
-  .system-select-popper.el-popper {
-    background: var(--bg-primary) !important;
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-  }
-}
-
-@media (prefers-contrast: more) {
-  .sidebar,
-  .mobile-global-header,
-  .el-card,
-  .el-dialog,
-  .el-drawer,
-  .glass-surface,
-  .pane,
-  .path-card,
-  .reader-page:fullscreen .markdown-body h1:first-of-type {
-    background: var(--bg-base) !important;
-    border-color: var(--text-muted) !important;
-  }
-
-  button:focus-visible,
-  a:focus-visible,
-  [role="button"]:focus-visible {
-    outline: 2px solid var(--accent) !important;
-    outline-offset: 2px;
-  }
-}
-
-/* Keep sustained decorative work off small and coarse-pointer devices. */
-@media (max-width: 768px), (pointer: coarse) {
-  .ambient-bg {
-    animation: none !important;
   }
 }
 
@@ -336,15 +323,9 @@ select:focus-visible,
     transform: translateZ(0);
   }
 
-  .el-overlay-dialog {
-    display: flex;
-    align-items: flex-end;
-    padding: calc(var(--safe-top) + 8px) 8px 0;
-  }
-
   .el-popper {
     max-width: calc(100vw - 16px);
-    border-radius: 14px !important;
+    border-radius: var(--radius-md) !important;
   }
 
   .el-checkbox__inner,
@@ -352,22 +333,4 @@ select:focus-visible,
     width: 20px;
     height: 20px;
   }
-
-  .el-checkbox__input.is-checked .el-checkbox__inner,
-  .el-radio__input.is-checked .el-radio__inner {
-    background: var(--accent);
-    border-color: var(--accent);
-  }
-
-  /* Long feeds skip layout and paint work until they approach the viewport. */
-  .memo-card,
-  .article-card,
-  .repo-card,
-  .question-card,
-  .gap-card {
-    content-visibility: auto;
-    contain-intrinsic-size: auto 240px;
-  }
-
-  .memo-card { contain-intrinsic-size: auto 320px; }
 }

@@ -38,6 +38,7 @@
 
 <script setup lang="ts" generic="T extends DatePickerModel">
 import { computed, ref, useAttrs, watch } from 'vue'
+import { ElDatePicker } from 'element-plus'
 import { Calendar } from '@element-plus/icons-vue'
 import MotionModal from '@/components/motion/MotionModal.vue'
 import DateWheelColumn from './DateWheelColumn.vue'

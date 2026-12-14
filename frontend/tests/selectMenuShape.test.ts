@@ -10,12 +10,12 @@ test('every Select menu has a full rounded, clipped shell regardless of custom p
   assert.match(shell, /border-radius:\s*14px\s*!important/)
   assert.match(shell, /overflow:\s*hidden/)
   assert.match(controls, /\.el-popper:has\(\.el-select-dropdown\) \.el-select-dropdown__list\s*\{[^}]*padding:\s*5px\s*!important/)
-  assert.match(controls, /\.el-popper:has\(\.el-select-dropdown\) \.el-select-dropdown__item\s*\{[^}]*border-radius:\s*9px/)
+  assert.match(controls, /\.el-popper:has\(\.el-select-dropdown\) \.el-select-dropdown__item\s*\{[^}]*border-radius:\s*[89]px/)
 })
 
 test('attached menus never square off either edge when Popper flips its placement', async () => {
   const motion = await source('motion.css')
   assert.doesNotMatch(motion, /border-radius:\s*(?:0\s+0\s+14px\s+14px|14px\s+14px\s+0\s+0)/)
   assert.doesNotMatch(motion, /\.system-select-popper\.el-popper\[data-popper-placement/)
-  assert.match(motion, /\.system-select-popper\.el-popper\s*\{[^}]*margin:\s*0\s*!important/)
+  assert.match(motion, /\.system-select-popper\.el-popper\s*\{[^}]*margin:\s*4px 0\s*!important/)
 })

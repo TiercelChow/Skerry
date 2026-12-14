@@ -27,13 +27,11 @@ test('reader search field owns shared geometry, typography and clear affordance'
   assert.doesNotMatch(reader, /\.pt-path \{[^}]*font-size|\.shelf-search:focus-within \{|\.path-trigger:hover/)
 })
 
-test('reader search fields share the same optical control material and focus state', async () => {
+test('reader search fields share the unified luminous glass control surface and accent focus state', async () => {
   const css = await source('styles/materials.css')
-  const material = css.match(/:root\[data-theme\] \[data-glass="search"\] \{([^}]+)\}/)?.[1] ?? ''
-  assert.match(material, /--material-fill: var\(--glass-floating-fill\)/)
-  assert.match(material, /--material-filter: var\(--glass-floating-filter\)/)
-  assert.match(material, /--material-sheen: var\(--glass-sheen\)/)
-  assert.match(css, /:is\([^)]*\.reader-search-field[^)]*\):focus-within \{\s*--material-border: var\(--accent-border\)/)
+  assert.match(css, /\[data-glass="search"\][\s\S]*?--material-fill:\s*var\(--glass-control-fill\)/)
+  assert.match(css, /\[data-glass="search"\][\s\S]*?--material-filter:\s*var\(--glass-floating-filter\)/)
+  assert.match(css, /:is\([^)]*\.reader-search-field[^)]*\):focus-within\s*\{[^}]*--material-border:\s*var\(--accent-border\)/)
 })
 
 test('visual unification preserves separate shelf filtering and directory search behavior', async () => {

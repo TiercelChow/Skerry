@@ -1,6 +1,7 @@
 <template>
   <KnowledgePageShell title="Wiki 配置" class="wiki-settings">
-    <nav class="settings-sections" aria-label="Wiki 配置分区">
+    <nav ref="tabsNavRef" class="settings-sections" aria-label="Wiki 配置分区">
+      <span class="settings-tab-indicator sliding-indicator" aria-hidden="true" :style="tabIndicatorStyle"></span>
       <button v-for="section in sections" :key="section.id" type="button" :class="{ active: activeSection === section.id }" :aria-pressed="activeSection === section.id" @click="activeSection = section.id">{{ section.label }}</button>
     </nav>
 
@@ -46,6 +47,7 @@ import { useRoute } from 'vue-router'
 import KnowledgePageShell from '@/components/knowledge/KnowledgePageShell.vue'
 import { dsh, skillExportUrl, type DshStatus, type NativeSkill, type NativeSkillDetail } from '@/api/dsh'
 import { nativeConnectionLabel, redactNativeUrl } from '@/utils/nativeDsh'
+import { useSlidingIndicator } from '@/composables/useSlidingIndicator'
 const route = useRoute()
 type SettingsSection = 'connection' | 'skills' | 'clients'
 const sections: Array<{ id: SettingsSection; label: string }> = [
@@ -54,6 +56,8 @@ const sections: Array<{ id: SettingsSection; label: string }> = [
   { id: 'clients', label: '外部接入' },
 ]
 const activeSection = ref<SettingsSection>(route.query.section === 'skills' || route.query.section === 'clients' ? route.query.section : 'connection')
+const tabsNavRef = ref<HTMLElement | null>(null)
+const { style: tabIndicatorStyle } = useSlidingIndicator(tabsNavRef, () => activeSection.value)
 const copyNotice = ref('')
 watch(activeSection, section => { if (section !== 'clients') { mcpConfig.value = ''; skillsPluginConfig.value = ''; copyNotice.value = '' } })
 const builtInLabels: Record<string, string> = { 'skerry-knowledge': '知识问答', 'skerry-research': '研究与报告', 'skerry-presentation': '演示文稿', 'skerry-ingest': '知识编译' }
@@ -111,11 +115,12 @@ onMounted(() => { void refreshStatus(); void loadSkills() })
 </script>
 <style scoped>
 .wiki-settings :deep(.knowledge-content) { max-width: 1080px; }
-.settings-sections { display: flex; gap: 28px; border-bottom: 1px solid var(--border-subtle); margin-bottom: 24px; }
-.settings-sections button { position: relative; padding: 0 0 14px; min-height: 44px; border: 0; background: none; color: var(--text-muted); font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; }
-.settings-sections button.active { color: var(--text-primary); font-weight: 650; }
-.settings-sections button.active::after { content: ''; position: absolute; bottom: -1px; height: 2px; left: 0; right: 0; background: var(--accent); border-radius: 2px; }
-.settings-card { padding: 28px; min-width: 0; }
+.settings-sections { position: relative; display: flex; gap: 28px; border-bottom: 1px solid var(--border-faint); margin-bottom: 22px; }
+.settings-tab-indicator { bottom: -1px; left: 0; height: 2px; border-radius: 2px; background: var(--accent); }
+.settings-sections button { position: relative; padding: 0 0 12px; min-height: 40px; border: 0; background: none; color: var(--text-muted); font: inherit; font-size: 14px; font-weight: 520; cursor: pointer; white-space: nowrap; }
+.settings-sections button:hover { color: var(--text-primary); }
+.settings-sections button.active { color: var(--text-primary); font-weight: 640; }
+.settings-card { padding: 26px 28px; min-width: 0; border: 1px solid var(--border-faint); border-radius: var(--radius-content); }
 .settings-section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 24px; }
 .settings-section-heading h2 { font-size: 17px; font-weight: 650; line-height: 1.4; }
 .settings-section-heading p,.launch-method p { margin-top: 6px; font-size: 13px; color: var(--text-muted); line-height: 1.6; }
@@ -142,8 +147,8 @@ summary { cursor: pointer; color: var(--text-muted); font-size: 13px; line-heigh
 .section-count { margin-left: 6px; color: var(--text-faint); font-size: 13px; font-weight: 450; }
 .skills-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px; align-items: start; }
 .skills-list { display: grid; gap: 4px; align-content: start; }
-.skills-list button { display: grid; gap: 6px; text-align: left; width: 100%; padding: 14px; border: 1px solid transparent; border-radius: 10px; background: transparent; font: inherit; color: var(--text-muted); cursor: pointer; }
-.skills-list button:hover { background: var(--bg-hover); }.skills-list button.selected { background: var(--bg-glass-strong); border-color: var(--border-subtle); color: var(--text-primary); }
+.skills-list button { display: grid; gap: 5px; text-align: left; width: 100%; padding: 12px 14px; border: 1px solid transparent; border-radius: 12px; background: transparent; font: inherit; color: var(--text-muted); cursor: pointer; transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease, color var(--motion-fast) ease; }
+.skills-list button:hover { background: var(--bg-hover); color: var(--text-primary); }.skills-list button.selected { background: var(--accent-light); border-color: var(--accent-border); color: var(--text-primary); }
 .skills-list strong { font-size: 14px; font-weight: 600; }.skill-description { font-size: 12px; line-height: 1.6; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }.skills-list small { font-size: 11px; color: var(--text-faint); }
 .skill-editor { display: grid; gap: 12px; min-width: 0; padding-left: 24px; border-left: 1px solid var(--border-subtle); }
 .editor-heading,.editor-actions,.config-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

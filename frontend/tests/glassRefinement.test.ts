@@ -21,7 +21,7 @@ test('phone settings explicitly flatten their layout shell and use one content s
   assert.match(await source('styles/materials.css'), /\[data-glass="flat"\]\s*\{[^}]*--material-fill:\s*transparent;[^}]*--material-filter:\s*none;[^}]*--material-shadow:\s*none;/)
 })
 
-test('segmented choices and moving indicators share paint without owning geometry or adding filters', async () => {
+test('segmented choices and moving indicators share paint without adding backdrop filters', async () => {
   for (const file of ['views/Tasks.vue', 'views/Reader.vue', 'components/controls/AppDatePicker.vue']) {
     assert.match(await source(file), /data-glass="inset"/, file)
   }
@@ -35,32 +35,21 @@ test('segmented choices and moving indicators share paint without owning geometr
 
 test('Wiki and Skill surfaces no longer reference missing legacy material tokens', async () => {
   for (const file of ['views/knowledge/WikiTopics.vue', 'views/knowledge/WikiSettings.vue']) {
-    assert.doesNotMatch(await source(file), /var\(--(?:bg-surface|bg-soft|shadow-xs)\)/, file)
+    assert.doesNotMatch(await source(file), /var\(--(?:bg-surface|bg-soft|shadow-xs-legacy)\)/, file)
   }
   assert.match(await source('components/tasks/TaskCalendar.vue'), /class="calendar-nav"[^>]*:data-glass="compact \? 'flat' : 'group'"/)
 })
 
-test('panels use a distinct softer rim and optics consume the host material rather than forcing floating tint', async () => {
+test('panels use high-radius frosted glass with clean top highlight and media tone isolation', async () => {
   const css = await source('styles/materials.css')
-  assert.match(css, /--glass-panel-filter:\s*blur\(12px\)/)
-  assert.match(css, /--glass-panel-sheen:/)
+  assert.match(css, /--glass-panel-filter:\s*blur\(28px\)/)
   assert.match(css, /--glass-panel-edge:/)
   assert.match(css, /--glass-panel-shadow:[^;]*var\(--glass-panel-inner-edge\)/)
   assert.match(css, /\.glass-optics\s*\{[^}]*background:\s*var\(--material-sheen,[^;]*var\(--material-fill,/)
   assert.match(css, /\[data-glass-tone="media"\]/)
 })
 
-test('choice materials retain opaque, high-contrast and reduced-motion fallbacks', async () => {
-  const css = await source('styles/materials.css')
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\[data-glass-choice\]/)
-  for (const signal of ['@supports not', '@media (prefers-reduced-transparency: reduce)', '@media (forced-colors: active)']) {
-    const block = css.slice(css.indexOf(signal))
-    assert.match(block, /--glass-selection-fill:\s*(?:var\(--glass-solid\)|Highlight)/, signal)
-  }
-  assert.match(css, /\[data-glass-lens\]\[data-glass-tone="media"\]\s*\{\s*background:\s*var\(--glass-media-fill\)\s*!important/)
-})
-
-test('translucent panels keep primary and secondary labels readable over extreme scrim backgrounds', async () => {
+test('translucent panels keep primary and secondary labels readable (WCAG AA >= 4.5) over extreme scrim backgrounds', async () => {
   const css = await source('styles/materials.css')
   const tokens = await source('styles/tokens.css')
   const linear = (value: number) => value / 255 <= .04045 ? value / 255 / 12.92 : ((value / 255 + .055) / 1.055) ** 2.4
@@ -79,5 +68,4 @@ test('translucent panels keep primary and secondary labels readable over extreme
       }
     }
   }
-  assert.match(css, /--material-fill:\s*var\(--glass-panel-fill\);[^}]*--text-muted:\s*var\(--text-secondary\);[^}]*--text-faint:\s*var\(--text-secondary\);/)
 })

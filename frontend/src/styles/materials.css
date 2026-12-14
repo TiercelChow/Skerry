@@ -1,569 +1,305 @@
-/* Shared optical materials. Paint only: no layout, gesture or animation ownership.
-   Legacy names are adapters, so lazy pages cannot invent another glass palette.
-   !important bridges their existing scoped paint rules, never their geometry. */
-:root,
-:root[data-theme] {
-  --glass-floating-filter: blur(3px) saturate(120%) contrast(1.03);
-  --glass-lens-edge-filter: blur(7px) saturate(115%);
-  --glass-reader-toolbar-soften-filter: blur(5px);
-  --glass-reader-toolbar-edge-filter: blur(10px) saturate(125%);
-  --glass-reader-toolbar-sheen: linear-gradient(165deg, color-mix(in srgb, var(--glass-rim-light) 14%, transparent), transparent 18% 82%, color-mix(in srgb, var(--glass-rim-shadow) 14%, transparent));
-  --glass-scroll-edge-filter: blur(12px) saturate(110%);
-  --glass-scroll-edge-fade: 36px;
-  --glass-panel-filter: blur(12px) saturate(120%);
-  --glass-structural-filter: blur(5px) saturate(115%);
-  --glass-content-filter: none;
-  --glass-control-filter: none;
-  --glass-scrim-filter: blur(4px) saturate(95%);
-  --glass-sheen: linear-gradient(175deg, rgba(255, 255, 255, .08), transparent 8% 92%, rgba(255, 255, 255, .025));
-  --glass-media-fill: rgba(36, 38, 44, .64);
-  --glass-media-label: #f7f7fa;
-  --glass-media-edge: rgba(255, 255, 255, .24);
-  --glass-inner-edge: inset 0 1px 0 var(--glass-rim-light), inset 1px 0 0 var(--glass-rim-side), inset 0 -1px 0 var(--glass-rim-bottom), inset -1px 0 0 var(--glass-rim-shadow);
-  --glass-floating-shadow: var(--glass-inner-edge), 0 0 0 .5px var(--glass-outer-edge), inset 0 2px 5px var(--glass-inner-light), inset 0 -2px 5px var(--glass-contact-shadow), 0 6px 18px var(--glass-shadow), 0 1px 3px var(--glass-contact-shadow);
-  --glass-panel-inner-edge: inset 0 1px 0 color-mix(in srgb, var(--glass-rim-light) 54%, transparent), inset 0 -1px 0 color-mix(in srgb, var(--glass-rim-shadow) 28%, transparent);
-  --glass-panel-sheen: linear-gradient(162deg, color-mix(in srgb, var(--glass-rim-light) 9%, transparent), transparent 17% 83%, color-mix(in srgb, var(--glass-rim-side) 5%, transparent));
-  --glass-panel-edge: color-mix(in srgb, var(--glass-rim-light) 20%, var(--glass-edge-soft));
-  --glass-panel-shadow: var(--glass-panel-inner-edge), 0 18px 48px var(--glass-shadow), 0 3px 10px var(--glass-contact-shadow);
-  --glass-content-shadow: inset 0 1px 0 var(--glass-content-edge), 0 2px 6px var(--glass-contact-shadow);
-  --glass-label: var(--text-secondary);
-  --glass-action-fill: color-mix(in srgb, var(--text-primary) 9%, var(--glass-floating-fill));
-  --glass-action-hover: color-mix(in srgb, var(--text-primary) 13%, var(--glass-floating-fill));
-  --glass-action-pressed: color-mix(in srgb, var(--text-primary) 16%, var(--glass-floating-fill));
-  --glass-field-fill: color-mix(in srgb, var(--glass-solid) 55%, transparent);
-  --glass-field-edge: color-mix(in srgb, var(--text-primary) 13%, transparent);
-  --glass-action-sheen: linear-gradient(155deg, color-mix(in srgb, var(--glass-rim-light) 16%, transparent), transparent 36% 74%, color-mix(in srgb, var(--glass-rim-shadow) 18%, transparent));
-  --glass-action-edge: color-mix(in srgb, var(--glass-rim-light) 30%, var(--glass-edge-soft));
-  --glass-control-inner-edge: inset 0 1px 0 color-mix(in srgb, var(--glass-rim-light) 50%, transparent), inset 0 -1px 0 color-mix(in srgb, var(--glass-rim-shadow) 25%, transparent);
-  --glass-action-shadow: var(--glass-control-inner-edge), 0 3px 10px var(--glass-contact-shadow);
-  --glass-action-label: var(--text-primary);
-  --glass-selection-fill: color-mix(in srgb, var(--glass-solid) 72%, transparent);
-  --glass-selection-edge: color-mix(in srgb, var(--glass-rim-light) 38%, var(--glass-field-edge));
-  --glass-selection-shadow: inset 0 1px 0 color-mix(in srgb, var(--glass-rim-light) 45%, transparent), 0 2px 5px var(--glass-contact-shadow);
-  --glass-control-surface-fill: color-mix(in srgb, var(--glass-solid) 28%, var(--glass-floating-fill));
-  --glass-control-surface-edge: var(--glass-edge);
-  --glass-menu-fill: color-mix(in srgb, var(--glass-solid) 72%, transparent);
-  /* Public compatibility tokens; bg-primary was previously undefined. */
-  --bg-glass: var(--glass-floating-fill);
-  --bg-glass-strong: var(--glass-panel-fill);
-  --bg-glass-subtle: var(--glass-control-fill);
-  --bg-primary: var(--glass-solid);
-  --bg-card: var(--glass-solid);
-  --border-glass: var(--glass-edge);
-  --border-subtle: var(--glass-edge-soft);
-  --glass-blur: 3px;
-  --glass-saturate: 120%;
-  --inset-highlight: var(--glass-inner-edge);
-}
-:root,
-:root[data-theme="light"] {
-  --glass-floating-fill: rgba(255, 255, 255, .12);
-  --glass-panel-fill: rgba(248, 250, 253, .78);
-  --glass-structural-fill: rgba(226, 231, 238, .24);
-  --glass-content-fill: rgba(255, 255, 255, .82);
-  --glass-control-fill: rgba(255, 255, 255, .25);
-  --glass-scrim-fill: rgba(12, 14, 22, .25);
-  --glass-solid: #f8fafc;
-  --glass-reader-toolbar-fill: color-mix(in srgb, var(--glass-solid) 66%, transparent);
-  --glass-edge: rgba(255, 255, 255, .66);
-  --glass-edge-soft: rgba(66, 81, 108, .13);
-  --glass-outer-edge: rgba(47, 64, 91, .15);
-  --glass-rim-light: rgba(255, 255, 255, .95);
-  --glass-rim-side: rgba(255, 255, 255, .48);
-  --glass-rim-bottom: rgba(255, 255, 255, .62);
-  --glass-rim-shadow: rgba(44, 64, 94, .22);
-  --glass-inner-light: rgba(255, 255, 255, .065);
-  --glass-content-edge: rgba(255, 255, 255, .36);
-  --glass-shadow: rgba(35, 40, 63, .13);
-  --glass-contact-shadow: rgba(35, 40, 63, .045);
-  --glass-danger-label: #b8322b;
-  --glass-warning-label: #865600;
-  --glass-success-label: #24723e;
-}
-:root[data-theme="dark"] {
-  --glass-floating-fill: rgba(36, 38, 42, .26);
-  --glass-panel-fill: rgba(27, 34, 46, .76);
-  --glass-structural-fill: rgba(31, 35, 43, .32);
-  --glass-content-fill: rgba(28, 34, 45, .90);
-  --glass-control-fill: rgba(255, 255, 255, .04);
-  --glass-scrim-fill: rgba(0, 0, 0, .48);
-  --glass-solid: #1c222d;
-  --glass-reader-toolbar-fill: color-mix(in srgb, var(--glass-solid) 70%, transparent);
-  --glass-edge: rgba(235, 244, 255, .21);
-  --glass-edge-soft: rgba(255, 255, 255, .10);
-  --glass-outer-edge: rgba(0, 0, 0, .30);
-  --glass-rim-light: rgba(235, 244, 255, .53);
-  --glass-rim-side: rgba(255, 255, 255, .19);
-  --glass-rim-bottom: rgba(255, 255, 255, .28);
-  --glass-rim-shadow: rgba(0, 0, 0, .28);
-  --glass-inner-light: rgba(255, 255, 255, .075);
-  --glass-content-edge: rgba(255, 255, 255, .085);
-  --glass-shadow: rgba(0, 0, 0, .32);
-  --glass-contact-shadow: rgba(0, 0, 0, .18);
-  --glass-danger-label: #ff9188;
-  --glass-warning-label: #ecc277;
-  --glass-success-label: #78d69a;
-}
-:root[data-theme="eye-care"] {
-  --glass-floating-fill: rgba(243, 251, 232, .14);
-  --glass-panel-fill: rgba(231, 240, 218, .80);
-  --glass-structural-fill: rgba(208, 219, 197, .25);
-  --glass-content-fill: rgba(241, 246, 233, .82);
-  --glass-control-fill: rgba(247, 254, 236, .24);
-  --glass-scrim-fill: rgba(19, 35, 20, .28);
-  --glass-solid: #e7efdc;
-  --glass-reader-toolbar-fill: color-mix(in srgb, var(--glass-solid) 70%, transparent);
-  --glass-edge: rgba(245, 255, 232, .49);
-  --glass-edge-soft: rgba(54, 83, 40, .18);
-  --glass-outer-edge: rgba(43, 69, 35, .16);
-  --glass-rim-light: rgba(250, 255, 242, .64);
-  --glass-rim-side: rgba(245, 255, 232, .35);
-  --glass-rim-bottom: rgba(245, 255, 232, .51);
-  --glass-rim-shadow: rgba(40, 66, 28, .18);
-  --glass-inner-light: rgba(248, 255, 233, .055);
-  --glass-content-edge: rgba(245, 255, 232, .38);
-  --glass-shadow: rgba(30, 58, 22, .15);
-  --glass-contact-shadow: rgba(30, 58, 22, .055);
-  --glass-danger-label: #a72e25;
-  --glass-warning-label: #755400;
-  --glass-success-label: #275e32;
+/* Skerry Refined Apple Liquid Glass Material System.
+   - Atmospheric canvas (--bg-canvas) provides soft tonal depth for glass refraction.
+   - Cards & structural panes use luminous satin-glass (18px crystal blur + directional
+     specular glaze + whisper-fine bright glass rim), NEVER stacking blur on nested items.
+   - Floating chrome & overlays use high-translucency crystal glass (24px–28px blur +
+     185%–195% vibrancy + diagonal optical rim highlight).
+   - Pure CSS optical glass with zero SVG distortion or Canvas rasterization overhead. */
+
+:root[data-theme] .app-shell {
+  background: var(--bg-canvas, var(--bg-base));
 }
 
-/* Shared paint bridge; semantic roles below select the actual material weight. */
+:root,
+:root[data-theme] {
+  /* Crystal Optical Blur Ladder */
+  --glass-floating-filter: blur(24px) saturate(190%);
+  --glass-panel-filter: blur(28px) saturate(190%);
+  --glass-structural-filter: blur(22px) saturate(180%);
+  --glass-content-filter: blur(16px) saturate(165%);
+  --glass-scroll-edge-filter: blur(20px) saturate(175%);
+  --glass-scroll-edge-fade: 28px;
+  --glass-control-filter: none;
+  --glass-scrim-filter: blur(8px) saturate(110%);
+
+  /* Delicate Specular Highlights & Floating Depth */
+  --glass-inner-edge: inset 0 1px 0 var(--glass-rim-light), inset 0 -1px 0 var(--glass-rim-shadow);
+  --glass-content-shadow: var(--glass-inner-edge), 0 0 0 0.5px var(--glass-outer-edge), 0 8px 24px -8px var(--glass-shadow), 0 1px 3px var(--glass-contact-shadow);
+  --glass-floating-shadow: var(--glass-inner-edge), 0 0 0 0.5px var(--glass-outer-edge), 0 12px 32px -8px var(--glass-shadow), 0 2px 6px var(--glass-contact-shadow);
+  --glass-panel-inner-edge: inset 0 1px 0 var(--glass-rim-light), inset 0 -1px 0 var(--glass-rim-shadow);
+  --glass-panel-shadow: var(--glass-panel-inner-edge), 0 0 0 0.5px var(--glass-outer-edge), var(--shadow-lg);
+  --glass-control-inner-edge: inset 0 1px 0 var(--glass-rim-light);
+
+  /* Soft Directional Optical Glaze (light catching curved glass top-left → bottom-right) */
+  --glass-sheen: linear-gradient(148deg, var(--glass-glaze-top) 0%, transparent 46%, var(--glass-glaze-bottom) 100%);
+  --glass-panel-sheen: linear-gradient(152deg, var(--glass-glaze-top) 0%, transparent 38%, var(--glass-glaze-bottom) 100%);
+  --glass-action-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.20) 0%, transparent 55%);
+
+  /* Media overlay dark glass */
+  --glass-media-fill: rgba(20, 23, 30, 0.72);
+  --glass-media-label: #f8f9fc;
+  --glass-media-edge: rgba(255, 255, 255, 0.22);
+
+  /* Control & Selection Tokens */
+  --glass-label: var(--text-secondary);
+  --glass-field-fill: var(--glass-control-fill);
+  --glass-field-edge: var(--border-subtle);
+  --glass-action-fill: var(--accent);
+  --glass-action-hover: var(--accent-hover);
+  --glass-action-pressed: var(--accent-active);
+  --glass-action-label: var(--accent-contrast);
+  --glass-action-edge: color-mix(in srgb, var(--accent) 85%, #000);
+  --glass-action-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 2px 8px color-mix(in srgb, var(--accent) 32%, transparent);
+  --glass-selection-fill: var(--glass-selection-surface);
+  --glass-selection-edge: var(--glass-edge);
+  --glass-selection-shadow: inset 0 1px 0 var(--glass-rim-light), 0 2px 6px var(--glass-contact-shadow);
+  --glass-control-surface-fill: var(--glass-control-fill);
+  --glass-control-surface-edge: var(--glass-edge-soft);
+  --glass-menu-fill: var(--glass-panel-fill);
+
+  /* Public Compatibility Aliases */
+  --bg-glass: var(--glass-content-fill);
+  --bg-glass-strong: var(--glass-panel-fill);
+  --bg-glass-subtle: var(--surface-subtle);
+  --bg-primary: var(--glass-solid);
+  --bg-card: var(--glass-content-fill);
+  --border-glass: var(--glass-edge);
+  --inset-highlight: var(--glass-inner-edge);
+}
+
+:root,
+:root[data-theme="light"] {
+  --glass-solid: #ffffff;
+  --glass-content-fill: rgba(255, 255, 255, 0.60);
+  --glass-structural-fill: rgba(255, 255, 255, 0.50);
+  --glass-floating-fill: rgba(255, 255, 255, 0.58);
+  --glass-panel-fill: rgba(252, 253, 255, 0.80);
+  --glass-control-fill: rgba(255, 255, 255, 0.72);
+  --glass-selection-surface: rgba(255, 255, 255, 0.88);
+  --glass-scrim-fill: rgba(15, 23, 42, 0.26);
+  --glass-reader-toolbar-fill: color-mix(in srgb, var(--glass-solid) 80%, transparent);
+  --glass-glaze-top: rgba(255, 255, 255, 0.56);
+  --glass-glaze-bottom: rgba(255, 255, 255, 0.22);
+  --glass-edge: rgba(255, 255, 255, 0.78);
+  --glass-edge-soft: rgba(255, 255, 255, 0.68);
+  --glass-panel-edge: rgba(255, 255, 255, 0.82);
+  --glass-outer-edge: rgba(15, 23, 42, 0.065);
+  --glass-rim-light: rgba(255, 255, 255, 0.92);
+  --glass-rim-side: rgba(255, 255, 255, 0.55);
+  --glass-rim-shadow: rgba(15, 23, 42, 0.045);
+  --glass-shadow: rgba(22, 34, 62, 0.11);
+  --glass-contact-shadow: rgba(22, 34, 62, 0.045);
+  --glass-danger-label: #c9332b;
+  --glass-warning-label: #9a5b00;
+  --glass-success-label: #1c7c44;
+}
+
+:root[data-theme="dark"] {
+  --glass-solid: #1c212c;
+  --glass-content-fill: rgba(28, 33, 46, 0.56);
+  --glass-structural-fill: rgba(20, 24, 34, 0.54);
+  --glass-floating-fill: rgba(32, 38, 54, 0.58);
+  --glass-panel-fill: rgba(26, 31, 44, 0.82);
+  --glass-control-fill: rgba(255, 255, 255, 0.065);
+  --glass-selection-surface: rgba(255, 255, 255, 0.13);
+  --glass-scrim-fill: rgba(0, 0, 0, 0.54);
+  --glass-reader-toolbar-fill: color-mix(in srgb, var(--glass-solid) 82%, transparent);
+  --glass-glaze-top: rgba(255, 255, 255, 0.09);
+  --glass-glaze-bottom: rgba(255, 255, 255, 0.025);
+  --glass-edge: rgba(255, 255, 255, 0.17);
+  --glass-edge-soft: rgba(255, 255, 255, 0.12);
+  --glass-panel-edge: rgba(255, 255, 255, 0.18);
+  --glass-outer-edge: rgba(0, 0, 0, 0.34);
+  --glass-rim-light: rgba(255, 255, 255, 0.19);
+  --glass-rim-side: rgba(255, 255, 255, 0.11);
+  --glass-rim-shadow: rgba(0, 0, 0, 0.28);
+  --glass-shadow: rgba(0, 0, 0, 0.42);
+  --glass-contact-shadow: rgba(0, 0, 0, 0.22);
+  --glass-danger-label: #ff7e75;
+  --glass-warning-label: #f0be67;
+  --glass-success-label: #5dd895;
+}
+
+:root[data-theme="eye-care"] {
+  --glass-solid: #f3f7ed;
+  --glass-content-fill: rgba(246, 250, 240, 0.62);
+  --glass-structural-fill: rgba(235, 242, 227, 0.54);
+  --glass-floating-fill: rgba(247, 251, 241, 0.62);
+  --glass-panel-fill: rgba(243, 248, 236, 0.82);
+  --glass-control-fill: rgba(249, 253, 244, 0.72);
+  --glass-selection-surface: rgba(251, 254, 247, 0.88);
+  --glass-scrim-fill: rgba(20, 36, 22, 0.28);
+  --glass-reader-toolbar-fill: color-mix(in srgb, var(--glass-solid) 82%, transparent);
+  --glass-glaze-top: rgba(255, 255, 255, 0.50);
+  --glass-glaze-bottom: rgba(255, 255, 255, 0.18);
+  --glass-edge: rgba(255, 255, 255, 0.72);
+  --glass-edge-soft: rgba(255, 255, 255, 0.60);
+  --glass-panel-edge: rgba(255, 255, 255, 0.76);
+  --glass-outer-edge: rgba(26, 46, 31, 0.085);
+  --glass-rim-light: rgba(255, 255, 255, 0.82);
+  --glass-rim-side: rgba(255, 255, 255, 0.48);
+  --glass-rim-shadow: rgba(26, 46, 31, 0.06);
+  --glass-shadow: rgba(26, 46, 31, 0.12);
+  --glass-contact-shadow: rgba(26, 46, 31, 0.05);
+  --glass-danger-label: #b4322a;
+  --glass-warning-label: #845400;
+  --glass-success-label: #20683c;
+}
+
+/* ── 1. Primary Content Cards & Panes: Luminous Satin Liquid Glass ── */
 :root[data-theme] :is(
-  .liquid-glass, [data-glass], .glass-surface, .glass-surface-heavy, .glass-panel, .knowledge-surface,
-  .el-card, .stat-card, .module-card, .status-card, .tool-card, .stat-chip,
-  .result-card, .recent-card, .repo-card,
-  .pane, .knowledge-search, .knowledge-tabs, .chat-composer, .dock-glass,
-  .reader-topbar, .task-toolbar, .search-box, .shelf-search, .task-search,
-  .mobile-filter-summary, .reader-selection-menu,
-  .path-trigger, .reader-toast, .error-banner, .undo-snackbar, .published-notice,
-  .mobile-detail-nav, .canvas-notice, .canvas-hint, .mv-mobile-close,
-  .viewer-close, .viewer-nav, .viewer-zoom-btn, .viewer-counter,
-  .reader-mobile-toolbar, .mobile-context-actions, .fs-fab, .sidebar,
-  :where(.mobile-global-header.header-scrolled), .knowledge-modal-card, .task-sheet,
-  .archive-dialog, .child-task-dialog, .path-card, .ppm-panel,
-  .motion-drawer__panel, .el-dialog, .el-message-box, .el-drawer, .el-popper, .glass-picker, .el-message
+  [data-glass="card"], .glass-surface, .knowledge-surface, .glass-panel,
+  .el-card, .repo-card, .pane, .task-toolbar
 ) {
   --material-fill: var(--glass-content-fill);
-  --material-sheen: none;
-  --material-filter: none;
+  --material-sheen: var(--glass-sheen);
+  --material-filter: var(--glass-content-filter);
   --material-shadow: var(--glass-content-shadow);
   --material-border: var(--glass-edge-soft);
-  background: var(--material-sheen), var(--material-fill) !important;
-  backdrop-filter: var(--material-filter) !important;
-  -webkit-backdrop-filter: var(--material-filter) !important;
-  border-color: var(--material-border) !important;
-  box-shadow: var(--material-shadow) !important;
+  background: var(--material-sheen), var(--material-fill);
+  backdrop-filter: var(--material-filter);
+  -webkit-backdrop-filter: var(--material-filter);
+  border-color: var(--material-border);
+  box-shadow: var(--material-shadow);
 }
-/* The My Tasks panel is the reference for every primary content card. Legacy
-   surface classes also participate so empty/loading/lazy panels cannot miss it.
-   No separate dashboard recipe or per-card lens/observer is required. */
-:root[data-theme] :is(.glass-surface, .knowledge-surface, .glass-panel, .el-card, .repo-card, .pane) {
+
+/* Structural in-page sidebars */
+:root[data-theme] [data-glass="structural"] {
   --material-fill: var(--glass-structural-fill);
   --material-sheen: var(--glass-sheen);
   --material-filter: var(--glass-structural-filter);
-  --material-shadow: var(--glass-inner-edge);
+  --material-shadow: var(--glass-content-shadow);
   --material-border: var(--glass-edge-soft);
+  background: var(--material-sheen), var(--material-fill);
+  backdrop-filter: var(--material-filter);
+  -webkit-backdrop-filter: var(--material-filter);
+  border-color: var(--material-border);
+  box-shadow: var(--material-shadow);
 }
-/* Floating chrome overrides card adapters, never the other way around. */
+
+/* Never stack a second backdrop-filter inside an already blurred card or modal */
+:root[data-theme] :is([data-glass="card"], [data-glass="structural"], [data-glass="panel"], .knowledge-modal-card, .motion-drawer__panel) :is([data-glass="card"], [data-glass="structural"], [data-glass="group"]) {
+  --material-filter: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Nested sub-cards stay clean & unfiltered */
 :root[data-theme] :is(
-  [data-glass="floating"], .dock-glass, .reader-mobile-toolbar, .fs-fab,
-  .path-trigger, .reader-toast, .error-banner, .undo-snackbar, .published-notice,
-  .mobile-detail-nav, .canvas-notice, .canvas-hint, .mv-mobile-close,
-  .mobile-context-actions, .reader-topbar, .task-toolbar, .search-box,
-  .shelf-search, .task-search, .knowledge-search, .knowledge-tabs, .chat-composer,
-  .mobile-filter-summary, .reader-selection-menu, :where(.mobile-global-header.header-scrolled)
-) {
-  --material-fill: var(--glass-floating-fill);
-  --material-sheen: var(--glass-sheen);
-  --material-filter: var(--glass-floating-filter);
-  --material-shadow: var(--glass-floating-shadow);
-  --material-border: var(--glass-edge);
-}
-:root[data-theme] :is([data-glass="card"], [data-glass="structural"], .sidebar) {
-  --material-fill: var(--glass-structural-fill);
-  --material-sheen: var(--glass-sheen);
-  --material-filter: var(--glass-structural-filter);
-  --material-shadow: var(--glass-inner-edge);
-  --material-border: var(--glass-edge-soft);
-}
-/* Nested information is another visible face of the same object, not another
-   backdrop root. Preserve local size/scroll/animation and semantic accents. */
-:root[data-theme] :is(
+  [data-glass="subcard"],
   .structure-card, .citation-card, .review-change, .artifact-card,
   .usage-metrics > article, .usage-chart-card, .run-inspector-section,
   .adaptive-metrics > div, .adaptive-coverage article,
   .research-scope, .selected-stage, .stage-raw-output, .findings article,
   .context-book, .chat-welcome > button, .evidence-grid > button, .restored-answer-draft
 ) {
-  background: var(--glass-action-sheen), var(--glass-control-fill) !important;
-  border-color: var(--glass-edge-soft) !important;
-  box-shadow: var(--glass-control-inner-edge) !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-@media (hover: hover) {
-  :root[data-theme] :is(.chat-welcome > button, .evidence-grid > button, .structure-card.relation-card):hover {
-    border-color: var(--accent-border) !important;
-    box-shadow: var(--glass-action-shadow) !important;
-  }
-}
-:root[data-theme] [data-glass="subcard"] {
-  --material-fill: var(--glass-control-fill);
-  --material-sheen: var(--glass-action-sheen);
+  --material-fill: var(--surface-subtle);
+  --material-sheen: none;
   --material-filter: none;
-  --material-shadow: var(--glass-control-inner-edge);
-  --material-border: var(--glass-edge-soft);
+  --material-shadow: none;
+  --material-border: var(--border-faint);
+  background: var(--material-fill);
+  border-color: var(--material-border);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
-:root[data-theme] :is([data-glass="card"] [data-glass="card"], .knowledge-modal-card [data-glass="card"]) {
-  --material-filter: none;
-}
-/* Panels and attached menus prioritize readable text over transparency. */
-:root[data-theme] :is(
-  [data-glass="panel"], .glass-surface-heavy, .knowledge-modal-card,
-  .task-sheet, .archive-dialog, .child-task-dialog, .path-card, .ppm-panel,
-  .motion-drawer__panel, .el-dialog, .el-message-box, .el-drawer, .el-popper,
-  .system-select-popper, .glass-picker, .el-message
-) {
-  --material-fill: var(--glass-panel-fill);
-  --material-sheen: var(--glass-panel-sheen);
-  --material-filter: var(--glass-panel-filter);
-  --material-shadow: var(--glass-panel-shadow);
-  --material-border: var(--glass-panel-edge);
-  /* Vibrant secondary text must survive the lighter panel, not fade into the
-     sampled content. This changes labels, never filters their foreground. */
-  --text-muted: var(--text-secondary);
-  --text-faint: var(--text-secondary);
-  --el-text-color-placeholder: var(--text-secondary);
-}
-/* Explicit roles win over legacy class adapters. Flat is a layout shell, not
-   another card behind a feed. Inset/group paint never changes size or motion. */
+
+/* Flat / Inset / Group roles */
 :root[data-theme] [data-glass="flat"] {
   --material-fill: transparent;
   --material-sheen: none;
   --material-filter: none;
   --material-shadow: none;
   --material-border: transparent;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
+
 :root[data-theme] [data-glass="inset"] {
-  --material-fill: color-mix(in srgb, var(--text-primary) 4%, transparent);
+  --material-fill: var(--surface-subtle);
   --material-sheen: none;
   --material-filter: none;
   --material-shadow: inset 0 1px 2px var(--glass-contact-shadow);
   --material-border: transparent;
+  background: var(--material-fill);
+  box-shadow: var(--material-shadow);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
+
 :root[data-theme] [data-glass="group"] {
-  --material-fill: var(--glass-floating-fill);
-  --material-sheen: var(--glass-action-sheen);
-  --material-filter: var(--glass-floating-filter);
-  --material-shadow: var(--glass-action-shadow);
-  --material-border: var(--glass-edge-soft);
-}
-:root[data-theme] :is(.knowledge-modal-card, .glass-surface-heavy, .task-toolbar, [data-glass="card"]) [data-glass="group"] {
-  --material-filter: none;
-}
-/* Search appearance is identical to Timeline/Wiki: one clear surface and rim,
-   not the extra lens previously added only to Reader/Tasks. */
-:root[data-theme] [data-glass="search"] {
   --material-fill: var(--glass-floating-fill);
   --material-sheen: var(--glass-sheen);
   --material-filter: var(--glass-floating-filter);
   --material-shadow: var(--glass-floating-shadow);
   --material-border: var(--glass-edge);
+  background: var(--material-sheen), var(--material-fill);
+  border-color: var(--material-border);
+  box-shadow: var(--material-shadow);
+  backdrop-filter: var(--material-filter);
+  -webkit-backdrop-filter: var(--material-filter);
 }
-/* All Selects use the same optical shell, including teleported/custom-class
-   dropdowns. No component wrappers, global DOM observers or foreground blur. */
-:root[data-theme] :is(.el-select__wrapper, .el-popper:has(.el-select-dropdown)) {
-  isolation: isolate;
-  background: none !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  border-color: transparent !important;
-  box-shadow: none !important;
-}
-:root[data-theme] .el-select__wrapper { position: relative; }
-:root[data-theme] .el-popper:has(.el-select-dropdown) {
-  --glass-control-surface-fill: var(--glass-menu-fill);
-  --glass-select-optics-shadow: var(--glass-inner-edge);
-  --text-muted: var(--text-primary);
-  --text-faint: var(--text-primary);
-  box-shadow: var(--glass-floating-shadow) !important;
-}
-:root[data-theme] :is(.el-select__wrapper, .el-popper:has(.el-select-dropdown))::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  pointer-events: none;
-  background: var(--glass-action-sheen), var(--glass-control-surface-fill);
-  box-shadow: var(--glass-select-optics-shadow, var(--glass-floating-shadow)), inset 0 0 0 .75px var(--glass-control-surface-edge);
-  backdrop-filter: var(--glass-floating-filter);
-  -webkit-backdrop-filter: var(--glass-floating-filter);
-}
-@supports ((mask-composite: exclude) or (-webkit-mask-composite: xor)) {
-  :root[data-theme] :is(.el-select__wrapper, .el-popper:has(.el-select-dropdown))::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    padding: 1px;
-    border-radius: inherit;
-    pointer-events: none;
-    background: linear-gradient(135deg, var(--glass-rim-light), var(--glass-control-surface-edge) 22%, transparent 42% 56%, var(--glass-rim-side) 78%, var(--glass-rim-shadow));
-    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-    -webkit-mask-composite: xor;
-    mask-composite: exclude;
-  }
-}
-:root[data-theme] .el-select__wrapper:is(.is-focused, :focus-within) { --glass-control-surface-edge: var(--accent-border); }
-:root[data-theme] .el-select__wrapper.is-disabled { opacity: .5; }
-:root[data-theme] .el-popper:has(.el-select-dropdown) .el-select-dropdown__item { color: var(--text-primary); }
-:root[data-theme] .el-popper:has(.el-select-dropdown) .el-select-dropdown__item.is-selected {
-  background: var(--glass-action-sheen), var(--glass-selection-fill) !important;
-  color: var(--text-primary);
-  box-shadow: var(--glass-selection-shadow);
-  font-weight: 650;
-}
-:root[data-theme] .el-popper:has(.el-select-dropdown) .el-select-dropdown__item.is-disabled { color: var(--text-faint); opacity: .5; }
-/* Stationary choices and sliding indicators use the same curved highlight.
-   An existing indicator keeps sole ownership of selection motion. */
-:root[data-theme] :is([data-glass="inset"] > button, [data-glass-choice]) {
-  background: transparent !important;
-  border-color: transparent !important;
-  box-shadow: none !important;
-  color: var(--text-muted);
-  transition: background-color var(--motion-fast) var(--ease-emphasized), color var(--motion-fast) var(--ease-emphasized), box-shadow var(--motion-fast) var(--ease-emphasized), transform var(--motion-instant) var(--ease-emphasized);
-}
-:root[data-theme] :is([data-glass-indicator], [data-glass="inset"] > button:is(.active, .is-active, [aria-pressed="true"], [aria-selected="true"]), [data-glass-choice]:is(.active, [aria-pressed="true"], [aria-current="page"])) {
-  background: var(--glass-action-sheen), var(--glass-selection-fill) !important;
-  border-color: var(--glass-selection-edge) !important;
-  box-shadow: var(--glass-selection-shadow) !important;
-  color: var(--text-primary);
-  font-weight: 650;
-}
-:root[data-theme] [data-glass="inset"]:has(> [data-glass-indicator]) > button {
-  background: transparent !important;
-  box-shadow: none !important;
-}
-:root[data-theme] [data-glass="inset"]:has(> [data-glass-indicator]) > button.active { color: var(--text-primary); }
-@media (hover: hover) {
-  :root[data-theme] :is([data-glass="inset"] > button, [data-glass-choice]):not(:disabled):hover { color: var(--text-primary); }
-}
-:root[data-theme] :is([data-glass="inset"] > button, [data-glass-choice]):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-:root[data-theme] :is([data-glass="inset"] > button, [data-glass-choice]):disabled { opacity: .45; cursor: not-allowed; }
-@media (prefers-reduced-motion: reduce) {
-  :root[data-theme] :is([data-glass="inset"] > button, [data-glass-choice]) { transition: none; transform: none !important; }
-}
-/* Nested controls use tint, not a second backdrop sampling pass. */
-:root[data-theme] :is(
-  .el-input__wrapper, .el-select__wrapper, .el-range-editor, .el-textarea__inner,
-  .glass-textarea, .glass-chip, .glass-icon-btn, .glass-btn,
-  .lang-tag, .tag, .stat-chip .stat-label
-) {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-/* Actions share optical paint, including former solid-blue primary buttons.
-   The host pane supplies backdrop sampling: no expensive filter per button. */
-:root[data-theme] :where(
-  [data-glass-action], .el-button:not(.is-text):not(.is-link), .glass-btn, .glass-icon-btn, .ui-icon-action,
-  button.primary, button.primary-action, button.confirm, .page-create,
-  .reader-shelf-add, .mobile-compose-action, .mobile-create-task, .chat-composer button,
-  .new-conversation-button, .task-action, .artifact-main-row > a,
-  .skill-file-tabs button, .document-tabs button
-) {
-  --control-fill: var(--glass-control-fill);
-  --control-sheen: var(--glass-sheen);
-  --control-label: var(--text-secondary);
-  --control-border: var(--glass-edge-soft);
-  --control-shadow: var(--glass-control-inner-edge);
-}
-/* Keep legacy paint bridged strongly; keep defaults weak so variants can win. */
-:root[data-theme] :is(
-  [data-glass-action], .el-button:not(.is-text):not(.is-link), .glass-btn, .glass-icon-btn, .ui-icon-action,
-  button.primary, button.primary-action, button.confirm, .page-create,
-  .reader-shelf-add, .mobile-compose-action, .mobile-create-task, .chat-composer button,
-  .new-conversation-button, .task-action, .artifact-main-row > a,
-  .skill-file-tabs button, .document-tabs button
-) {
-  background: var(--control-sheen), var(--control-fill) !important;
-  color: var(--control-label) !important;
-  border-color: var(--control-border) !important;
-  box-shadow: var(--control-shadow) !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-/* Weight, contrast and the edge distinguish the primary action, not blue fill. */
-:root[data-theme] :is(
-  [data-glass-action="primary"], .el-button--primary:not(.is-text):not(.is-link),
-  .glass-btn.primary, button.primary, button.primary-action, button.confirm,
-  .page-create, .reader-shelf-add, .mobile-compose-action, .mobile-create-task,
-  .chat-composer button:not(.chat-short-context-button), .artifact-main-row > a
-) {
-  --control-fill: var(--glass-action-fill);
-  --control-sheen: var(--glass-action-sheen);
-  --control-label: var(--glass-action-label);
-  --control-border: var(--glass-action-edge);
-  --control-shadow: var(--glass-action-shadow);
-  font-weight: 650;
-}
-:root[data-theme] :is(.el-button--danger, [data-glass-action="danger"], .task-action.is-cancel) {
-  --control-label: var(--glass-danger-label);
-  --control-fill: color-mix(in srgb, var(--el-color-danger) 7%, var(--glass-control-fill));
-  --control-border: color-mix(in srgb, var(--el-color-danger) 24%, var(--glass-edge-soft));
-}
-:root[data-theme] .el-button--success { --control-label: var(--glass-success-label); }
-:root[data-theme] .el-button--warning { --control-label: var(--glass-warning-label); }
-:root[data-theme] :is(
-  [data-glass-action], .el-button:not(.is-text):not(.is-link), .glass-btn, .glass-icon-btn, .ui-icon-action,
-  button.primary, button.primary-action, button.confirm, .page-create,
-  .reader-shelf-add, .mobile-compose-action, .mobile-create-task, .chat-composer button,
-  .new-conversation-button, .task-action, .artifact-main-row > a,
-  .skill-file-tabs button, .document-tabs button
-):not(:disabled):not(.is-disabled):not(.is-loading) {
-  &:hover { --control-fill: var(--glass-action-hover); --control-border: var(--glass-action-edge); }
-  &:active { --control-fill: var(--glass-action-pressed); }
-  &:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-}
-:root[data-theme] :is(
-  [data-glass-action], .el-button:not(.is-text):not(.is-link), .glass-btn, .glass-icon-btn, .ui-icon-action,
-  button.primary, button.primary-action, button.confirm, .page-create,
-  .reader-shelf-add, .mobile-compose-action, .mobile-create-task, .chat-composer button,
-  .new-conversation-button, .task-action
-):is(:disabled, .is-disabled) { opacity: .45; cursor: not-allowed; }
-:root[data-theme] :is(.skill-file-tabs button, .document-tabs button).active {
-  --control-fill: var(--glass-action-fill);
-  --control-sheen: var(--glass-action-sheen);
-  --control-label: var(--glass-action-label);
-  --control-border: var(--glass-action-edge);
-  --control-shadow: var(--glass-action-shadow);
-  font-weight: 650;
-}
-/* Borderless icon actions: explicit template markers keep text controls and
-   their enclosing glass surfaces out of this rule. Dock items (including icons)
-   own their shared navigation geometry instead of becoming stretched circles. */
-:root[data-theme] :is(
-  [data-icon-only], .ui-icon-action, .ui-action--quiet, .glass-icon-btn,
-  .el-dialog__headerbtn, .el-drawer__close-btn, .el-message-box__headerbtn, .el-picker-panel__icon-btn,
-  .el-pagination .btn-prev, .el-pagination .btn-next,
-  .sidebar.collapsed .collapse-btn
-) {
-  border: 0 !important;
-  border-radius: 50%;
-  background: transparent !important;
-  box-shadow: none !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
 
-  @media (hover: hover) {
-    &:not(:disabled):not(.is-disabled):not(.is-loading):hover {
-      background: var(--icon-action-hover, var(--bg-hover)) !important;
-    }
-  }
-  &:is(.active, [aria-pressed="true"]) {
-    background: var(--icon-action-pressed, var(--accent-light)) !important;
-  }
-  &:is(.is-danger, .danger, .el-button--danger, [data-glass-action="danger"]) {
-    --icon-action-hover: color-mix(in srgb, var(--glass-danger-label) 10%, transparent);
-    --icon-action-pressed: color-mix(in srgb, var(--glass-danger-label) 16%, transparent);
-  }
-  &:not(:disabled):not(.is-disabled):not(.is-loading):active {
-    background: var(--icon-action-pressed, var(--accent-light)) !important;
-  }
-  &:focus-visible {
-    outline: 2px solid var(--icon-action-focus, var(--accent)) !important;
-    outline-offset: 2px;
-    box-shadow: none !important;
-  }
-  &:is(:disabled, .is-disabled) { opacity: .45; cursor: not-allowed; }
-}
-:root[data-theme] .image-viewer-overlay {
-  --icon-action-hover: rgba(255, 255, 255, .12);
-  --icon-action-pressed: rgba(255, 255, 255, .2);
-  --icon-action-focus: #fff;
-}
-[data-icon-only][data-glass-rim]::before,
-[data-icon-only] > .glass-optics { display: none; }
-
-/* A sidebar inside an already filtered modal uses only tint and an inner edge. */
-:root[data-theme] :is(.knowledge-modal-card, .motion-drawer__panel) [data-glass="structural"] {
+/* Search bars: crisp luminous glass field */
+:root[data-theme] :is([data-glass="search"], .knowledge-search, .search-box, .task-search, .shelf-search) {
   --material-fill: var(--glass-control-fill);
-  --material-filter: none;
-  --material-shadow: var(--glass-inner-edge);
+  --material-sheen: var(--glass-sheen);
+  --material-filter: var(--glass-floating-filter);
+  --material-shadow: var(--glass-inner-edge), 0 0 0 0.5px var(--glass-outer-edge), var(--shadow-xs);
+  --material-border: var(--glass-edge);
+  background: var(--material-sheen), var(--material-fill);
+  border-color: var(--material-border);
+  box-shadow: var(--material-shadow);
+  backdrop-filter: var(--material-filter);
+  -webkit-backdrop-filter: var(--material-filter);
 }
-/* Media overlays always have a dark control plane, even in a light theme. */
-:root[data-theme] :is(.viewer-close, .viewer-nav, .viewer-zoom-btn, .viewer-counter) {
-  --material-fill: var(--glass-media-fill);
+:root[data-theme] :is(.task-toolbar, .reader-topbar, .knowledge-modal-card) :is([data-glass="search"], .task-search, .shelf-search) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+:root[data-theme] :is([data-glass="search"], .knowledge-search, .search-box, .task-search, .reader-search-field):focus-within {
+  --material-border: var(--accent-border);
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 3px var(--accent-light), var(--glass-inner-edge);
+}
+
+/* ── 2. App Shell Sidebar: Translucent Vibrancy Chrome ── */
+:root[data-theme] .sidebar {
+  --material-fill: var(--glass-structural-fill);
+  --material-sheen: var(--glass-sheen);
+  --material-filter: var(--glass-structural-filter);
+  background: var(--material-sheen), var(--material-fill);
+  backdrop-filter: var(--material-filter);
+  -webkit-backdrop-filter: var(--material-filter);
+  border-right: 1px solid var(--glass-edge-soft);
+  box-shadow: inset -1px 0 0 var(--glass-outer-edge);
+}
+
+/* ── 3. Floating Chrome: High-Craft Crystal Liquid Glass ── */
+:root[data-theme] :is(
+  [data-glass="floating"], .dock-glass, .reader-mobile-toolbar, .fs-fab,
+  .reader-toast, .error-banner, .undo-snackbar, .published-notice,
+  .mobile-detail-nav, .canvas-notice, .canvas-hint, .mv-mobile-close,
+  .mobile-context-actions, .reader-selection-menu, .chat-composer,
+  .mobile-filter-summary, :where(.mobile-global-header.header-scrolled)
+) {
+  --material-fill: var(--glass-floating-fill);
   --material-sheen: var(--glass-sheen);
   --material-filter: var(--glass-floating-filter);
   --material-shadow: var(--glass-floating-shadow);
-  --material-border: var(--glass-media-edge);
-  color: var(--glass-media-label);
+  --material-border: var(--glass-edge);
+  background: var(--material-sheen), var(--material-fill);
+  backdrop-filter: var(--material-filter);
+  -webkit-backdrop-filter: var(--material-filter);
+  border-color: var(--material-border);
+  box-shadow: var(--material-shadow);
 }
-:root[data-theme] [data-glass-tone="media"] {
-  --material-fill: var(--glass-media-fill);
-  --material-border: var(--glass-media-edge);
-  color: var(--glass-media-label);
-}
-:root[data-theme] [data-glass-tone="media"] button { color: inherit; }
-/* A scrim dims the page; it is not another bright glass surface. */
-:root[data-theme] :is(.el-overlay, .motion-drawer__scrim, .path-overlay, .ppm-overlay) {
-  background: var(--glass-scrim-fill) !important;
-  backdrop-filter: var(--glass-scrim-filter) !important;
-  -webkit-backdrop-filter: var(--glass-scrim-filter) !important;
-}
-/* MotionModal fades its separate scrim plane, never the entire sheet. */
-:root[data-theme] .motion-modal { background: transparent !important; }
-:root[data-theme] .image-viewer-overlay {
-  background: rgba(0, 0, 0, .72);
-  backdrop-filter: var(--glass-scrim-filter);
-  -webkit-backdrop-filter: var(--glass-scrim-filter);
-}
-@media (max-width: 768px) {
-  /* Timeline has separate search / add / filter pills, not a second glass slab. */
-  :root[data-theme] .timeline-page .toolbar-row {
-    background: transparent;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-    box-shadow: none;
-  }
-}
-:root[data-theme] :is(.knowledge-search, .search-box, .task-search, .reader-search-field):focus-within {
-  --material-border: var(--accent-border);
-}
-@media (hover: hover) {
-  :root[data-theme] .reader-file-search-trigger:hover {
-    --material-border: var(--accent-border);
-  }
-}
-:root[data-theme] .mobile-filter-summary.active {
-  --material-border: var(--accent-border);
-  --material-fill: color-mix(in srgb, var(--accent) 12%, var(--glass-floating-fill));
-}
-:root[data-theme] .reader-toast.success {
-  --material-border: color-mix(in srgb, #34c759 32%, var(--glass-edge));
-  --material-fill: color-mix(in srgb, #34c759 12%, var(--glass-floating-fill));
-}
-:root[data-theme] :is(.reader-toast.error, .error-banner) {
-  --material-border: color-mix(in srgb, #ff453a 32%, var(--glass-edge));
-  --material-fill: color-mix(in srgb, #ff453a 12%, var(--glass-floating-fill));
-}
-:root[data-theme] :is(.mobile-dock-item, .mobile-sub-dock-item, .knowledge-tabs a):not(.active):not(.router-link-exact-active) {
-  color: var(--glass-label);
-}
-/* Fullscreen reading remains one unfiltered document, not a translucent pane. */
-:root[data-theme] .reader-page:fullscreen .pane-center {
-  background: transparent !important;
-  box-shadow: none !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-/* Opt-in only: hosts are positioned and do not already own ::before.
-   Rim and background optics never intercept input or filter foreground labels. */
-:where(.task-toolbar, .reader-topbar, .search-box)[data-glass-rim] { position: relative; }
+
+/* Delicate diagonal specular prism rim on opt-in floating glass capsules */
 @supports ((mask-composite: exclude) or (-webkit-mask-composite: xor)) {
   [data-glass-rim]::before {
     content: '';
@@ -573,23 +309,224 @@
     padding: 1px;
     border-radius: inherit;
     pointer-events: none;
-    background: linear-gradient(135deg, var(--glass-rim-light) 0%, var(--glass-rim-side) 22%, transparent 42% 56%, var(--glass-rim-bottom) 78%, var(--glass-rim-shadow) 100%);
+    background: linear-gradient(135deg, var(--glass-rim-light) 0%, var(--glass-rim-side) 24%, transparent 48% 60%, var(--glass-rim-side) 84%, var(--glass-rim-shadow) 100%);
     -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
     mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
     -webkit-mask-composite: xor;
     mask-composite: exclude;
   }
 }
-/* The host must not itself be a filtered backdrop root: the independent lens
-   samples the actual scrolling document, not a previously frosted parent. */
-.chat-composer { position: relative; }
+
+/* ── 4. Overlays, Modals, Drawers, Popovers: High-Legibility Thick Optical Glass ── */
+:root[data-theme] :is(
+  [data-glass="panel"], .glass-surface-heavy, .knowledge-modal-card,
+  .task-sheet, .archive-dialog, .child-task-dialog, .path-card, .ppm-panel,
+  .motion-drawer__panel, .el-dialog, .el-message-box, .el-drawer,
+  .el-popper:has(.el-select-dropdown), .el-popover.el-popper,
+  .system-select-popper, .glass-picker, .el-message
+) {
+  --material-fill: var(--glass-panel-fill);
+  --material-sheen: var(--glass-panel-sheen);
+  --material-filter: var(--glass-panel-filter);
+  --material-shadow: var(--glass-panel-shadow);
+  --material-border: var(--glass-panel-edge);
+  background: var(--material-sheen), var(--material-fill) !important;
+  backdrop-filter: var(--material-filter) !important;
+  -webkit-backdrop-filter: var(--material-filter) !important;
+  border-color: var(--material-border) !important;
+  box-shadow: var(--material-shadow) !important;
+}
+
+/* Media controls always use dark frosted glass regardless of theme */
+:root[data-theme] :is(.viewer-close, .viewer-nav, .viewer-zoom-btn, .viewer-counter, [data-glass-tone="media"]) {
+  --material-fill: var(--glass-media-fill);
+  --material-sheen: var(--glass-sheen);
+  --material-filter: var(--glass-floating-filter);
+  --material-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), var(--shadow-md);
+  --material-border: var(--glass-media-edge);
+  background: var(--material-sheen), var(--material-fill);
+  border-color: var(--material-border);
+  box-shadow: var(--material-shadow);
+  color: var(--glass-media-label);
+}
+:root[data-theme] [data-glass-tone="media"] button { color: inherit; }
+
+/* Scrim dims background smoothly */
+:root[data-theme] :is(.el-overlay, .motion-drawer__scrim, .path-overlay, .ppm-overlay) {
+  background: var(--glass-scrim-fill) !important;
+  backdrop-filter: var(--glass-scrim-filter) !important;
+  -webkit-backdrop-filter: var(--glass-scrim-filter) !important;
+}
+:root[data-theme] .motion-modal { background: transparent !important; }
+:root[data-theme] .image-viewer-overlay {
+  background: rgba(8, 10, 14, 0.80);
+  backdrop-filter: var(--glass-scrim-filter);
+  -webkit-backdrop-filter: var(--glass-scrim-filter);
+}
+
+/* ── 5. Segmented Control Choices & Moving Indicators ── */
+:root[data-theme] :is([data-glass="inset"] > button, [data-glass-choice]) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  transition: background-color var(--motion-fast) var(--ease-emphasized),
+              color var(--motion-fast) var(--ease-emphasized),
+              box-shadow var(--motion-fast) var(--ease-emphasized),
+              transform var(--motion-instant) var(--ease-emphasized);
+}
+:root[data-theme] :is(
+  [data-glass-indicator],
+  [data-glass="inset"] > button:is(.active, .is-active, [aria-pressed="true"], [aria-selected="true"]),
+  [data-glass-choice]:is(.active, [aria-pressed="true"], [aria-current="page"])
+) {
+  background: var(--glass-selection-fill);
+  border-color: var(--glass-selection-edge);
+  box-shadow: var(--glass-selection-shadow);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+:root[data-theme] [data-glass="inset"]:has(> [data-glass-indicator]) > button {
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-theme] [data-glass="inset"]:has(> [data-glass-indicator]) > button.active {
+  color: var(--text-primary);
+}
+@media (hover: hover) {
+  :root[data-theme] :is([data-glass="inset"] > button, [data-glass-choice]):not(:disabled):hover {
+    color: var(--text-primary);
+  }
+}
+
+/* ── 6. Clear Button & Action Hierarchy ── */
+/* Secondary / Default Controls: Frosted Glass Chip Feel without nested blur */
+:root[data-theme] :is(
+  [data-glass-action], .el-button:not(.is-text):not(.is-link):not([data-icon-only]),
+  .glass-btn, .new-conversation-button, .task-action, .artifact-main-row > a,
+  .skill-file-tabs button, .document-tabs button
+) {
+  background: var(--glass-control-fill);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--glass-control-inner-edge), var(--shadow-xs);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+@media (hover: hover) {
+  :root[data-theme] :is(
+    [data-glass-action], .el-button:not(.is-text):not(.is-link):not([data-icon-only]),
+    .glass-btn, .new-conversation-button, .task-action
+  ):not(:disabled):not(.is-disabled):not(.is-loading):hover {
+    background: var(--glass-selection-fill);
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+  }
+}
+
+/* Primary Actions — Luminous Accent Glass Fill */
+:root[data-theme] :is(
+  [data-glass-action="primary"],
+  .el-button--primary:not(.is-text):not(.is-link):not([data-icon-only]),
+  .glass-btn.primary, button.primary, button.primary-action, button.confirm,
+  .page-create, .mobile-compose-action, .mobile-create-task
+) {
+  background: var(--glass-action-sheen), var(--glass-action-fill) !important;
+  color: var(--glass-action-label) !important;
+  border: 1px solid transparent !important;
+  box-shadow: var(--glass-action-shadow) !important;
+  font-weight: 600 !important;
+}
+@media (hover: hover) {
+  :root[data-theme] :is(
+    [data-glass-action="primary"],
+    .el-button--primary:not(.is-text):not(.is-link):not([data-icon-only]),
+    .glass-btn.primary, button.primary, button.primary-action, button.confirm,
+    .page-create, .mobile-compose-action, .mobile-create-task
+  ):not(:disabled):not(.is-disabled):not(.is-loading):hover {
+    background: var(--glass-action-sheen), var(--glass-action-hover) !important;
+    color: var(--glass-action-label) !important;
+  }
+}
+:root[data-theme] :is(
+  [data-glass-action="primary"],
+  .el-button--primary:not(.is-text):not(.is-link):not([data-icon-only]),
+  .glass-btn.primary, button.primary, button.primary-action, button.confirm
+):not(:disabled):not(.is-disabled):active {
+  background: var(--glass-action-pressed) !important;
+}
+
+/* Danger / Warning / Success Button Variants */
+:root[data-theme] :is(.el-button--danger, [data-glass-action="danger"], .task-action.is-cancel):not([data-icon-only]) {
+  background: color-mix(in srgb, var(--glass-danger-label) 11%, var(--glass-control-fill)) !important;
+  color: var(--glass-danger-label) !important;
+  border-color: color-mix(in srgb, var(--glass-danger-label) 28%, transparent) !important;
+  box-shadow: none !important;
+}
+@media (hover: hover) {
+  :root[data-theme] :is(.el-button--danger, [data-glass-action="danger"], .task-action.is-cancel):not([data-icon-only]):not(:disabled):not(.is-disabled):hover {
+    background: color-mix(in srgb, var(--glass-danger-label) 17%, var(--glass-control-fill)) !important;
+    border-color: color-mix(in srgb, var(--glass-danger-label) 42%, transparent) !important;
+  }
+}
+:root[data-theme] .el-button--success:not([data-icon-only]) { color: var(--glass-success-label); }
+:root[data-theme] .el-button--warning:not([data-icon-only]) { color: var(--glass-warning-label); }
+
+/* Borderless Icon-Only Actions */
+:where(:root[data-theme]) :where([data-icon-only], .ui-icon-action, .ui-action--quiet, .glass-icon-btn) {
+  color: var(--text-secondary);
+}
+:root[data-theme] :is(
+  [data-icon-only], .ui-icon-action, .ui-action--quiet, .glass-icon-btn,
+  .el-dialog__headerbtn, .el-drawer__close-btn, .el-message-box__headerbtn,
+  .el-picker-panel__icon-btn, .el-pagination .btn-prev, .el-pagination .btn-next
+) {
+  border: 0 !important;
+  border-radius: 10px;
+  background: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+:root[data-theme] :is([data-icon-only], .ui-icon-action).el-button--primary {
+  background: var(--glass-action-sheen), var(--accent) !important;
+  color: var(--accent-contrast) !important;
+  box-shadow: var(--glass-action-shadow) !important;
+}
+@media (hover: hover) {
+  :root[data-theme] :is(
+    [data-icon-only], .ui-icon-action, .ui-action--quiet, .glass-icon-btn,
+    .el-dialog__headerbtn, .el-drawer__close-btn, .el-message-box__headerbtn
+  ):not(.el-button--primary):not(:disabled):not(.is-disabled):hover {
+    background: var(--icon-action-hover, var(--bg-hover)) !important;
+    color: var(--text-primary);
+  }
+  :root[data-theme] :is([data-icon-only], .ui-icon-action).el-button--primary:not(:disabled):not(.is-disabled):hover {
+    background: var(--glass-action-sheen), var(--accent-hover) !important;
+    color: var(--accent-contrast) !important;
+  }
+}
+:root[data-theme] :is([data-icon-only], .ui-icon-action, .ui-action--quiet):is(.active, [aria-pressed="true"]):not(.el-button--primary) {
+  background: var(--accent-light) !important;
+  color: var(--accent) !important;
+}
+:root[data-theme] :is([data-icon-only], .ui-icon-action, .ui-action--quiet):is(.is-danger, .danger, .el-button--danger, [data-glass-action="danger"]) {
+  color: var(--glass-danger-label) !important;
+  --icon-action-hover: color-mix(in srgb, var(--glass-danger-label) 11%, transparent);
+}
+:root[data-theme] .image-viewer-overlay {
+  --icon-action-hover: rgba(255, 255, 255, 0.14);
+}
+[data-icon-only][data-glass-rim]::before,
+[data-icon-only] > .glass-optics { display: none; }
+
+/* ── 7. Lightweight Pure-CSS Optical Layer (Scroll-Edge & Floating) ── */
 :root[data-theme] [data-glass-lens] {
   isolation: isolate;
   background: none !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
-.glass-optics-defs { position: fixed; width: 0; height: 0; pointer-events: none; }
 .glass-optics {
   position: absolute;
   inset: 0;
@@ -598,44 +535,17 @@
   border-radius: inherit;
   pointer-events: none;
   background: var(--material-sheen, var(--glass-sheen)), var(--material-fill, var(--glass-floating-fill));
-  backdrop-filter: var(--glass-lens-filter, var(--glass-floating-filter));
-  -webkit-backdrop-filter: var(--glass-lens-filter, var(--glass-floating-filter));
-}
-/* A continuous edge haze remains available in WebKit without SVG refraction.
-   The two masks form a feathered perimeter, not a white glow in the center. */
-.glass-optics__edge {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  backdrop-filter: var(--glass-lens-edge-filter);
-  -webkit-backdrop-filter: var(--glass-lens-edge-filter);
-  -webkit-mask-image: linear-gradient(to bottom, #000, transparent 12px calc(100% - 12px), #000), linear-gradient(to right, #000, transparent 12px calc(100% - 12px), #000);
-  mask-image: linear-gradient(to bottom, #000, transparent 12px calc(100% - 12px), #000), linear-gradient(to right, #000, transparent 12px calc(100% - 12px), #000);
-  -webkit-mask-composite: source-over;
-  mask-composite: add;
-}
-/* SVG already bends the rounded perimeter; the secondary haze is gentler. */
-[data-glass-lens="svg"] .glass-optics__edge { opacity: .55; }
-/* Reading controls sit over dense moving text, so their glass is thicker than
-   chips. Keep the bounded refraction, but soften legible background letterforms
-   and tint the center enough to protect foreground icons/title in every theme. */
-:root[data-theme] .reader-mobile-toolbar {
-  --material-border: color-mix(in srgb, var(--glass-rim-light) 45%, var(--glass-edge));
+  backdrop-filter: var(--glass-floating-filter);
+  -webkit-backdrop-filter: var(--glass-floating-filter);
 }
 .reader-mobile-toolbar > .glass-optics {
-  background: var(--glass-reader-toolbar-sheen), var(--glass-reader-toolbar-fill);
-  backdrop-filter: var(--glass-lens-filter, var(--glass-floating-filter)) var(--glass-reader-toolbar-soften-filter);
-  -webkit-backdrop-filter: var(--glass-lens-filter, var(--glass-floating-filter)) var(--glass-reader-toolbar-soften-filter);
-}
-.reader-mobile-toolbar .glass-optics__edge {
-  opacity: .8;
-  backdrop-filter: var(--glass-reader-toolbar-edge-filter);
-  -webkit-backdrop-filter: var(--glass-reader-toolbar-edge-filter);
+  background: var(--glass-sheen), var(--glass-reader-toolbar-fill);
+  backdrop-filter: var(--glass-panel-filter);
+  -webkit-backdrop-filter: var(--glass-panel-filter);
 }
 :root[data-theme] .reader-mobile-toolbar button { color: var(--text-primary); }
-/* A header is an open scroll edge, not a closed floating capsule. No stroke,
-   rim sheen or contact shadow: only the background blur/tint tapers out. */
+
+/* Open scroll edge (mobile sticky headers / reader topbar) — soft fade, zero hard divider */
 :root[data-theme] [data-glass="scroll-edge"] {
   isolation: isolate;
   overflow: visible;
@@ -650,29 +560,17 @@
 [data-glass="scroll-edge"] > .glass-optics {
   bottom: calc(var(--glass-scroll-edge-fade) * -1);
   border-radius: 0;
-  background: color-mix(in srgb, var(--bg-base) 35%, transparent);
-  backdrop-filter: var(--glass-floating-filter);
-  -webkit-backdrop-filter: var(--glass-floating-filter);
-  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - var(--glass-scroll-edge-fade) - 8px), rgba(0, 0, 0, .72) calc(100% - 28px), rgba(0, 0, 0, .24) calc(100% - 12px), transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - var(--glass-scroll-edge-fade) - 8px), rgba(0, 0, 0, .72) calc(100% - 28px), rgba(0, 0, 0, .24) calc(100% - 12px), transparent 100%);
-}
-[data-glass="scroll-edge"] .glass-optics__edge {
-  border-radius: 0;
+  background: color-mix(in srgb, var(--bg-base) 68%, transparent);
   backdrop-filter: var(--glass-scroll-edge-filter);
   -webkit-backdrop-filter: var(--glass-scroll-edge-filter);
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, .85) 35%, transparent 75%);
-  mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, .85) 35%, transparent 75%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - var(--glass-scroll-edge-fade)), rgba(0, 0, 0, 0.55) calc(100% - 14px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - var(--glass-scroll-edge-fade)), rgba(0, 0, 0, 0.55) calc(100% - 14px), transparent 100%);
 }
-/* Bottom toolbars use the same open edge, mirrored toward the content above. */
 [data-glass="scroll-edge"][data-glass-edge="bottom"] > .glass-optics {
   top: calc(var(--glass-scroll-edge-fade) * -1);
   bottom: 0;
-  -webkit-mask-image: linear-gradient(to top, #000 0, #000 calc(100% - var(--glass-scroll-edge-fade) - 8px), rgba(0, 0, 0, .72) calc(100% - 28px), rgba(0, 0, 0, .24) calc(100% - 12px), transparent 100%);
-  mask-image: linear-gradient(to top, #000 0, #000 calc(100% - var(--glass-scroll-edge-fade) - 8px), rgba(0, 0, 0, .72) calc(100% - 28px), rgba(0, 0, 0, .24) calc(100% - 12px), transparent 100%);
-}
-[data-glass="scroll-edge"][data-glass-edge="bottom"] .glass-optics__edge {
-  -webkit-mask-image: linear-gradient(to top, #000 0%, rgba(0, 0, 0, .85) 35%, transparent 75%);
-  mask-image: linear-gradient(to top, #000 0%, rgba(0, 0, 0, .85) 35%, transparent 75%);
+  -webkit-mask-image: linear-gradient(to top, #000 0, #000 calc(100% - var(--glass-scroll-edge-fade)), rgba(0, 0, 0, 0.55) calc(100% - 14px), transparent 100%);
+  mask-image: linear-gradient(to top, #000 0, #000 calc(100% - var(--glass-scroll-edge-fade)), rgba(0, 0, 0, 0.55) calc(100% - 14px), transparent 100%);
 }
 .mobile-global-header[data-glass="scroll-edge"] > .glass-optics,
 .mobile-task-detail-nav[data-glass="scroll-edge"] > .glass-optics {
@@ -680,115 +578,118 @@
   transition: opacity var(--motion-normal) var(--ease-emphasized);
 }
 .mobile-global-header.header-scrolled[data-glass="scroll-edge"] > .glass-optics,
-.mobile-task-detail-nav.header-scrolled[data-glass="scroll-edge"] > .glass-optics { opacity: 1; }
-@media (prefers-reduced-motion: reduce) {
-  .mobile-global-header[data-glass="scroll-edge"] > .glass-optics,
-  .mobile-task-detail-nav[data-glass="scroll-edge"] > .glass-optics { transition: none; }
+.mobile-task-detail-nav.header-scrolled[data-glass="scroll-edge"] > .glass-optics {
+  opacity: 1;
 }
-.chat-composer :is(textarea, button), .reader-document-label {
-  text-shadow: 0 1px 2px color-mix(in srgb, var(--bg-base) 85%, transparent);
+
+/* Status accents on toasts & filter summaries */
+:root[data-theme] .mobile-filter-summary.active {
+  border-color: var(--accent-border);
+  background: var(--accent-light);
+  color: var(--accent);
 }
-:root[data-theme] .chat-composer textarea::placeholder { color: var(--text-secondary) !important; }
+:root[data-theme] .reader-toast.success {
+  border-color: color-mix(in srgb, var(--glass-success-label) 32%, var(--glass-edge));
+}
+:root[data-theme] :is(.reader-toast.error, .error-banner) {
+  border-color: color-mix(in srgb, var(--glass-danger-label) 32%, var(--glass-edge));
+}
+:root[data-theme] .reader-page:fullscreen .pane-center,
+:root[data-theme] .reader-page.is-fs-transitioning .glass-optics {
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
 .reader-page.is-fs-transitioning .glass-optics { display: none; }
-/* Solid values propagate through aliases and surface roles, including lazy pages. */
+
+/* Mobile: keep cards lighter on phone GPUs while retaining floating dock & sheet glass */
+@media (max-width: 768px) {
+  :root[data-theme] :is([data-glass="card"], .glass-surface, .knowledge-surface, .repo-card) {
+    --material-filter: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: color-mix(in srgb, var(--glass-solid) 86%, var(--bg-base));
+  }
+}
+
+/* ── 8. Accessibility Fallbacks ── */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root[data-theme] {
     --glass-floating-fill: var(--glass-solid);
     --glass-panel-fill: var(--glass-solid);
     --glass-structural-fill: var(--glass-solid);
     --glass-content-fill: var(--glass-solid);
-    --glass-control-fill: var(--glass-solid);
     --glass-floating-filter: none;
-    --glass-lens-edge-filter: none;
-    --glass-reader-toolbar-soften-filter: none;
-    --glass-reader-toolbar-edge-filter: none;
-    --glass-scroll-edge-filter: none;
     --glass-panel-filter: none;
     --glass-structural-filter: none;
+    --glass-content-filter: none;
+    --glass-scroll-edge-filter: none;
     --glass-scrim-filter: none;
-    --glass-media-fill: #202127;
-    --glass-selection-fill: var(--glass-solid);
-    --glass-control-surface-fill: var(--glass-solid);
-    --glass-menu-fill: var(--glass-solid);
   }
   :root[data-theme] [data-glass="scroll-edge"] { background: var(--glass-solid) !important; }
   [data-glass="scroll-edge"] > .glass-optics { display: none; }
 }
+
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   :root[data-theme] {
     --glass-floating-fill: var(--glass-solid);
     --glass-panel-fill: var(--glass-solid);
     --glass-structural-fill: var(--glass-solid);
     --glass-content-fill: var(--glass-solid);
-    --glass-control-fill: var(--glass-solid);
     --glass-floating-filter: none;
-    --glass-lens-edge-filter: none;
-    --glass-reader-toolbar-soften-filter: none;
-    --glass-reader-toolbar-edge-filter: none;
-    --glass-scroll-edge-filter: none;
     --glass-panel-filter: none;
     --glass-structural-filter: none;
+    --glass-content-filter: none;
+    --glass-scroll-edge-filter: none;
     --glass-scrim-filter: none;
-    --glass-media-fill: #202127;
-    --glass-selection-fill: var(--glass-solid);
-    --glass-control-surface-fill: var(--glass-solid);
-    --glass-menu-fill: var(--glass-solid);
-    --glass-sheen: linear-gradient(transparent, transparent);
-    --glass-action-sheen: linear-gradient(transparent, transparent);
-    --glass-panel-sheen: linear-gradient(transparent, transparent);
+    --glass-media-fill: #1b1d24;
+    --glass-sheen: none;
+    --glass-panel-sheen: none;
   }
   [data-glass-rim]::before { display: none; }
   :root[data-theme] [data-glass-lens] { background: var(--glass-solid) !important; }
   :root[data-theme] [data-glass-lens][data-glass-tone="media"] { background: var(--glass-media-fill) !important; }
   :root[data-theme] [data-glass="scroll-edge"] { background: var(--glass-solid) !important; }
   .glass-optics { display: none; }
-  :root[data-theme] :is(.el-select__wrapper, .el-popper:has(.el-select-dropdown))::after { display: none; }
 }
+
 @media (prefers-contrast: more) {
-  :root[data-theme] { --glass-edge: var(--text-muted); --glass-edge-soft: var(--text-muted); --glass-field-edge: var(--text-muted); --glass-panel-edge: var(--text-muted); --glass-selection-edge: var(--text-muted); }
+  :root[data-theme] {
+    --border-faint: var(--text-muted);
+    --border-subtle: var(--text-muted);
+    --glass-edge: var(--text-muted);
+    --glass-edge-soft: var(--text-muted);
+    --glass-panel-edge: var(--text-muted);
+  }
 }
+
 @media (forced-colors: active) {
   :root[data-theme] {
+    --bg-base: Canvas;
+    --bg-canvas: Canvas;
+    --surface-card: Canvas;
+    --surface-subtle: Canvas;
     --glass-solid: Canvas;
     --glass-floating-fill: Canvas;
     --glass-panel-fill: Canvas;
     --glass-structural-fill: Canvas;
     --glass-content-fill: Canvas;
-    --glass-control-fill: Canvas;
     --glass-floating-filter: none;
-    --glass-lens-edge-filter: none;
-    --glass-reader-toolbar-soften-filter: none;
-    --glass-reader-toolbar-edge-filter: none;
-    --glass-scroll-edge-filter: none;
     --glass-panel-filter: none;
     --glass-structural-filter: none;
+    --glass-content-filter: none;
+    --glass-scroll-edge-filter: none;
     --glass-scrim-filter: none;
-    --glass-media-fill: Canvas;
-    --glass-media-label: CanvasText;
-    --glass-media-edge: CanvasText;
     --glass-edge: CanvasText;
     --glass-edge-soft: CanvasText;
-    --glass-action-fill: ButtonFace;
-    --glass-action-hover: ButtonFace;
-    --glass-action-pressed: ButtonFace;
-    --glass-action-label: ButtonText;
-    --glass-action-edge: ButtonText;
-    --glass-action-sheen: linear-gradient(transparent, transparent);
-    --glass-danger-label: ButtonText;
-    --glass-warning-label: ButtonText;
-    --glass-success-label: ButtonText;
-    --glass-selection-fill: Highlight;
-    --glass-selection-edge: Highlight;
-    --glass-panel-sheen: linear-gradient(transparent, transparent);
     --glass-panel-edge: CanvasText;
-    --glass-control-surface-fill: Canvas;
-    --glass-menu-fill: Canvas;
+    --glass-action-fill: ButtonFace;
+    --glass-action-label: ButtonText;
+    --glass-selection-fill: Highlight;
   }
   [data-glass-rim]::before { display: none; }
-  :root[data-theme] [data-glass-lens] { background: Canvas !important; }
+  :root[data-theme] [data-glass-lens],
   :root[data-theme] [data-glass="scroll-edge"] { background: Canvas !important; }
   .glass-optics { display: none; }
-  :root[data-theme] :is(.el-select__wrapper, .el-popper:has(.el-select-dropdown)) { outline: 1px solid CanvasText; outline-offset: -1px; }
-  :root[data-theme] :is(.el-select__wrapper, .el-popper:has(.el-select-dropdown))::after { display: none; }
-  :root[data-theme] :is([data-glass="inset"] > button:is(.active, .is-active, [aria-pressed="true"], [aria-selected="true"]), [data-glass-choice]:is(.active, [aria-pressed="true"], [aria-current="page"])) { color: HighlightText; }
+  :root[data-theme] :is([data-glass="inset"] > button.active, [data-glass-choice].active) { color: HighlightText; }
 }
