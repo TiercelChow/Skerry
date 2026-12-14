@@ -23,29 +23,29 @@
   position: absolute;
   bottom: 0;
   right: 0;
-  width: min(72vw, 96vh, 1380px);
+  width: min(74vw, 98vh, 1420px);
   height: auto;
-  color: #243354;
-  opacity: .13;
-  mask-image: linear-gradient(to right, transparent 6%, #000 58%);
+  color: #1e3358;
+  opacity: .20;
+  mask-image: linear-gradient(to right, transparent 4%, #000 54%);
   pointer-events: none;
   user-select: none;
 }
 :root[data-theme="dark"] .skerry-backdrop {
-  color: #9db5d2;
-  --swell: #4e98a8;
-  --tide: #195868;
-  --deep: #385e9d;
+  color: #8eb2dc;
+  --swell: #3fa2b8;
+  --tide: #1b697c;
+  --deep: #4672ba;
   --foam: var(--bg-base);
-  opacity: .17;
+  opacity: .24;
 }
 :root[data-theme="eye-care"] .skerry-backdrop {
-  color: #284637;
-  --swell: #366553;
-  --tide: #94b695;
-  --deep: #567d6d;
+  color: #264838;
+  --swell: #356e59;
+  --tide: #8eb891;
+  --deep: #507d6d;
   --foam: #f4ffec;
-  opacity: .13;
+  opacity: .18;
 }
 @media (max-width: 768px) {
   /* Extend the water under the dock without stretching the reef. */

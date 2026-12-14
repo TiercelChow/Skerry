@@ -42,7 +42,7 @@ test('Wiki and Skill surfaces no longer reference missing legacy material tokens
 
 test('panels use high-radius frosted glass with clean top highlight and media tone isolation', async () => {
   const css = await source('styles/materials.css')
-  assert.match(css, /--glass-panel-filter:\s*blur\(28px\)/)
+  assert.match(css, /--glass-panel-filter:\s*blur\(20px\)/)
   assert.match(css, /--glass-panel-edge:/)
   assert.match(css, /--glass-panel-shadow:[^;]*var\(--glass-panel-inner-edge\)/)
   assert.match(css, /\.glass-optics\s*\{[^}]*background:\s*var\(--material-sheen,[^;]*var\(--material-fill,/)

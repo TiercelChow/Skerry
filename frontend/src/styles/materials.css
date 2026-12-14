@@ -1,10 +1,13 @@
-/* Skerry Refined Apple Liquid Glass Material System.
-   - Atmospheric canvas (--bg-canvas) provides soft tonal depth for glass refraction.
-   - Cards & structural panes use luminous satin-glass (18px crystal blur + directional
-     specular glaze + whisper-fine bright glass rim), NEVER stacking blur on nested items.
-   - Floating chrome & overlays use high-translucency crystal glass (24px–28px blur +
-     185%–195% vibrancy + diagonal optical rim highlight).
-   - Pure CSS optical glass with zero SVG distortion or Canvas rasterization overhead. */
+/* Skerry Crystal Liquid Glass Material System.
+   Optical physics (real curved glass, NOT milky plastic):
+   - Crystal-clear low-opacity center so background light & shapes breathe cleanly through
+     without milky white haze.
+   - Crisp medium optical blur + high chromatic vibrancy (saturate 180%–200%, subtle brightness
+     & contrast lift) instead of foggy opaque blur.
+   - Specular Fresnel bevel concentrates light ONLY along the curved perimeter (top-left bright
+     catch-light + bottom-right internal bounce + subtle chromatic edge + soft meniscus volume),
+     never painting a flat opaque sheen across the center.
+   - Pure CSS optical layers with zero SVG distortion or Canvas rasterization overhead. */
 
 :root[data-theme] .app-shell {
   background: var(--bg-canvas, var(--bg-base));
@@ -12,33 +15,62 @@
 
 :root,
 :root[data-theme] {
-  /* Crystal Optical Blur Ladder */
-  --glass-floating-filter: blur(24px) saturate(190%);
-  --glass-panel-filter: blur(28px) saturate(190%);
-  --glass-structural-filter: blur(22px) saturate(180%);
-  --glass-content-filter: blur(16px) saturate(165%);
-  --glass-scroll-edge-filter: blur(20px) saturate(175%);
+  /* Crystal Optical Blur Ladder — crisp vibrancy, never milky fog */
+  --glass-floating-filter: blur(12px) saturate(200%) brightness(1.04) contrast(1.03);
+  --glass-panel-filter: blur(20px) saturate(185%) brightness(1.02);
+  --glass-structural-filter: blur(14px) saturate(185%) brightness(1.02);
+  --glass-content-filter: blur(10px) saturate(180%) brightness(1.03) contrast(1.02);
+  --glass-scroll-edge-filter: blur(16px) saturate(175%);
   --glass-scroll-edge-fade: 28px;
   --glass-control-filter: none;
   --glass-scrim-filter: blur(8px) saturate(110%);
 
-  /* Delicate Specular Highlights & Floating Depth */
-  --glass-inner-edge: inset 0 1px 0 var(--glass-rim-light), inset 0 -1px 0 var(--glass-rim-shadow);
-  --glass-content-shadow: var(--glass-inner-edge), 0 0 0 0.5px var(--glass-outer-edge), 0 8px 24px -8px var(--glass-shadow), 0 1px 3px var(--glass-contact-shadow);
-  --glass-floating-shadow: var(--glass-inner-edge), 0 0 0 0.5px var(--glass-outer-edge), 0 12px 32px -8px var(--glass-shadow), 0 2px 6px var(--glass-contact-shadow);
-  --glass-panel-inner-edge: inset 0 1px 0 var(--glass-rim-light), inset 0 -1px 0 var(--glass-rim-shadow);
-  --glass-panel-shadow: var(--glass-panel-inner-edge), 0 0 0 0.5px var(--glass-outer-edge), var(--shadow-lg);
+  /* Curved-Glass Meniscus & Fresnel Specular Depth (top refraction + bottom internal bounce) */
+  --glass-inner-edge:
+    inset 0 1px 0.5px var(--glass-rim-light),
+    inset 0 8px 18px -10px var(--glass-meniscus-top),
+    inset 0 -1px 0.5px var(--glass-rim-bottom),
+    inset 0 -8px 16px -10px var(--glass-meniscus-bottom);
+  --glass-content-shadow:
+    var(--glass-inner-edge),
+    0 0 0 0.5px var(--glass-outer-edge),
+    0 10px 30px -10px var(--glass-shadow),
+    0 2px 6px -1px var(--glass-contact-shadow);
+  --glass-floating-shadow:
+    var(--glass-inner-edge),
+    0 0 0 0.5px var(--glass-outer-edge),
+    0 14px 36px -8px var(--glass-shadow),
+    0 3px 8px -1px var(--glass-contact-shadow);
+  --glass-panel-inner-edge:
+    inset 0 1px 0.5px var(--glass-rim-light),
+    inset 0 -1px 0.5px var(--glass-rim-bottom);
+  --glass-panel-shadow:
+    var(--glass-panel-inner-edge),
+    0 0 0 0.5px var(--glass-outer-edge),
+    var(--shadow-lg);
   --glass-control-inner-edge: inset 0 1px 0 var(--glass-rim-light);
 
-  /* Soft Directional Optical Glaze (light catching curved glass top-left → bottom-right) */
-  --glass-sheen: linear-gradient(148deg, var(--glass-glaze-top) 0%, transparent 46%, var(--glass-glaze-bottom) 100%);
-  --glass-panel-sheen: linear-gradient(152deg, var(--glass-glaze-top) 0%, transparent 38%, var(--glass-glaze-bottom) 100%);
-  --glass-action-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.20) 0%, transparent 55%);
+  /* Perimeter-only specular whisper — center stays 100% crystal clear (NO milky wash!) */
+  --glass-sheen: linear-gradient(
+    160deg,
+    var(--glass-glaze-top) 0%,
+    transparent 16%,
+    transparent 84%,
+    var(--glass-glaze-bottom) 100%
+  );
+  --glass-panel-sheen: linear-gradient(
+    160deg,
+    var(--glass-glaze-top) 0%,
+    transparent 14%,
+    transparent 88%,
+    var(--glass-glaze-bottom) 100%
+  );
+  --glass-action-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, transparent 52%);
 
   /* Media overlay dark glass */
-  --glass-media-fill: rgba(20, 23, 30, 0.72);
+  --glass-media-fill: rgba(18, 22, 30, 0.68);
   --glass-media-label: #f8f9fc;
-  --glass-media-edge: rgba(255, 255, 255, 0.22);
+  --glass-media-edge: rgba(255, 255, 255, 0.24);
 
   /* Control & Selection Tokens */
   --glass-label: var(--text-secondary);
@@ -49,10 +81,14 @@
   --glass-action-pressed: var(--accent-active);
   --glass-action-label: var(--accent-contrast);
   --glass-action-edge: color-mix(in srgb, var(--accent) 85%, #000);
-  --glass-action-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 2px 8px color-mix(in srgb, var(--accent) 32%, transparent);
+  --glass-action-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), 0 3px 10px color-mix(in srgb, var(--accent) 34%, transparent);
   --glass-selection-fill: var(--glass-selection-surface);
   --glass-selection-edge: var(--glass-edge);
-  --glass-selection-shadow: inset 0 1px 0 var(--glass-rim-light), 0 2px 6px var(--glass-contact-shadow);
+  --glass-selection-shadow:
+    inset 0 1px 0 var(--glass-rim-light),
+    inset 0 -0.5px 0 var(--glass-rim-bottom),
+    0 2px 8px -2px var(--glass-shadow),
+    0 0 0 0.5px var(--glass-outer-edge);
   --glass-control-surface-fill: var(--glass-control-fill);
   --glass-control-surface-edge: var(--glass-edge-soft);
   --glass-menu-fill: var(--glass-panel-fill);
@@ -69,88 +105,101 @@
 
 :root,
 :root[data-theme="light"] {
-  --glass-solid: #ffffff;
-  --glass-content-fill: rgba(255, 255, 255, 0.60);
-  --glass-structural-fill: rgba(255, 255, 255, 0.50);
-  --glass-floating-fill: rgba(255, 255, 255, 0.58);
-  --glass-panel-fill: rgba(252, 253, 255, 0.80);
-  --glass-control-fill: rgba(255, 255, 255, 0.72);
-  --glass-selection-surface: rgba(255, 255, 255, 0.88);
+  --glass-solid: #f8faff;
+  --glass-content-fill: rgba(255, 255, 255, 0.34);
+  --glass-structural-fill: rgba(255, 255, 255, 0.28);
+  --glass-floating-fill: rgba(255, 255, 255, 0.26);
+  --glass-panel-fill: rgba(248, 250, 255, 0.78);
+  --glass-control-fill: rgba(255, 255, 255, 0.44);
+  --glass-selection-surface: rgba(255, 255, 255, 0.72);
   --glass-scrim-fill: rgba(15, 23, 42, 0.26);
   --glass-reader-toolbar-fill: color-mix(in srgb, var(--glass-solid) 80%, transparent);
-  --glass-glaze-top: rgba(255, 255, 255, 0.56);
-  --glass-glaze-bottom: rgba(255, 255, 255, 0.22);
-  --glass-edge: rgba(255, 255, 255, 0.78);
-  --glass-edge-soft: rgba(255, 255, 255, 0.68);
-  --glass-panel-edge: rgba(255, 255, 255, 0.82);
-  --glass-outer-edge: rgba(15, 23, 42, 0.065);
-  --glass-rim-light: rgba(255, 255, 255, 0.92);
-  --glass-rim-side: rgba(255, 255, 255, 0.55);
-  --glass-rim-shadow: rgba(15, 23, 42, 0.045);
-  --glass-shadow: rgba(22, 34, 62, 0.11);
-  --glass-contact-shadow: rgba(22, 34, 62, 0.045);
+  --glass-glaze-top: rgba(255, 255, 255, 0.28);
+  --glass-glaze-bottom: rgba(190, 220, 255, 0.16);
+  --glass-meniscus-top: rgba(255, 255, 255, 0.55);
+  --glass-meniscus-bottom: rgba(30, 58, 110, 0.08);
+  --glass-edge: rgba(255, 255, 255, 0.72);
+  --glass-edge-soft: rgba(255, 255, 255, 0.56);
+  --glass-panel-edge: rgba(255, 255, 255, 0.80);
+  --glass-outer-edge: rgba(20, 36, 72, 0.085);
+  --glass-rim-light: rgba(255, 255, 255, 0.96);
+  --glass-rim-prism: rgba(176, 214, 255, 0.72);
+  --glass-rim-side: rgba(255, 255, 255, 0.36);
+  --glass-rim-bottom: rgba(255, 255, 255, 0.64);
+  --glass-rim-shadow: rgba(20, 38, 74, 0.10);
+  --glass-shadow: rgba(18, 32, 66, 0.12);
+  --glass-contact-shadow: rgba(18, 32, 66, 0.05);
   --glass-danger-label: #c9332b;
   --glass-warning-label: #9a5b00;
   --glass-success-label: #1c7c44;
 }
 
 :root[data-theme="dark"] {
-  --glass-solid: #1c212c;
-  --glass-content-fill: rgba(28, 33, 46, 0.56);
-  --glass-structural-fill: rgba(20, 24, 34, 0.54);
-  --glass-floating-fill: rgba(32, 38, 54, 0.58);
-  --glass-panel-fill: rgba(26, 31, 44, 0.82);
-  --glass-control-fill: rgba(255, 255, 255, 0.065);
-  --glass-selection-surface: rgba(255, 255, 255, 0.13);
+  --glass-solid: #181d28;
+  --glass-content-fill: rgba(24, 30, 44, 0.36);
+  --glass-structural-fill: rgba(16, 21, 32, 0.38);
+  --glass-floating-fill: rgba(28, 36, 54, 0.34);
+  --glass-panel-fill: rgba(22, 27, 39, 0.80);
+  --glass-control-fill: rgba(255, 255, 255, 0.06);
+  --glass-selection-surface: rgba(255, 255, 255, 0.12);
   --glass-scrim-fill: rgba(0, 0, 0, 0.54);
   --glass-reader-toolbar-fill: color-mix(in srgb, var(--glass-solid) 82%, transparent);
-  --glass-glaze-top: rgba(255, 255, 255, 0.09);
-  --glass-glaze-bottom: rgba(255, 255, 255, 0.025);
-  --glass-edge: rgba(255, 255, 255, 0.17);
-  --glass-edge-soft: rgba(255, 255, 255, 0.12);
-  --glass-panel-edge: rgba(255, 255, 255, 0.18);
-  --glass-outer-edge: rgba(0, 0, 0, 0.34);
-  --glass-rim-light: rgba(255, 255, 255, 0.19);
-  --glass-rim-side: rgba(255, 255, 255, 0.11);
-  --glass-rim-shadow: rgba(0, 0, 0, 0.28);
-  --glass-shadow: rgba(0, 0, 0, 0.42);
-  --glass-contact-shadow: rgba(0, 0, 0, 0.22);
+  --glass-glaze-top: rgba(255, 255, 255, 0.08);
+  --glass-glaze-bottom: rgba(120, 180, 255, 0.05);
+  --glass-meniscus-top: rgba(255, 255, 255, 0.12);
+  --glass-meniscus-bottom: rgba(0, 0, 0, 0.22);
+  --glass-edge: rgba(255, 255, 255, 0.18);
+  --glass-edge-soft: rgba(255, 255, 255, 0.13);
+  --glass-panel-edge: rgba(255, 255, 255, 0.20);
+  --glass-outer-edge: rgba(0, 0, 0, 0.38);
+  --glass-rim-light: rgba(255, 255, 255, 0.32);
+  --glass-rim-prism: rgba(145, 192, 255, 0.28);
+  --glass-rim-side: rgba(255, 255, 255, 0.10);
+  --glass-rim-bottom: rgba(255, 255, 255, 0.16);
+  --glass-rim-shadow: rgba(0, 0, 0, 0.32);
+  --glass-shadow: rgba(0, 0, 0, 0.46);
+  --glass-contact-shadow: rgba(0, 0, 0, 0.24);
   --glass-danger-label: #ff7e75;
   --glass-warning-label: #f0be67;
   --glass-success-label: #5dd895;
 }
 
 :root[data-theme="eye-care"] {
-  --glass-solid: #f3f7ed;
-  --glass-content-fill: rgba(246, 250, 240, 0.62);
-  --glass-structural-fill: rgba(235, 242, 227, 0.54);
-  --glass-floating-fill: rgba(247, 251, 241, 0.62);
-  --glass-panel-fill: rgba(243, 248, 236, 0.82);
-  --glass-control-fill: rgba(249, 253, 244, 0.72);
-  --glass-selection-surface: rgba(251, 254, 247, 0.88);
+  --glass-solid: #f1f6ea;
+  --glass-content-fill: rgba(246, 251, 240, 0.36);
+  --glass-structural-fill: rgba(232, 241, 224, 0.32);
+  --glass-floating-fill: rgba(247, 252, 241, 0.30);
+  --glass-panel-fill: rgba(241, 247, 234, 0.80);
+  --glass-control-fill: rgba(249, 253, 244, 0.46);
+  --glass-selection-surface: rgba(251, 255, 246, 0.74);
   --glass-scrim-fill: rgba(20, 36, 22, 0.28);
   --glass-reader-toolbar-fill: color-mix(in srgb, var(--glass-solid) 82%, transparent);
-  --glass-glaze-top: rgba(255, 255, 255, 0.50);
-  --glass-glaze-bottom: rgba(255, 255, 255, 0.18);
-  --glass-edge: rgba(255, 255, 255, 0.72);
-  --glass-edge-soft: rgba(255, 255, 255, 0.60);
-  --glass-panel-edge: rgba(255, 255, 255, 0.76);
-  --glass-outer-edge: rgba(26, 46, 31, 0.085);
-  --glass-rim-light: rgba(255, 255, 255, 0.82);
-  --glass-rim-side: rgba(255, 255, 255, 0.48);
-  --glass-rim-shadow: rgba(26, 46, 31, 0.06);
-  --glass-shadow: rgba(26, 46, 31, 0.12);
-  --glass-contact-shadow: rgba(26, 46, 31, 0.05);
+  --glass-glaze-top: rgba(255, 255, 255, 0.26);
+  --glass-glaze-bottom: rgba(168, 214, 180, 0.15);
+  --glass-meniscus-top: rgba(255, 255, 255, 0.48);
+  --glass-meniscus-bottom: rgba(24, 54, 34, 0.08);
+  --glass-edge: rgba(255, 255, 255, 0.66);
+  --glass-edge-soft: rgba(255, 255, 255, 0.50);
+  --glass-panel-edge: rgba(255, 255, 255, 0.72);
+  --glass-outer-edge: rgba(26, 46, 31, 0.10);
+  --glass-rim-light: rgba(255, 255, 255, 0.86);
+  --glass-rim-prism: rgba(172, 220, 186, 0.62);
+  --glass-rim-side: rgba(255, 255, 255, 0.34);
+  --glass-rim-bottom: rgba(255, 255, 255, 0.56);
+  --glass-rim-shadow: rgba(26, 46, 31, 0.10);
+  --glass-shadow: rgba(24, 46, 28, 0.13);
+  --glass-contact-shadow: rgba(24, 46, 28, 0.055);
   --glass-danger-label: #b4322a;
   --glass-warning-label: #845400;
   --glass-success-label: #20683c;
 }
 
-/* ── 1. Primary Content Cards & Panes: Luminous Satin Liquid Glass ── */
+/* ── 1. Primary Content Cards & Panes: Crystal Clear Curved Liquid Glass ── */
 :root[data-theme] :is(
   [data-glass="card"], .glass-surface, .knowledge-surface, .glass-panel,
   .el-card, .repo-card, .pane, .task-toolbar
 ) {
+  position: relative;
   --material-fill: var(--glass-content-fill);
   --material-sheen: var(--glass-sheen);
   --material-filter: var(--glass-content-filter);
@@ -244,7 +293,7 @@
   -webkit-backdrop-filter: var(--material-filter);
 }
 
-/* Search bars: crisp luminous glass field */
+/* Search bars: crisp liquid glass pill */
 :root[data-theme] :is([data-glass="search"], .knowledge-search, .search-box, .task-search, .shelf-search) {
   --material-fill: var(--glass-control-fill);
   --material-sheen: var(--glass-sheen);
@@ -267,7 +316,7 @@
   box-shadow: 0 0 0 3px var(--accent-light), var(--glass-inner-edge);
 }
 
-/* ── 2. App Shell Sidebar: Translucent Vibrancy Chrome ── */
+/* ── 2. App Shell Sidebar: Crystal Frosted Vibrancy Chrome ── */
 :root[data-theme] .sidebar {
   --material-fill: var(--glass-structural-fill);
   --material-sheen: var(--glass-sheen);
@@ -279,7 +328,7 @@
   box-shadow: inset -1px 0 0 var(--glass-outer-edge);
 }
 
-/* ── 3. Floating Chrome: High-Craft Crystal Liquid Glass ── */
+/* ── 3. Floating Chrome: Crystal Liquid Glass Capsules ── */
 :root[data-theme] :is(
   [data-glass="floating"], .dock-glass, .reader-mobile-toolbar, .fs-fab,
   .reader-toast, .error-banner, .undo-snackbar, .published-notice,
@@ -299,17 +348,24 @@
   box-shadow: var(--material-shadow);
 }
 
-/* Delicate diagonal specular prism rim on opt-in floating glass capsules */
+/* Curved-glass Fresnel Specular Bevel (1.25px optical rim with chromatic catch-light) */
 @supports ((mask-composite: exclude) or (-webkit-mask-composite: xor)) {
-  [data-glass-rim]::before {
+  :is([data-glass="card"], [data-glass-rim]):not([data-icon-only])::before {
     content: '';
     position: absolute;
     inset: 0;
     z-index: 1;
-    padding: 1px;
+    padding: 1.25px;
     border-radius: inherit;
     pointer-events: none;
-    background: linear-gradient(135deg, var(--glass-rim-light) 0%, var(--glass-rim-side) 24%, transparent 48% 60%, var(--glass-rim-side) 84%, var(--glass-rim-shadow) 100%);
+    background: linear-gradient(
+      135deg,
+      var(--glass-rim-light) 0%,
+      var(--glass-rim-prism) 18%,
+      transparent 44% 58%,
+      var(--glass-rim-side) 82%,
+      var(--glass-rim-bottom) 100%
+    );
     -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
     mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
     -webkit-mask-composite: xor;
@@ -317,7 +373,7 @@
   }
 }
 
-/* ── 4. Overlays, Modals, Drawers, Popovers: High-Legibility Thick Optical Glass ── */
+/* ── 4. Overlays, Modals, Drawers, Popovers: High-Legibility Optical Glass ── */
 :root[data-theme] :is(
   [data-glass="panel"], .glass-surface-heavy, .knowledge-modal-card,
   .task-sheet, .archive-dialog, .child-task-dialog, .path-card, .ppm-panel,
@@ -337,12 +393,12 @@
   box-shadow: var(--material-shadow) !important;
 }
 
-/* Media controls always use dark frosted glass regardless of theme */
+/* Media controls always use dark crystal glass regardless of theme */
 :root[data-theme] :is(.viewer-close, .viewer-nav, .viewer-zoom-btn, .viewer-counter, [data-glass-tone="media"]) {
   --material-fill: var(--glass-media-fill);
   --material-sheen: var(--glass-sheen);
   --material-filter: var(--glass-floating-filter);
-  --material-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), var(--shadow-md);
+  --material-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), var(--shadow-md);
   --material-border: var(--glass-media-edge);
   background: var(--material-sheen), var(--material-fill);
   border-color: var(--material-border);
@@ -400,7 +456,6 @@
 }
 
 /* ── 6. Clear Button & Action Hierarchy ── */
-/* Secondary / Default Controls: Frosted Glass Chip Feel without nested blur */
 :root[data-theme] :is(
   [data-glass-action], .el-button:not(.is-text):not(.is-link):not([data-icon-only]),
   .glass-btn, .new-conversation-button, .task-action, .artifact-main-row > a,
@@ -408,8 +463,8 @@
 ) {
   background: var(--glass-control-fill);
   color: var(--text-primary);
-  border: 1px solid var(--border-subtle);
-  box-shadow: var(--glass-control-inner-edge), var(--shadow-xs);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-control-inner-edge), 0 0 0 0.5px var(--glass-outer-edge), var(--shadow-xs);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
@@ -419,12 +474,12 @@
     .glass-btn, .new-conversation-button, .task-action
   ):not(:disabled):not(.is-disabled):not(.is-loading):hover {
     background: var(--glass-selection-fill);
-    border-color: var(--border-strong);
+    border-color: var(--glass-rim-light);
     color: var(--text-primary);
   }
 }
 
-/* Primary Actions — Luminous Accent Glass Fill */
+/* Primary Actions — Luminous Accent Crystal Fill */
 :root[data-theme] :is(
   [data-glass-action="primary"],
   .el-button--primary:not(.is-text):not(.is-link):not([data-icon-only]),
@@ -560,7 +615,7 @@
 [data-glass="scroll-edge"] > .glass-optics {
   bottom: calc(var(--glass-scroll-edge-fade) * -1);
   border-radius: 0;
-  background: color-mix(in srgb, var(--bg-base) 68%, transparent);
+  background: color-mix(in srgb, var(--bg-base) 62%, transparent);
   backdrop-filter: var(--glass-scroll-edge-filter);
   -webkit-backdrop-filter: var(--glass-scroll-edge-filter);
   -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - var(--glass-scroll-edge-fade)), rgba(0, 0, 0, 0.55) calc(100% - 14px), transparent 100%);
@@ -646,7 +701,7 @@
     --glass-sheen: none;
     --glass-panel-sheen: none;
   }
-  [data-glass-rim]::before { display: none; }
+  :is([data-glass="card"], [data-glass-rim])::before { display: none; }
   :root[data-theme] [data-glass-lens] { background: var(--glass-solid) !important; }
   :root[data-theme] [data-glass-lens][data-glass-tone="media"] { background: var(--glass-media-fill) !important; }
   :root[data-theme] [data-glass="scroll-edge"] { background: var(--glass-solid) !important; }
@@ -687,7 +742,7 @@
     --glass-action-label: ButtonText;
     --glass-selection-fill: Highlight;
   }
-  [data-glass-rim]::before { display: none; }
+  :is([data-glass="card"], [data-glass-rim])::before { display: none; }
   :root[data-theme] [data-glass-lens],
   :root[data-theme] [data-glass="scroll-edge"] { background: Canvas !important; }
   .glass-optics { display: none; }

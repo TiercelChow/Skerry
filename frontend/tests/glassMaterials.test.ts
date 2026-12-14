@@ -13,9 +13,9 @@ test('one material entry owns all three themes and restrained Apple-native surfa
       assert.match(block, new RegExp(`--glass-${token}:`), `${theme}: ${token}`)
     }
   }
-  assert.match(css, /--glass-floating-filter:\s*blur\(24px\)/)
-  assert.match(css, /--glass-panel-filter:\s*blur\(28px\)/)
-  assert.match(css, /--glass-content-filter:\s*blur\(16px\)/)
+  assert.match(css, /--glass-floating-filter:\s*blur\(12px\)/)
+  assert.match(css, /--glass-panel-filter:\s*blur\(20px\)/)
+  assert.match(css, /--glass-content-filter:\s*blur\(10px\)/)
   assert.match(css, /--bg-primary:\s*var\(--glass-solid\)/)
   assert.doesNotMatch(css, /feDisplacementMap|@keyframes|will-change|transition:\s*all/)
 })

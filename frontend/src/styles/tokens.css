@@ -67,17 +67,18 @@
   --danger: var(--glass-danger-label);
 }
 
-/* ── Light Theme: Luminous Porcelain Sky Canvas for Liquid Glass ── */
+/* ── Light Theme: Crisp Architectural Sky-Mist Canvas for Crystal Liquid Glass ── */
 :root,
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg-base: #eef1f7;
+  --bg-base: #e5eaf3;
   --bg-canvas:
-    radial-gradient(62% 58% at 10% 8%, rgba(92, 114, 245, 0.14), transparent 68%),
-    radial-gradient(56% 52% at 88% 14%, rgba(56, 189, 248, 0.11), transparent 65%),
-    radial-gradient(52% 48% at 24% 92%, rgba(167, 139, 250, 0.09), transparent 66%),
-    linear-gradient(160deg, #f3f5fb 0%, #eaedf5 52%, #eef3f7 100%);
-  --surface-card: rgba(255, 255, 255, 0.64);
+    radial-gradient(62% 54% at 10% 6%, rgba(100, 124, 214, 0.15), transparent 64%),
+    radial-gradient(56% 52% at 90% 10%, rgba(56, 178, 224, 0.13), transparent 62%),
+    radial-gradient(54% 48% at 74% 88%, rgba(112, 120, 206, 0.10), transparent 64%),
+    radial-gradient(48% 46% at 18% 92%, rgba(72, 168, 214, 0.09), transparent 62%),
+    linear-gradient(155deg, #edf1f8 0%, #e1e7f2 52%, #e7eef6 100%);
+  --surface-card: rgba(255, 255, 255, 0.34);
   --surface-subtle: rgba(17, 24, 39, 0.045);
   --surface-elevated: #ffffff;
   --bg-hover: rgba(17, 24, 39, 0.045);
@@ -108,16 +109,17 @@
   --shadow-lg: 0 22px 48px -10px rgba(15, 23, 42, 0.15), 0 6px 16px -4px rgba(15, 23, 42, 0.07);
 }
 
-/* ── Dark Theme: Deep Obsidian Luminosity for Liquid Glass ── */
+/* ── Dark Theme: Deep Sapphire-Obsidian Canvas for Crystal Liquid Glass ── */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg-base: #0d1018;
+  --bg-base: #090c14;
   --bg-canvas:
-    radial-gradient(60% 56% at 12% 10%, rgba(105, 122, 255, 0.17), transparent 68%),
-    radial-gradient(54% 50% at 86% 18%, rgba(34, 184, 207, 0.11), transparent 64%),
-    radial-gradient(50% 46% at 26% 92%, rgba(139, 92, 246, 0.10), transparent 66%),
-    linear-gradient(160deg, #0d1018 0%, #101420 55%, #0c1019 100%);
-  --surface-card: rgba(28, 33, 46, 0.58);
+    radial-gradient(58% 52% at 10% 8%, rgba(110, 134, 184, 0.10), transparent 64%),
+    radial-gradient(54% 50% at 88% 16%, rgba(58, 126, 150, 0.09), transparent 62%),
+    radial-gradient(52% 48% at 72% 88%, rgba(96, 114, 162, 0.08), transparent 64%),
+    radial-gradient(46% 44% at 18% 90%, rgba(62, 102, 138, 0.06), transparent 62%),
+    linear-gradient(155deg, #0b0e15 0%, #0e121c 55%, #0a0d14 100%);
+  --surface-card: rgba(24, 30, 44, 0.36);
   --surface-subtle: rgba(255, 255, 255, 0.055);
   --surface-elevated: #232834;
   --bg-hover: rgba(255, 255, 255, 0.055);
@@ -148,16 +150,16 @@
   --shadow-lg: 0 24px 52px -8px rgba(0, 0, 0, 0.56);
 }
 
-/* ── Eye-Care Theme: Sunlit Botanical Sage Mist for Liquid Glass ── */
+/* ── Eye-Care Theme: Sunlit Botanical Mist Canvas for Crystal Liquid Glass ── */
 :root[data-theme="eye-care"] {
   color-scheme: light;
-  --bg-base: #e2ead9;
+  --bg-base: #dbe6d3;
   --bg-canvas:
-    radial-gradient(60% 56% at 12% 10%, rgba(64, 150, 102, 0.13), transparent 68%),
-    radial-gradient(54% 50% at 86% 14%, rgba(217, 198, 130, 0.15), transparent 64%),
-    radial-gradient(50% 46% at 24% 92%, rgba(72, 148, 120, 0.10), transparent 66%),
-    linear-gradient(160deg, #e7efe0 0%, #dfe8d6 55%, #e5ede0 100%);
-  --surface-card: rgba(247, 251, 241, 0.66);
+    radial-gradient(62% 55% at 10% 8%, rgba(54, 152, 98, 0.20), transparent 64%),
+    radial-gradient(56% 52% at 88% 12%, rgba(212, 190, 114, 0.22), transparent 62%),
+    radial-gradient(52% 48% at 72% 88%, rgba(64, 148, 122, 0.15), transparent 64%),
+    linear-gradient(155deg, #e2ecdb 0%, #d6e2cd 55%, #dde8d6 100%);
+  --surface-card: rgba(246, 251, 240, 0.36);
   --surface-subtle: rgba(26, 46, 31, 0.055);
   --surface-elevated: #f6f8f2;
   --bg-hover: rgba(26, 46, 31, 0.05);
