@@ -485,3 +485,114 @@ fn test_native_workspace_refuses_redirect_without_disabling_settings() {
     assert!(host.describe(false).workspace_directory.is_none());
     assert!(!external.path().join("Skerry").exists());
 }
+
+#[test]
+fn test_native_proxy_normalizes_same_origin_lan_headers_and_rejects_cross_origin() {
+    let base = reqwest::Url::parse("http://127.0.0.1:3080/").unwrap();
+
+    // Loopback clients preserve Host and Origin verbatim.
+    let mut local = HeaderMap::new();
+    local.insert(HOST, HeaderValue::from_static("localhost:9876"));
+    local.insert(ORIGIN, HeaderValue::from_static("http://localhost:9876"));
+    let forwarded = proxy_request_headers(&local, &base, true).unwrap().unwrap();
+    assert_eq!(forwarded[HOST], "localhost:9876");
+    assert_eq!(forwarded[ORIGIN], "http://localhost:9876");
+
+    // LAN client with matching Origin normalizes Host and Origin to loopback upstream.
+    let mut lan = HeaderMap::new();
+    lan.insert(HOST, HeaderValue::from_static("192.168.1.10:9876"));
+    lan.insert(ORIGIN, HeaderValue::from_static("http://192.168.1.10:9876"));
+    lan.insert(COOKIE, HeaderValue::from_static("dsh-auth-a=value"));
+    let forwarded = proxy_request_headers(&lan, &base, true).unwrap().unwrap();
+    assert_eq!(forwarded[HOST], "127.0.0.1:3080");
+    assert_eq!(forwarded[ORIGIN], "http://127.0.0.1:3080");
+    assert_eq!(forwarded[COOKIE], "dsh-auth-a=value");
+
+    // LAN client without Origin normalizes Host and does not invent an Origin.
+    let mut lan_no_origin = HeaderMap::new();
+    lan_no_origin.insert(HOST, HeaderValue::from_static("192.168.1.10:9876"));
+    let forwarded = proxy_request_headers(&lan_no_origin, &base, false)
+        .unwrap()
+        .unwrap();
+    assert_eq!(forwarded[HOST], "127.0.0.1:3080");
+    assert!(!forwarded.contains_key(ORIGIN));
+
+    // HTTPS default-port reverse proxy passes same-origin check.
+    let mut https_host = HeaderMap::new();
+    https_host.insert(HOST, HeaderValue::from_static("skerry.example.com"));
+    https_host.insert(ORIGIN, HeaderValue::from_static("https://skerry.example.com"));
+    let forwarded = proxy_request_headers(&https_host, &base, true)
+        .unwrap()
+        .unwrap();
+    assert_eq!(forwarded[HOST], "127.0.0.1:3080");
+    assert_eq!(forwarded[ORIGIN], "http://127.0.0.1:3080");
+
+    // Cross-origin or port-mismatched LAN Origin must be refused.
+    for bad_origin in [
+        "http://evil.example:9876",
+        "http://192.168.1.10",
+        "http://192.168.1.10:8080",
+        "ftp://192.168.1.10:9876",
+    ] {
+        let mut hostile = HeaderMap::new();
+        hostile.insert(HOST, HeaderValue::from_static("192.168.1.10:9876"));
+        hostile.insert(ORIGIN, HeaderValue::from_str(bad_origin).unwrap());
+        assert!(
+            proxy_request_headers(&hostile, &base, true)
+                .unwrap()
+                .is_none(),
+            "expected {bad_origin} to be rejected"
+        );
+    }
+}
+
+#[tokio::test]
+async fn test_native_proxy_lan_round_trip_and_cross_origin_403() {
+    use axum::response::IntoResponse;
+    use axum::Router;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let expected_host = format!("127.0.0.1:{port}");
+    let expected_origin = format!("http://127.0.0.1:{port}");
+    let expected_host_task = expected_host.clone();
+    let expected_origin_task = expected_origin.clone();
+    let task = tokio::spawn(async move {
+        axum::serve(
+            listener,
+            Router::new().fallback(move |req: Request| {
+                let expected_host = expected_host_task.clone();
+                let expected_origin = expected_origin_task.clone();
+                async move {
+                    assert_eq!(req.headers()[HOST], expected_host);
+                    assert_eq!(req.headers()[ORIGIN], expected_origin);
+                    StatusCode::OK.into_response()
+                }
+            }),
+        )
+        .await
+        .unwrap();
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let host = NativeDsh::new(dir.path()).unwrap();
+    host.save_connection(&format!("http://127.0.0.1:{port}/"))
+        .unwrap();
+
+    let allowed = Request::builder()
+        .method("POST")
+        .uri("/dsh/api/session/list")
+        .header(HOST, "192.168.1.10:9876")
+        .header(ORIGIN, "http://192.168.1.10:9876")
+        .body(Body::from("{}"))
+        .unwrap();
+    assert_eq!(host.proxy(allowed).await.status(), StatusCode::OK);
+
+    let denied = Request::builder()
+        .method("POST")
+        .uri("/dsh/api/session/list")
+        .header(HOST, "192.168.1.10:9876")
+        .header(ORIGIN, "http://evil.example:9876")
+        .body(Body::from("{}"))
+        .unwrap();
+    assert_eq!(host.proxy(denied).await.status(), StatusCode::FORBIDDEN);
+    task.abort();
+}

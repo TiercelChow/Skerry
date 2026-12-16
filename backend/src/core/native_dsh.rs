@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::Request;
-use axum::http::header::{CONNECTION, COOKIE, LOCATION, SET_COOKIE, UPGRADE};
+use axum::http::header::{CONNECTION, COOKIE, HOST, LOCATION, ORIGIN, SET_COOKIE, UPGRADE};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use hyper::body::Body as HttpBody;
@@ -552,7 +552,10 @@ impl NativeDsh {
         let url = upstream_url(&base, request.uri(), token)?;
         let upgrading = request.headers().contains_key(UPGRADE);
         let inbound_upgrade = upgrading.then(|| hyper::upgrade::on(&mut *request));
-        let headers = forward_headers(request.headers(), upgrading);
+        let headers = match proxy_request_headers(request.headers(), &base, upgrading)? {
+            Some(headers) => headers,
+            None => return Ok((StatusCode::FORBIDDEN, "forbidden").into_response()),
+        };
         let body = std::mem::replace(request.body_mut(), Body::empty());
         let mut outgoing_request = self
             .client
@@ -574,10 +577,14 @@ impl NativeDsh {
         {
             if let Some(token) = config.login_token.as_deref() {
                 let url = upstream_url(&base, request.uri(), Some(token))?;
+                let retry_headers = match proxy_request_headers(request.headers(), &base, false)? {
+                    Some(headers) => headers,
+                    None => return Ok((StatusCode::FORBIDDEN, "forbidden").into_response()),
+                };
                 response = self
                     .client
                     .get(url)
-                    .headers(forward_headers(request.headers(), false))
+                    .headers(retry_headers)
                     .send()
                     .await
                     .map_err(|_| invalid("dsh 原生登录连接失败，请重新连接实例"))?;
@@ -662,6 +669,99 @@ fn upstream_url(
         url.query_pairs_mut().append_pair("token", token);
     }
     Ok(url)
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .trim_matches(['[', ']'])
+            .parse::<IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+}
+
+fn parse_host_authority(raw: &str) -> Option<reqwest::Url> {
+    let url = reqwest::Url::parse(&format!("http://{raw}")).ok()?;
+    if url.path() != "/"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return None;
+    }
+    Some(url)
+}
+
+fn same_origin_for_host(origin_raw: &str, host_authority: &reqwest::Url) -> bool {
+    let Ok(origin) = reqwest::Url::parse(origin_raw) else {
+        return false;
+    };
+    if !matches!(origin.scheme(), "http" | "https")
+        || origin.path() != "/"
+        || origin.query().is_some()
+        || origin.fragment().is_some()
+        || !origin.username().is_empty()
+        || origin.password().is_some()
+        || origin.host_str() != host_authority.host_str()
+    {
+        return false;
+    }
+    match host_authority.port() {
+        Some(port) => origin.port_or_known_default() == Some(port),
+        None => origin.port().is_none(),
+    }
+}
+
+fn upstream_authority(base: &reqwest::Url) -> Result<String, SkerryError> {
+    let host = base.host_str().ok_or_else(|| invalid("dsh 连接地址无效"))?;
+    Ok(match base.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.to_owned(),
+    })
+}
+
+/// Forward headers to loopback dsh. Loopback clients keep Host/Origin untouched;
+/// non-loopback LAN clients must pass same-origin checks against their inbound Host
+/// before Host/Origin are normalized to the loopback upstream so dsh's loopback
+/// host guard accepts both Web and mobile LAN workbench sessions.
+fn proxy_request_headers(
+    source: &HeaderMap,
+    base: &reqwest::Url,
+    upgrading: bool,
+) -> Result<Option<HeaderMap>, SkerryError> {
+    let mut headers = forward_headers(source, upgrading);
+    let Some(host_val) = source.get(HOST) else {
+        return Ok(Some(headers));
+    };
+    let Ok(host_str) = host_val.to_str() else {
+        return Ok(None);
+    };
+    let Some(host_authority) = parse_host_authority(host_str) else {
+        return Ok(None);
+    };
+    if host_authority.host_str().is_some_and(is_loopback_host) {
+        return Ok(Some(headers));
+    }
+    if let Some(origin_val) = source.get(ORIGIN) {
+        let Ok(origin_str) = origin_val.to_str() else {
+            return Ok(None);
+        };
+        if !same_origin_for_host(origin_str, &host_authority) {
+            return Ok(None);
+        }
+        let upstream_origin = base.origin().ascii_serialization();
+        headers.insert(
+            ORIGIN,
+            HeaderValue::from_str(&upstream_origin)
+                .map_err(|_| invalid("dsh 连接地址无效"))?,
+        );
+    }
+    let upstream_host = upstream_authority(base)?;
+    headers.insert(
+        HOST,
+        HeaderValue::from_str(&upstream_host).map_err(|_| invalid("dsh 连接地址无效"))?,
+    );
+    Ok(Some(headers))
 }
 
 fn forward_headers(source: &HeaderMap, upgrading: bool) -> HeaderMap {
