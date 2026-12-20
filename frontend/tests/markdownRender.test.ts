@@ -231,3 +231,95 @@ test('contains raw HTML tables in the same horizontal scrolling region', () => {
 
   assert.match(result.html, /<div class="table-scroll"[^>]*><table>/)
 })
+
+test('renders multiline display math when TeX shares the opening or closing $$ line', () => {
+  const result = render([
+    '代入展开：',
+    '',
+    String.raw`$$\begin{aligned}`,
+    String.raw`\Delta \mathcal{L} &= a + b \\`,
+    String.raw`&= c`,
+    String.raw`\end{aligned}$$`,
+    '',
+    '1. 列表中的推导：',
+    String.raw`   $$\begin{aligned}`,
+    String.raw`   d\mathcal{L} &= \operatorname{tr}(G_C^\top dC)`,
+    String.raw`   \end{aligned}$$`,
+    '',
+    '```markdown',
+    String.raw`$$\begin{aligned}`,
+    String.raw`x &= 1`,
+    String.raw`\end{aligned}$$`,
+    '```',
+    '',
+    '后续正文 $x_i$ 正常显示。',
+  ].join('\n'))
+
+  assert.equal(result.diagnostics.length, 0)
+  assert.doesNotMatch(result.html, /katex-error|#cc0000/)
+  assert.equal((result.html.match(/class="katex-display"/g) || []).length, 2)
+  assert.match(result.html, /后续正文 <span class="katex"/)
+  assert.match(result.html, /\\begin\{aligned\}/)
+})
+
+test('renders standalone single-line $$...$$ as display math while keeping heading and table $$ inline', () => {
+  const result = render([
+    String.raw`$$\mathcal{L} = \sum_{u \in \mathcal{V}} c(u) \ln P(u)$$`,
+    '',
+    '1. 列表内独立公式：',
+    String.raw`   $$N_{k+1} = N_k - f_k(a, b)$$`,
+  ].join('\n'))
+
+  assert.equal(result.diagnostics.length, 0)
+  assert.equal((result.html.match(/class="katex-display"/g) || []).length, 2)
+})
+
+test('renders CJK bold adjacent to punctuation and preserves embedded math and escaped stars', () => {
+  const result = render([
+    String.raw`现代 LLM 走向了**子词切分（Subword Tokenization）**范式，直接选用**归一化似然比（即 $\exp(\text{PMI})$ 的频次形式）**作为准则。`,
+    '',
+    String.raw`用来**”修饰“**一个函数，转义 \*\*不加粗\*\*，乘法 2 ** 3 ** 4 保持原样。`,
+  ].join('\n'))
+
+  assert.equal(result.diagnostics.length, 0)
+  assert.match(result.html, /<strong>子词切分（Subword Tokenization）<\/strong>范式/)
+  assert.match(result.html, /<strong>归一化似然比（即 <span class="katex"/)
+  assert.match(result.html, /<strong>”修饰“<\/strong>一个函数/)
+  assert.match(result.html, /\*\*不加粗\*\*/)
+  assert.match(result.html, /2 \*\* 3 \*\* 4/)
+})
+
+test('does not misparse currency prices with units or escaped array subscripts as math', () => {
+  const result = render([
+    String.raw`按$2/卡·时计日成本$87,072(总Token成本$0.112/M)，单价**$0.173/M**，单价微胜B200（$0.178/M）。`,
+    '',
+    String.raw`二维数组a\[i\]\[j\]的前缀和为S\[i\]\[j\] = S\[i-1\]\[j\] + a\[i\]\[j\]，独立公式：`,
+    '',
+    String.raw`\[E = mc^2\]`,
+  ].join('\n'))
+
+  assert.equal(result.diagnostics.length, 0)
+  assert.doesNotMatch(result.html, /katex-error/)
+  assert.match(result.html, /按\$2\/卡·时计日成本\$87,072/)
+  assert.match(result.html, /<strong>\$0\.173\/M<\/strong>/)
+  assert.match(result.html, /a\[i\]\[j\]/)
+  assert.equal((result.html.match(/class="katex-display"/g) || []).length, 1)
+})
+
+test('supports bare LaTeX display environments and unescaped | inside GFM table math', () => {
+  const result = render([
+    String.raw`\begin{align*}`,
+    String.raw`a &= b + c`,
+    String.raw`\end{align*}`,
+    '',
+    '| 指标 | 公式 | 范数 |',
+    '| --- | --- | --- |',
+    String.raw`| 词表 | $|V|$ | $\|x\|_2$ |`,
+    String.raw`| 条件概率 | $P(x | y)$ | $P(y \mid x)$ |`,
+  ].join('\n'))
+
+  assert.equal(result.diagnostics.length, 0)
+  assert.doesNotMatch(result.html, /katex-error/)
+  assert.equal((result.html.match(/class="katex-display"/g) || []).length, 1)
+  assert.equal((result.html.match(/<td><span class="katex"/g) || []).length, 4)
+})

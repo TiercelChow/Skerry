@@ -144,9 +144,396 @@ function mergeRanges(ranges: Array<[number, number]>): Array<[number, number]> {
   return merged
 }
 
+function findUnescapedDoubleDollar(text: string): number {
+  let inBacktick = 0
+  for (let index = 0; index < text.length; index += 1) {
+    const ch = text[index]
+    if (ch === '`') {
+      let ticks = 1
+      while (index + ticks < text.length && text[index + ticks] === '`') ticks += 1
+      if (inBacktick === 0) inBacktick = ticks
+      else if (inBacktick === ticks) inBacktick = 0
+      index += ticks - 1
+      continue
+    }
+    if (inBacktick > 0) continue
+    if (ch === '\\') {
+      index += 1
+      continue
+    }
+    if (ch === '$' && text[index + 1] === '$') return index
+  }
+  return -1
+}
+
+const bareDisplayMathEnvOpenPattern = /^([ \t]*(?:>[ \t]*)*)\\begin\{(equation\*?|align\*?|gather\*?)\}[ \t]*$/
+const gfmTableDelimiterPattern = /^[ \t]*(?:>[ \t]*)*\|?[ \t]*:?-{3,}:?[ \t]*(?:\|[ \t]*:?-{3,}:?[ \t]*)+\|?[ \t]*$/
+
+function isCurrencyPricePrefix(text: string): boolean {
+  return /^\d(?:[\d,.]*)(?:\/[A-Za-z\u4e00-\u9fff·]+|[万亿元]|美元|[KMBT]\b)/.test(text)
+}
+
+/**
+ * Inside a GFM table row, an unescaped `|` inside `$...$` (such as `$|V|$` or
+ * `$P(x | y)$`) is split into a column separator by remark-gfm before
+ * remark-math runs. Replace bare single `|` inside short non-currency inline
+ * math spans with `\vert ` while preserving already-escaped `\|` norms and code.
+ */
+function escapePipesInTableMathRow(line: string): string {
+  if (!line.includes('$') || !line.includes('|')) return line
+  let out = ''
+  let index = 0
+  while (index < line.length) {
+    const ch = line[index]
+    if (ch === '`') {
+      let ticks = 1
+      while (index + ticks < line.length && line[index + ticks] === '`') ticks += 1
+      const fence = '`'.repeat(ticks)
+      const close = line.indexOf(fence, index + ticks)
+      if (close >= 0) {
+        out += line.slice(index, close + ticks)
+        index = close + ticks
+        continue
+      }
+      out += fence
+      index += ticks
+      continue
+    }
+    if (ch === '\\') {
+      out += line.slice(index, index + 2)
+      index += 2
+      continue
+    }
+    if (ch === '$' && line[index + 1] !== '$') {
+      const rest = line.slice(index + 1)
+      if (isCurrencyPricePrefix(rest)) {
+        out += ch
+        index += 1
+        continue
+      }
+      // Find matching unescaped single `$` on the same row.
+      let close = -1
+      for (let scan = index + 1; scan < line.length; scan += 1) {
+        if (line[scan] === '\\') {
+          scan += 1
+          continue
+        }
+        if (line[scan] === '`') break
+        if (line[scan] === '$') {
+          if (line[scan + 1] === '$') break
+          close = scan
+          break
+        }
+      }
+      if (close > index + 1) {
+        const body = line.slice(index + 1, close)
+        if (
+          body.includes('|')
+          && body.length <= 160
+          && !/[，。；：]/.test(body)
+          && !/^\s|\s$/.test(body)
+        ) {
+          const rewritten = body.replace(/(?<!\\)\|/g, '\\vert ')
+          out += `$${rewritten}$`
+          index = close + 1
+          continue
+        }
+      }
+    }
+    out += ch
+    index += 1
+  }
+  return out
+}
+
+/**
+ * Normalize display-math blocks and table-cell math pipes before parsing:
+ * 1. Multi-line `$$...$$` blocks with TeX on the opening/closing delimiter line
+ *    (remark-math otherwise treats `\begin{aligned}` as a fence info string).
+ * 2. Standalone single-line `$$...$$` paragraphs (remark-math otherwise renders
+ *    them as cramped inline math instead of centered `.katex-display` blocks).
+ * 3. Bare `\begin{equation|align|gather}*?...\end{...}` blocks without `$$`.
+ * 4. Unescaped `|` inside `$...$` within GFM table rows.
+ * Skips YAML/TOML frontmatter and fenced code blocks.
+ */
+function normalizeDisplayMath(source: string): string {
+  if (!source.includes('$$') && !source.includes('\\begin{') && !(source.includes('|') && source.includes('$'))) {
+    return source
+  }
+  const newline = source.includes('\r\n') ? '\r\n' : '\n'
+  const lines = source.split(/\r?\n/)
+  const output: string[] = []
+  let index = 0
+
+  if (lines.length > 0 && /^(?:---|\+\+\+)[ \t]*$/.test(lines[0])) {
+    const marker = lines[0].trim()
+    output.push(lines[0])
+    index = 1
+    while (index < lines.length) {
+      output.push(lines[index])
+      if (lines[index].trim() === marker) {
+        index += 1
+        break
+      }
+      index += 1
+    }
+  }
+
+  let codeFenceChar = ''
+  let codeFenceLength = 0
+  let inTable = false
+
+  while (index < lines.length) {
+    const line = lines[index]
+    if (codeFenceChar) {
+      output.push(line)
+      const closeMatch = /^[ \t]*(?:>[ \t]*)*(`{3,}|~{3,})[ \t]*$/.exec(line)
+      if (closeMatch && closeMatch[1][0] === codeFenceChar && closeMatch[1].length >= codeFenceLength) {
+        codeFenceChar = ''
+        codeFenceLength = 0
+      }
+      index += 1
+      continue
+    }
+
+    const fenceMatch = /^[ \t]*(?:>[ \t]*)*(`{3,}|~{3,})/.exec(line)
+    if (fenceMatch) {
+      const fence = fenceMatch[1]
+      const afterFence = line.slice(fenceMatch[0].length)
+      if (fence[0] !== '`' || !afterFence.includes('`')) {
+        codeFenceChar = fence[0]
+        codeFenceLength = fence.length
+        inTable = false
+        output.push(line)
+        index += 1
+        continue
+      }
+    }
+
+    // Track GFM tables so we only escape bare `|` inside `$...$` on real table rows.
+    if (gfmTableDelimiterPattern.test(line)) {
+      inTable = true
+      output.push(line)
+      index += 1
+      continue
+    }
+    const isTableHeader = index + 1 < lines.length && line.includes('|') && gfmTableDelimiterPattern.test(lines[index + 1])
+    if (isTableHeader || (inTable && line.includes('|') && line.trim().length > 0)) {
+      output.push(escapePipesInTableMathRow(line))
+      index += 1
+      continue
+    }
+    inTable = false
+
+    // Standalone single-line `$$...$$` display math on its own line (with optional indent / blockquote prefix).
+    const singleLineMatch = /^([ \t]*(?:>[ \t]*)*)\$\$(.+)\$\$[ \t]*$/.exec(line)
+    if (singleLineMatch && findUnescapedDoubleDollar(singleLineMatch[2]) < 0) {
+      const prefix = singleLineMatch[1]
+      const body = singleLineMatch[2].trim()
+      if (body.length > 0) {
+        output.push(`${prefix}$$`)
+        output.push(`${prefix}${body}`)
+        output.push(`${prefix}$$`)
+        index += 1
+        continue
+      }
+    }
+
+    // Multi-line `$$...$$` block with optional inline content on opening or closing delimiter line.
+    const openMatch = /^([ \t]*(?:>[ \t]*)*)\$\$(.*)$/.exec(line)
+    if (openMatch && findUnescapedDoubleDollar(openMatch[2]) < 0) {
+      const prefix = openMatch[1]
+      const openBody = openMatch[2].trim()
+      let closeIndex = -1
+      let closeBody = ''
+      let closeTrailing = ''
+
+      for (let scan = index + 1; scan < lines.length; scan += 1) {
+        const candidate = lines[scan]
+        const candidateFence = /^[ \t]*(?:>[ \t]*)*(`{3,}|~{3,})/.exec(candidate)
+        if (candidateFence && (candidateFence[1][0] !== '`' || !candidate.slice(candidateFence[0].length).includes('`'))) {
+          break
+        }
+        const stripped = /^[ \t]*(?:>[ \t]*)*(.*)$/.exec(candidate)?.[1] ?? candidate
+        const dollarAt = findUnescapedDoubleDollar(stripped)
+        if (dollarAt >= 0) {
+          closeIndex = scan
+          closeBody = stripped.slice(0, dollarAt).trim()
+          closeTrailing = stripped.slice(dollarAt + 2).trim()
+          break
+        }
+      }
+
+      if (closeIndex > index) {
+        if (openBody.length === 0 && closeBody.length === 0 && closeTrailing.length === 0) {
+          for (let cursor = index; cursor <= closeIndex; cursor += 1) output.push(lines[cursor])
+        } else {
+          output.push(`${prefix}$$`)
+          if (openBody.length > 0) output.push(`${prefix}${openBody}`)
+          for (let cursor = index + 1; cursor < closeIndex; cursor += 1) output.push(lines[cursor])
+          if (closeBody.length > 0) output.push(`${prefix}${closeBody}`)
+          output.push(`${prefix}$$`)
+          if (closeTrailing.length > 0) output.push(`${prefix}${closeTrailing}`)
+        }
+        index = closeIndex + 1
+        continue
+      }
+    }
+
+    // Bare top-level LaTeX display environments (`\begin{align}...\end{align}`, etc.) without `$$`.
+    const envMatch = bareDisplayMathEnvOpenPattern.exec(line)
+    if (envMatch) {
+      const prefix = envMatch[1]
+      const envName = envMatch[2]
+      const endPattern = new RegExp(`^[ \\t]*(?:>[ \\t]*)*\\\\end\\{${envName.replace('*', '\\*')}\\}[ \\t]*$`)
+      let closeIndex = -1
+      for (let scan = index + 1; scan < lines.length; scan += 1) {
+        const candidate = lines[scan]
+        const candidateFence = /^[ \t]*(?:>[ \t]*)*(`{3,}|~{3,})/.exec(candidate)
+        if (candidateFence && (candidateFence[1][0] !== '`' || !candidate.slice(candidateFence[0].length).includes('`'))) {
+          break
+        }
+        if (endPattern.test(candidate)) {
+          closeIndex = scan
+          break
+        }
+      }
+      if (closeIndex > index) {
+        output.push(`${prefix}$$`)
+        for (let cursor = index; cursor <= closeIndex; cursor += 1) output.push(lines[cursor])
+        output.push(`${prefix}$$`)
+        index = closeIndex + 1
+        continue
+      }
+    }
+
+    output.push(line)
+    index += 1
+  }
+
+  return output.join(newline)
+}
+
+const CJK_STRONG_OPEN_PAD = '\uE000 '
+const CJK_STRONG_CLOSE_PAD = ' \uE000'
+
+/**
+ * CommonMark rejects `**...**` when a closing `**` sits between punctuation and
+ * a CJK/word character (`**子词切分（Subword）**范式`), or when an opening `**`
+ * sits between a CJK/word character and punctuation (`用来**”修饰“**一个`), and
+ * when two such spans appear in one paragraph it even inverts the bolding.
+ * Pad only those exact boundary sites with a private-use space sentinel outside
+ * protected code/math/HTML ranges, then strip the sentinel from MDAST text nodes.
+ */
+function padCjkStrongInText(source: string): string {
+  if (!source.includes('**')) return source
+  const ranges = collectProtectedSourceRanges(source)
+
+  // Collect all unescaped exact `**` positions outside protected ranges.
+  interface Candidate {
+    index: number
+    canOpen: boolean
+    canClose: boolean
+    prev: string
+    next: string
+    paragraph: number
+  }
+  const candidates: Candidate[] = []
+  let rangeIndex = 0
+  let paragraph = 0
+  let index = 0
+  while (index < source.length) {
+    const range = ranges[rangeIndex]
+    if (range && index === range[0]) {
+      const slice = source.slice(range[0], range[1])
+      if (/\r?\n[ \t]*\r?\n/.test(slice)) paragraph += 1
+      index = range[1]
+      rangeIndex += 1
+      continue
+    }
+    if (source[index] === '\n') {
+      const blank = source.slice(index).match(/^\n[ \t]*\r?\n/)
+      if (blank) {
+        paragraph += 1
+        index += blank[0].length
+        continue
+      }
+      index += 1
+      continue
+    }
+    if (source[index] === '\\') {
+      index += 2
+      continue
+    }
+    if (source[index] === '*' && source[index + 1] === '*') {
+      let runEnd = index + 2
+      while (runEnd < source.length && source[runEnd] === '*') runEnd += 1
+      if (runEnd - index === 2) {
+        const prev = index > 0 ? source[index - 1] : ''
+        const next = index + 2 < source.length ? source[index + 2] : ''
+        const canOpen = Boolean(next) && !/\s/.test(next)
+        const canClose = Boolean(prev) && !/\s/.test(prev)
+        if (canOpen || canClose) {
+          candidates.push({ index, canOpen, canClose, prev, next, paragraph })
+        }
+      }
+      index = runEnd
+      continue
+    }
+    index += 1
+  }
+
+  if (candidates.length < 2) return source
+
+  // Pair openers and closers within each paragraph and record boundary inserts.
+  const inserts: Array<{ at: number; text: string }> = []
+  let open: Candidate | null = null
+  for (const cand of candidates) {
+    if (open && cand.paragraph !== open.paragraph) open = null
+    if (open && cand.canClose && cand.index > open.index + 2) {
+      if (/[\p{L}\p{N}]/u.test(open.prev) && /[\p{P}\p{S}]/u.test(open.next) && open.next !== '*') {
+        inserts.push({ at: open.index, text: CJK_STRONG_OPEN_PAD })
+      }
+      if (/[\p{P}\p{S}]/u.test(cand.prev) && cand.prev !== '*' && /[\p{L}\p{N}]/u.test(cand.next)) {
+        inserts.push({ at: cand.index + 2, text: CJK_STRONG_CLOSE_PAD })
+      }
+      open = null
+      continue
+    }
+    if (!open && cand.canOpen) {
+      open = cand
+    }
+  }
+
+  if (!inserts.length) return source
+  inserts.sort((a, b) => a.at - b.at)
+  let out = ''
+  let cursor = 0
+  for (const ins of inserts) {
+    out += source.slice(cursor, ins.at) + ins.text
+    cursor = ins.at
+  }
+  out += source.slice(cursor)
+  return out
+}
+
+function stripCjkStrongPadding(tree: MdastNode) {
+  walkMdast(tree, (node) => {
+    if (node.type !== 'text' || !node.value || !node.value.includes('\uE000')) return
+    node.value = node.value.replace(/\uE000 | \uE000|\uE000/g, '')
+  })
+}
+
 function normalizeAlternativeMathInText(text: string): string {
   return text
-    .replace(/\\\[([\s\S]*?)\\\]/g, (_match, body: string) => `\n\n$$${body}$$\n\n`)
+    .replace(/\\\[([\s\S]*?)\\\]/g, (match, body: string, offset: number, full: string) => {
+      // Do not treat Markdown-escaped array subscripts such as `a\[i\]` or `S\[i-1\]` as display math.
+      const before = offset > 0 ? full[offset - 1] : ''
+      if (before && /[A-Za-z0-9_)\]]/.test(before) && !/[\r\n]/.test(body)) return match
+      const trimmed = body.trim()
+      if (!trimmed) return match
+      return `\n\n$$\n${trimmed}\n$$\n\n`
+    })
     .replace(/\\\(([^\r\n]*?)\\\)/g, (_match, body: string) => `$${body}$`)
 }
 
@@ -458,14 +845,161 @@ function transformCallout(node: MdastNode): boolean {
 
 function restoreCurrencyPairs(tree: MdastNode, source: string) {
   walkMdast(tree, (node) => {
-    if (node.type !== 'inlineMath' || !/^\d(?:[\d,.]*)(?:\s|[，。,:;])/.test(node.value ?? '')) return
+    if (node.type !== 'inlineMath') return
+    const value = node.value ?? ''
+    const startsWithCurrency = /^\d(?:[\d,.]*)(?:\s|[，。,:;~～\-–)）%]|\/[A-Za-z\u4e00-\u9fff·]+|[万亿元]|美元|\*\*|[KMBT]\b)/.test(value)
+    if (!startsWithCurrency) return
     const start = node.position?.start?.offset
     const end = node.position?.end?.offset
-    if (typeof start !== 'number' || typeof end !== 'number' || !/\d/.test(source[end] ?? '')) return
+    if (typeof start !== 'number' || typeof end !== 'number') return
+    const followedByDigit = /\d/.test(source[end] ?? '')
+    const nonTexCjkCount = (value.replace(/\\(?:text|mathrm|operatorname)\{[^}]*\}/g, '').match(/[\u4e00-\u9fff]/g) ?? []).length
+    if (!followedByDigit && nonTexCjkCount < 3) return
     node.type = 'text'
     node.value = source.slice(start, end)
     delete node.data
   })
+}
+
+function isEscapedDoubleStar(node: MdastNode, offsetInNode: number, source: string): boolean {
+  const start = node.position?.start?.offset
+  const end = node.position?.end?.offset
+  if (typeof start !== 'number' || typeof end !== 'number') return false
+  const raw = source
+    .slice(start, end)
+    .replace(/\uE000 | \uE000|\uE000/g, '')
+  if (!raw.includes('\\*')) return false
+  // When raw equals value length (no escapes before offset), direct check suffices.
+  if (raw.length === (node.value?.length ?? 0)) return false
+  // Walk raw and value in parallel to determine if the `*` at offsetInNode was backslash-escaped.
+  let vIdx = 0
+  for (let rIdx = 0; rIdx < raw.length; rIdx += 1) {
+    if (raw[rIdx] === '\\' && rIdx + 1 < raw.length) {
+      if (vIdx === offsetInNode) return true
+      rIdx += 1
+      vIdx += 1
+      continue
+    }
+    if (vIdx === offsetInNode) return false
+    vIdx += 1
+  }
+  return false
+}
+
+/**
+ * CommonMark rejects `**...**` when a closing `**` is preceded by CJK/ASCII
+ * punctuation (such as `）`, `”`, `]`) and immediately followed by CJK text
+ * (e.g. `**子词切分（Subword Tokenization）**范式`), or when an opening `**` is
+ * preceded by CJK text and followed by punctuation (`**”修饰“**`). Pair
+ * unescaped literal `**...**` spans left in MDAST text nodes while preserving
+ * embedded math, code and links.
+ */
+function transformCjkStrong(children: MdastNode[], source: string): MdastNode[] {
+  const hasCandidate = children.some((child) => child.type === 'text' && (child.value ?? '').includes('**'))
+  if (!hasCandidate) return children
+
+  // Merge adjacent text nodes (e.g. after currency restoration) while preserving positions when single.
+  const merged: MdastNode[] = []
+  for (const child of children) {
+    const prev = merged[merged.length - 1]
+    if (prev?.type === 'text' && child.type === 'text') {
+      prev.value = `${prev.value ?? ''}${child.value ?? ''}`
+      prev.position = undefined
+    } else {
+      merged.push(child)
+    }
+  }
+
+  interface StarMarker {
+    nodeIndex: number
+    offset: number
+    canOpen: boolean
+    canClose: boolean
+  }
+
+  const markers: StarMarker[] = []
+  for (let nIdx = 0; nIdx < merged.length; nIdx += 1) {
+    const node = merged[nIdx]
+    if (node.type !== 'text') continue
+    const value = node.value ?? ''
+    let pos = 0
+    while (pos < value.length) {
+      const found = value.indexOf('**', pos)
+      if (found < 0) break
+      let runEnd = found + 2
+      while (runEnd < value.length && value[runEnd] === '*') runEnd += 1
+      if (runEnd - found === 2 && !isEscapedDoubleStar(node, found, source)) {
+        const prevChar = found > 0 ? value[found - 1] : (nIdx > 0 ? 'X' : '')
+        const nextChar = found + 2 < value.length ? value[found + 2] : (nIdx + 1 < merged.length ? 'X' : '')
+        const canOpen = Boolean(nextChar) && !/\s/.test(nextChar)
+        const canClose = Boolean(prevChar) && !/\s/.test(prevChar)
+        if (canOpen || canClose) markers.push({ nodeIndex: nIdx, offset: found, canOpen, canClose })
+      }
+      pos = runEnd
+    }
+  }
+  if (markers.length < 2) return children
+
+  // Greedily pair openers and closers left-to-right.
+  const pairs: Array<[StarMarker, StarMarker]> = []
+  let open: StarMarker | null = null
+  for (const marker of markers) {
+    if (open && marker.canClose) {
+      const nonEmpty = marker.nodeIndex > open.nodeIndex || marker.offset > open.offset + 2
+      if (nonEmpty) {
+        pairs.push([open, marker])
+        open = null
+        continue
+      }
+    }
+    if (!open && marker.canOpen) {
+      open = marker
+    }
+  }
+  if (!pairs.length) return children
+
+  // Reconstruct child list wrapping each matched pair in an MDAST `strong` node.
+  const output: MdastNode[] = []
+  let pairIndex = 0
+  let inStrong = false
+  let buffer: MdastNode[] = []
+
+  const emit = (node: MdastNode) => appendNode(inStrong ? buffer : output, node)
+
+  for (let nIdx = 0; nIdx < merged.length; nIdx += 1) {
+    const node = merged[nIdx]
+    if (node.type !== 'text') {
+      emit(node)
+      continue
+    }
+    const value = node.value ?? ''
+    let cursor = 0
+    while (cursor < value.length) {
+      const pair = pairs[pairIndex]
+      const target = pair ? (inStrong ? pair[1] : pair[0]) : null
+      if (!target || target.nodeIndex !== nIdx) {
+        emit(textNode(value.slice(cursor)))
+        cursor = value.length
+        continue
+      }
+      if (target.offset > cursor) emit(textNode(value.slice(cursor, target.offset)))
+      cursor = target.offset + 2
+      if (!inStrong) {
+        inStrong = true
+        buffer = []
+      } else {
+        output.push({ type: 'strong', children: buffer })
+        buffer = []
+        inStrong = false
+        pairIndex += 1
+      }
+    }
+  }
+  if (inStrong) {
+    appendNode(output, textNode('**'))
+    buffer.forEach((node) => appendNode(output, node))
+  }
+  return output
 }
 
 const legacyInlineMathCommandPattern = /\\(?:alpha|beta|gamma|delta|epsilon|theta|lambda|mu|pi|sigma|phi|omega|frac|sqrt|sum|prod|int|lim|log|sin|cos|tan|mathbf|mathrm|mathcal|text|left|right|cdot|times|leq?|geq?|neq|approx|in|to)\b/
@@ -530,12 +1064,15 @@ function transformBlockReference(node: MdastNode) {
   }
 }
 
-function transformMdast(tree: MdastNode, options: MarkdownRenderOptions) {
+function transformMdast(tree: MdastNode, options: MarkdownRenderOptions, source: string) {
   function visit(node: MdastNode) {
     transformLegacyInlineCodeMath(node)
     node.children?.forEach(visit)
     if (transformCallout(node)) return
     if (node.children && inlineParentTypes.has(node.type) && node.type !== 'link') {
+      if (node.type !== 'strong') {
+        node.children = transformCjkStrong(node.children, source)
+      }
       node.children = transformObsidianInline(node.children, options)
     }
     transformBlockReference(node)
@@ -769,7 +1306,9 @@ export function renderMarkdownDocument(
   source: string,
   options: MarkdownRenderOptions = {},
 ): RenderedMarkdown {
-  const normalized = normalizeAlternativeMath(stripObsidianComments(source))
+  const normalized = padCjkStrongInText(
+    normalizeAlternativeMath(stripObsidianComments(normalizeDisplayMath(source))),
+  )
   const headings: MarkdownHeading[] = []
   const diagnostics: MarkdownDiagnostic[] = []
 
@@ -779,8 +1318,9 @@ export function renderMarkdownDocument(
     .use(remarkGfm)
     .use(remarkMath)
     .use(() => (tree) => {
+      stripCjkStrongPadding(tree as MdastNode)
       restoreCurrencyPairs(tree as MdastNode, normalized)
-      transformMdast(tree as MdastNode, options)
+      transformMdast(tree as MdastNode, options, normalized)
       headings.push(...collectHeadings(tree as MdastNode, options.documentKey ?? 'document'))
     })
     .use(remarkRehype, { allowDangerousHtml: true, clobberPrefix: '' })
