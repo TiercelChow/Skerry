@@ -2,7 +2,7 @@
 name = "skerry"
 version = "0.1.0"
 edition = "2021"
-description = "Local-first knowledge engine and personal workspace with LLM Tool API"
+description = "Your private sanctuary of clarity. Local-first knowledge engine and personal workspace with LLM Tool API."
 
 [dependencies]
 base64 = "0.22"

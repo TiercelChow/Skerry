@@ -86,13 +86,15 @@ pub struct ComponentStatus {
     pub code_repo: String,
 }
 
+const BRAND_SLOGAN: &str = "Your private sanctuary of clarity.";
+
 // ── CLI ───────────────────────────────────────────────────────────────
 
 #[derive(clap::Parser)]
 #[command(
     name = "skerry",
     version,
-    about = "Local knowledge engine, reader, timeline and LLM Wiki"
+    about = "Your private sanctuary of clarity. — Local knowledge engine, reader, timeline and LLM Wiki"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -247,7 +249,7 @@ fn main() {
             config_command(action);
         }
         Some(Command::Version) => {
-            println!("skerry {}", env!("CARGO_PKG_VERSION"));
+            println!("skerry {} — {}", env!("CARGO_PKG_VERSION"), BRAND_SLOGAN);
             println!("Data directory: {}", paths::data_dir().display());
         }
         Some(Command::MigrateData { source, target }) => {
@@ -308,7 +310,7 @@ async fn run_server_async(
     host_override: Option<String>,
     port_override: Option<u16>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    tracing::info!("Skerry 启动中...");
+    tracing::info!("Skerry 启动中... ({})", BRAND_SLOGAN);
 
     let start_time = chrono::Utc::now();
 

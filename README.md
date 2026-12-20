@@ -2,6 +2,8 @@
 
 <img src="frontend/public/skerry-icon-192.png" alt="Skerry 礁石图标" width="96" height="96" />
 
+> Your private sanctuary of clarity.
+
 本地优先的 Rust 知识引擎与个人工作台，把 Markdown/PDF/EPUB 阅读、时光机小记、个人任务和按书维护的 LLM Wiki 放在同一个空间，并通过 Tool API / MCP 向外提供能力。
 
 **[访问产品官网与完整使用指南](https://tiercelchow.github.io/Skerry/)**

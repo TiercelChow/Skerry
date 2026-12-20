@@ -3,7 +3,10 @@
     <!-- Logo -->
     <div class="logo-section">
       <img class="logo-mark" src="/skerry-icon-64.png" alt="" aria-hidden="true" />
-      <span class="logo-name" :aria-hidden="isCollapsed ? true : undefined">Skerry</span>
+      <div class="logo-brand" :aria-hidden="isCollapsed ? true : undefined">
+        <span class="logo-name">Skerry</span>
+        <span class="logo-slogan">Your private sanctuary of clarity.</span>
+      </div>
     </div>
 
     <!-- Navigation -->
@@ -149,11 +152,11 @@ function isActive(path: string) {
 
 /* ── Logo ── */
 .logo-section {
-  height: 54px;
+  min-height: 56px;
   display: grid;
   grid-template-columns: var(--sidebar-icon-track) minmax(0, 1fr);
   align-items: center;
-  padding: 0;
+  padding: 4px 0;
   margin-bottom: 10px;
   flex-shrink: 0;
 }
@@ -169,13 +172,29 @@ function isActive(path: string) {
   box-shadow: var(--shadow-sm);
 }
 
+.logo-brand {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-inline-end: 6px;
+}
+
 .logo-name {
   font-family: var(--font-display);
   font-size: 16px;
   font-weight: 680;
+  line-height: 1.15;
   color: var(--text-primary);
   letter-spacing: -0.025em;
   white-space: nowrap;
+}
+
+.logo-slogan {
+  font-size: 10.5px;
+  line-height: 1.28;
+  color: var(--text-faint);
+  letter-spacing: 0.01em;
 }
 
 /* ── Navigation ── */
@@ -318,10 +337,11 @@ function isActive(path: string) {
 @media (min-width: 769px) {
   .sidebar.collapsed .nav-group-label { height: 0; padding-block: 0; }
   .sidebar.collapsed .nav-group + .nav-group { margin-top: 4px; }
-  .logo-name, .nav-label, .nav-group-label {
+  .logo-brand, .logo-name, .nav-label, .nav-group-label {
     transition: opacity var(--motion-fast) var(--ease-emphasized),
                 visibility 0s;
   }
+  .sidebar.collapsed .logo-brand,
   .sidebar.collapsed .logo-name,
   .sidebar.collapsed .nav-label,
   .sidebar.collapsed .nav-group-label {
@@ -334,6 +354,6 @@ function isActive(path: string) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .logo-name, .nav-label, .nav-group-label, .nav-active-indicator { transition: none; }
+  .logo-brand, .logo-name, .nav-label, .nav-group-label, .nav-active-indicator { transition: none; }
 }
 </style>

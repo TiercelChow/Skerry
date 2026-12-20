@@ -92,6 +92,7 @@
       <p v-else class="system-unavailable">{{ loading ? '正在读取系统状态…' : '系统状态暂时无法读取' }}</p>
       <footer><span v-if="overview?.storage.error">{{ overview.storage.error }}</span><span v-else-if="overview?.storage.data?.pending_cleanup">{{ overview.storage.data.pending_cleanup }} 张图片等待清理</span><span v-else>数据保存在本机 · 原图不参与缓存淘汰</span><RouterLink :to="{path:'/knowledge/settings',query:{section:'usage'}}">查看 AI 用量<el-icon><ArrowRight /></el-icon></RouterLink></footer>
     </section>
+    <p class="home-brand-slogan">Skerry · Your private sanctuary of clarity.</p>
   </div>
 </template>
 <script setup lang="ts">
@@ -252,6 +253,7 @@ onBeforeUnmount(() => { active = false; ++request; controller?.abort(); document
 .home-system footer a { display:flex; align-items:center; gap:4px; min-height:36px; text-decoration:none; color:var(--accent); font-weight:560; font-size:12.5px; }
 .home-system footer a:hover { text-decoration:underline; text-underline-offset:3px; }
 .system-unavailable { font-size:13px; color:var(--text-muted); }
+.home-brand-slogan { margin:18px 0 4px; text-align:center; font-size:11.5px; letter-spacing:0.02em; color:var(--text-faint); opacity:0.82; }
 @media(max-width:1080px) { .workbench-grid { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); } .system-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media (max-width: 768px) {
   .home-page { padding-bottom: var(--mobile-page-action-clearance); }
