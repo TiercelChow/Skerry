@@ -353,6 +353,18 @@ pub struct TopicDraftImportRequest {
     pub title: String,
     pub markdown: String,
     pub sources: Vec<TopicImportSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub links: Option<Vec<TopicImportLink>>,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TopicImportLink {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_page_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_title: Option<String>,
+    #[serde(default)]
+    pub reason: String,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -362,7 +374,37 @@ pub struct TopicImportSource {
     pub version_id: String,
     #[serde(default)]
     pub offset: usize,
+    #[serde(default)]
     pub length: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote_start: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote_end: Option<String>,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TopicDraftBatchImportRequest {
+    #[serde(default)]
+    pub overview: Option<String>,
+    pub pages: Vec<TopicDraftImportRequest>,
+}
+#[derive(Debug, Serialize)]
+pub struct TopicDraftBatchImportResponse {
+    pub imported: usize,
+    pub pages: Vec<TopicPage>,
+}
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TopicDraftPublishTarget {
+    pub page_id: String,
+    pub revision_id: String,
+}
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TopicDraftBatchPublishRequest {
+    pub drafts: Vec<TopicDraftPublishTarget>,
 }
 #[derive(Clone, Debug, Serialize)]
 pub struct TopicRevisionCitation {

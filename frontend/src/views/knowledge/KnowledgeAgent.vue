@@ -35,7 +35,7 @@
             <div v-if="state.loadingHistory && !state.messages.length" class="workbench-loading" role="status"><el-icon class="is-loading"><Loading /></el-icon><span>正在读取会话…</span></div>
             <WorkbenchMessage v-for="entry in transcript" :key="entry.key"
               :message="entry.row" :steps="entry.steps" :phase="entry.phase"
-              @citation="openCitation" @artifact="openArtifact" @continue="continueWith" />
+              @citation="openCitation" @artifact="openArtifact" @continue="continueWith" @file-back="fileBackToWiki" />
             <WorkbenchInteractions :items="currentInteractions" @approval="answerApproval" @questions="answerQuestions" />
           </div>
         </div>
@@ -160,10 +160,10 @@ const activity = computed(() => props.active ? currentActivity(state) : null)
 const emptyConversation = computed(() => !state.messages.length && !state.loadingHistory && !state.running && !currentInteractions.value.length)
 const transcript = computed(() => conversationRows(state.messages, activity.value))
 const intents = [
-  { id: 'question', title: '问资料', description: '解释概念，核对来源', skill: 'skerry-knowledge', icon: markRaw(Search), text: '请基于选定资料回答我的问题，并保留可定位的来源：' },
-  { id: 'research', title: '做研究', description: '比较观点，形成完整报告', skill: 'skerry-research', icon: markRaw(Collection), text: '请基于选定资料研究这个问题，比较关键观点与取舍，形成有来源依据的完整报告：' },
-  { id: 'ingest', title: '整理知识', description: '贯通资料，生成 Wiki 草稿', skill: 'skerry-ingest', icon: markRaw(Document), text: '请检查选定知识库的全部资料，整理跨文档主题、来源和分歧，生成供我审核的 Wiki 草稿。' },
-  { id: 'presentation', title: '做演示', description: '围绕结论，组织分享内容', skill: 'skerry-presentation', icon: markRaw(Monitor), text: '请把选定资料中的这个主题整理为适合分享的演示文稿，围绕结论组织主线，根据实际内容安排页数：' },
+  { id: 'question', title: '问资料', description: '先查主题目录，再核对原文细节', skill: 'skerry-knowledge', icon: markRaw(Search), text: '请优先结合选定知识库的主题目录与原文，直接回答我的问题并保留可定位的来源：' },
+  { id: 'research', title: '做研究', description: '多视角并行取证、反证审校、成稿交付', skill: 'skerry-research', icon: markRaw(Collection), text: '请围绕选定资料深度研究这个问题，从多视角并行取证并核对反例与代价，在工作区交付可追溯的完整报告：' },
+  { id: 'ingest', title: '整理知识', description: '分档编译互联主题，脚本校验打包', skill: 'skerry-ingest', icon: markRaw(Document), text: '请检查选定知识库的全部来源与版本，按体量分档编译跨章节互联主题，运行脚本核对覆盖率并打包供我审核的 Wiki 草稿。' },
+  { id: 'presentation', title: '做演示', description: '金字塔故事板、多版式编译与视觉自检', skill: 'skerry-presentation', icon: markRaw(Monitor), text: '请基于选定资料制作一份原生可编辑的演示文稿：先拟定结论式标题故事板，按内容选用不同版式编译 PPTX，再运行几何与视觉接触表自检并修清排版问题：' },
 ]
 async function runAction(action: () => Promise<void>) {
   actionError.value = ''
@@ -229,6 +229,12 @@ function answerQuestions(id: string, answers: QuestionAnswer[]) { void runAction
 function openCitation(citation: WorkbenchCitation) { selectedCitation.value = citation; panelTab.value = 'sources'; panelOpen.value = true }
 function openArtifact(artifact: WorkbenchArtifact) { selectedArtifact.value = artifact; panelTab.value = 'artifacts'; panelOpen.value = true }
 function continueWith(text: string) { if (!draft.value.text.trim() && text.trim()) draft.value.text = text; if (!inspectorDocked.value) panelOpen.value = false; void nextTick(() => composer.value?.focus()) }
+function fileBackToWiki() {
+  draft.value.text = '请将本轮已核实的结论与原文来源整理为可审核的 Wiki 草稿（新建或修订已有主题页），补充交叉关联并用脚本打包为可导入的 JSON，保留人工审核与发布。'
+  if (state.skills.some(skill => skill.name === 'skerry-ingest')) draft.value.skill = 'skerry-ingest'
+  if (!inspectorDocked.value) panelOpen.value = false
+  void nextTick(() => composer.value?.focus())
+}
 function rememberScroll() { const root = scrollRoot.value; if (root) autoFollow = root.scrollHeight - root.scrollTop - root.clientHeight < 96 }
 async function loadOlder() {
   const root = scrollRoot.value

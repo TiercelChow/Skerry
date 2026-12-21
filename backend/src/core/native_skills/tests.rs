@@ -223,3 +223,138 @@ fn test_native_frontmatter_crlf_folded_description_and_invalid_yaml() {
         content
     );
 }
+
+#[test]
+fn test_install_builtins_sets_executable_scripts_and_includes_skerry_lint() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = NativeSkillStore::new(temp.path().join("skills")).unwrap();
+    let slugs = store
+        .list()
+        .unwrap()
+        .into_iter()
+        .map(|s| s.slug)
+        .collect::<Vec<_>>();
+    for expected in [
+        "skerry-ingest",
+        "skerry-knowledge",
+        "skerry-lint",
+        "skerry-presentation",
+        "skerry-research",
+    ] {
+        assert!(
+            slugs.iter().any(|s| s == expected),
+            "missing builtin {expected}"
+        );
+    }
+
+    let ingest = store.detail("skerry-ingest").unwrap();
+    for script in ["scripts/check_coverage.py", "scripts/pack_drafts.py"] {
+        let file = ingest
+            .files
+            .iter()
+            .find(|f| f.path == script)
+            .unwrap_or_else(|| panic!("missing {script}"));
+        #[cfg(unix)]
+        assert!(file.executable, "{script} should be executable");
+    }
+    assert!(ingest
+        .files
+        .iter()
+        .any(|f| f.path == "templates/topic-draft.md"));
+
+    let research = store.detail("skerry-research").unwrap();
+    let audit = research
+        .files
+        .iter()
+        .find(|f| f.path == "scripts/audit_report.py")
+        .unwrap();
+    #[cfg(unix)]
+    assert!(audit.executable);
+
+    let lint = store.detail("skerry-lint").unwrap();
+    let lint_script = lint
+        .files
+        .iter()
+        .find(|f| f.path == "scripts/lint_wiki.py")
+        .unwrap();
+    #[cfg(unix)]
+    assert!(lint_script.executable);
+
+    let pres = store.detail("skerry-presentation").unwrap();
+    for script in ["scripts/build_deck.py", "scripts/audit_deck.py"] {
+        let file = pres
+            .files
+            .iter()
+            .find(|f| f.path == script)
+            .unwrap_or_else(|| panic!("missing {script}"));
+        #[cfg(unix)]
+        assert!(file.executable, "{script} should be executable");
+    }
+    assert!(pres
+        .files
+        .iter()
+        .any(|f| f.path == "references/design-system.md"));
+    assert!(pres
+        .files
+        .iter()
+        .any(|f| f.path == "templates/deck-spec.json"));
+}
+
+#[test]
+fn test_install_builtins_upgrades_unmodified_bundle_and_preserves_user_edits() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("skills");
+    let first = NativeSkillStore::new(root.clone()).unwrap();
+
+    // Simulate an older unmodified builtin install (legacy pre-tracker state):
+    // rewrite skerry-lint on disk and reset its history to match that single old snapshot.
+    let lint_dir = root.join("skerry-lint");
+    std::fs::remove_dir_all(&lint_dir).unwrap();
+    std::fs::create_dir(&lint_dir).unwrap();
+    std::fs::write(
+        lint_dir.join("SKILL.md"),
+        "---\nname: skerry-lint\ndescription: legacy v1\n---\nOld body\n",
+    )
+    .unwrap();
+    let tracker = first.state.join("metadata/skerry-lint.builtin-revision");
+    let _ = std::fs::remove_file(&tracker);
+    let lint_history = first.state.join("history/skerry-lint");
+    std::fs::remove_dir_all(&lint_history).unwrap();
+    std::fs::create_dir(&lint_history).unwrap();
+    let old_rev = first.snapshot("skerry-lint").unwrap();
+
+    // Simulate a user-customized builtin skill (skerry-knowledge): must NOT be overwritten.
+    let knowledge = first.detail("skerry-knowledge").unwrap();
+    first
+        .save(
+            "skerry-knowledge",
+            SaveNativeSkillRequest {
+                content: Some(
+                    "---\nname: skerry-knowledge\ndescription: user custom\n---\nMy custom instructions\n"
+                        .into(),
+                ),
+                files: vec![],
+                expected_revision: Some(knowledge.skill.revision),
+            },
+        )
+        .unwrap();
+
+    // Re-opening NativeSkillStore should upgrade unmodified skerry-lint and keep user's skerry-knowledge.
+    let second = NativeSkillStore::new(root).unwrap();
+    let upgraded_lint = second.detail("skerry-lint").unwrap();
+    assert_ne!(upgraded_lint.skill.revision, old_rev);
+    assert!(upgraded_lint
+        .files
+        .iter()
+        .any(|f| f.path == "scripts/lint_wiki.py"));
+    // Previous snapshot remains available for rollback.
+    assert!(upgraded_lint
+        .revisions
+        .iter()
+        .any(|r| r.revision == old_rev));
+
+    let preserved_knowledge = second.detail("skerry-knowledge").unwrap();
+    assert!(preserved_knowledge
+        .content
+        .contains("My custom instructions"));
+}

@@ -1,6 +1,8 @@
 use super::{source_structure, BookWikiService};
 use crate::error::SkerryError;
-use crate::models::wiki_topics::{TopicPage, TopicPublication, TopicSection};
+use crate::models::wiki_topics::{
+    TopicDraftPublishTarget, TopicPage, TopicPublication, TopicSection,
+};
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use std::collections::BTreeSet;
 mod writeback;
@@ -16,6 +18,36 @@ impl BookWikiService {
         let sections = split_topic_sections(&draft.markdown);
         self.store
             .publish_topic_sections(base_id, page_id, revision_id, &sections)
+    }
+    pub fn publish_topic_drafts(
+        &self,
+        base_id: &str,
+        targets: &[TopicDraftPublishTarget],
+    ) -> Result<usize, SkerryError> {
+        if targets.is_empty() || targets.len() > 100 {
+            return Err(SkerryError::KnowledgeValidation(
+                "批量发布需选择 1–100 篇待审核草稿".into(),
+            ));
+        }
+        let mut seen = BTreeSet::new();
+        let mut publications = Vec::with_capacity(targets.len());
+        for target in targets {
+            if !seen.insert(&target.page_id) {
+                return Err(SkerryError::KnowledgeValidation(
+                    "批量发布列表包含重复的主题 ID".into(),
+                ));
+            }
+            let draft = self
+                .store
+                .topic_revision(base_id, &target.page_id, &target.revision_id)?;
+            publications.push(TopicPublication {
+                page_id: target.page_id.clone(),
+                revision_id: draft.id,
+                sections: split_topic_sections(&draft.markdown),
+            });
+        }
+        self.store
+            .publish_topic_drafts_sections(base_id, &publications)
     }
     pub fn publish_topic_build(
         &self,

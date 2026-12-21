@@ -8,8 +8,10 @@ use serde::Deserialize;
 use crate::error::SkerryError;
 use crate::models::book_wiki::SourceDocumentSummary;
 use crate::models::wiki_topics::{
-    TopicBookBuild, TopicDraftImportRequest, TopicPage, TopicPageSummary, TopicRevision,
-    TopicSourceSection, TopicWikiIndex, TopicWritebackMaterial, TopicWritebackRequest,
+    TopicBookBuild, TopicDraftBatchImportRequest, TopicDraftBatchImportResponse,
+    TopicDraftBatchPublishRequest, TopicDraftImportRequest, TopicPage, TopicPageSummary,
+    TopicRevision, TopicSourceSection, TopicWikiIndex, TopicWritebackMaterial,
+    TopicWritebackRequest,
 };
 use crate::AppContext;
 
@@ -17,6 +19,8 @@ pub fn routes() -> Router<Arc<AppContext>> {
     Router::new()
         .route("/", get(list_pages))
         .route("/import", post(import_draft))
+        .route("/import-batch", post(import_draft_batch))
+        .route("/publish-drafts", post(publish_drafts))
         .route("/build", get(read_build))
         .route("/build/:attempt_id/publish", post(publish_build))
         .route("/index", get(read_index))
@@ -217,5 +221,27 @@ async fn import_draft(
     Ok(Json(
         ctx.book_wiki_service
             .import_topic_draft(&base_id, request)?,
+    ))
+}
+
+async fn import_draft_batch(
+    State(ctx): State<Arc<AppContext>>,
+    Path(base_id): Path<String>,
+    Json(request): Json<TopicDraftBatchImportRequest>,
+) -> Result<Json<TopicDraftBatchImportResponse>, SkerryError> {
+    Ok(Json(
+        ctx.book_wiki_service
+            .import_topic_draft_batch(&base_id, request)?,
+    ))
+}
+
+async fn publish_drafts(
+    State(ctx): State<Arc<AppContext>>,
+    Path(base_id): Path<String>,
+    Json(request): Json<TopicDraftBatchPublishRequest>,
+) -> Result<Json<usize>, SkerryError> {
+    Ok(Json(
+        ctx.book_wiki_service
+            .publish_topic_drafts(&base_id, &request.drafts)?,
     ))
 }

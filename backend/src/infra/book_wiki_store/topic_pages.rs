@@ -4,7 +4,10 @@ use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
-use super::{knowledge_fts_cjk_terms, knowledge_fts_query, stable_id, BookWikiStore};
+use super::{
+    knowledge_fts_cjk_terms, knowledge_fts_query, knowledge_fts_strict_query, stable_id,
+    BookWikiStore,
+};
 use crate::error::SkerryError;
 use crate::models::wiki_topics::{
     TopicExcerpt, TopicLink, TopicLinkedPage, TopicPage, TopicPageSummary, TopicQuestion,
@@ -152,6 +155,55 @@ impl BookWikiStore {
                     source_path: row.get(2)?, heading: row.get(3)?, offset, content: row.get(4)?,
                 }),
             ).optional().map_err(Into::into)
+        })
+    }
+
+    pub(crate) fn topic_span_full(
+        &self,
+        base_id: &str,
+        span_id: &str,
+    ) -> Result<Option<TopicExcerpt>, SkerryError> {
+        self.db.with_connection(|conn| {
+            conn.query_row(
+                "SELECT d.id, s.source_version_id, d.relative_path, s.heading, s.content
+                 FROM source_spans s JOIN source_documents d ON d.current_version_id = s.source_version_id
+                 WHERE s.id = ?2 AND d.knowledge_base_id = ?1 AND s.knowledge_base_id = ?1
+                   AND d.sync_status = 'current'",
+                params![base_id, span_id],
+                |row| Ok(TopicExcerpt {
+                    span_id: span_id.into(),
+                    document_id: row.get(0)?,
+                    version_id: row.get(1)?,
+                    source_path: row.get(2)?,
+                    heading: row.get(3)?,
+                    offset: 0,
+                    content: row.get(4)?,
+                }),
+            )
+            .optional()
+            .map_err(Into::into)
+        })
+    }
+
+    pub(crate) fn publish_topic_drafts_sections(
+        &self,
+        base_id: &str,
+        pages: &[crate::models::wiki_topics::TopicPublication],
+    ) -> Result<usize, SkerryError> {
+        self.db.transaction(|conn| {
+            let mut published = 0usize;
+            for page in pages {
+                if publish_topic_revision(
+                    conn,
+                    base_id,
+                    &page.page_id,
+                    &page.revision_id,
+                    &page.sections,
+                )? {
+                    published += 1;
+                }
+            }
+            Ok(published)
         })
     }
 
@@ -356,6 +408,11 @@ impl BookWikiStore {
         query: &str,
         overview: bool,
     ) -> Result<Vec<TopicSectionMatch>, SkerryError> {
+        let strict = if overview {
+            None
+        } else {
+            knowledge_fts_strict_query(Some(query))
+        };
         let fts = if overview {
             None
         } else {
@@ -384,15 +441,51 @@ impl BookWikiStore {
                    AND NOT EXISTS(SELECT 1 FROM wiki_topic_stale_revisions stale WHERE stale.revision_id = r.id)
                    {constraint} ORDER BY {order} LIMIT 24"
             ))?;
-            let arguments: &[&dyn rusqlite::ToSql] = match &fts {
-                Some(query) => &[&base_id, query],
-                None => &[&base_id],
-            };
-            let rows = stmt.query_map(arguments, |row| Ok(TopicSectionMatch {
-                page_id: row.get(0)?, revision_id: row.get(1)?, run_id: row.get(2)?, title: row.get(3)?,
-                section: TopicSection { heading: row.get(4)?, markdown: row.get(5)? },
-            }))?;
-            rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+            if overview {
+                let rows = stmt.query_map([base_id], |row| Ok(TopicSectionMatch {
+                    page_id: row.get(0)?, revision_id: row.get(1)?, run_id: row.get(2)?, title: row.get(3)?,
+                    section: TopicSection { heading: row.get(4)?, markdown: row.get(5)? },
+                }))?;
+                return rows.collect::<Result<Vec<_>, _>>().map_err(Into::into);
+            }
+            let mut passes = Vec::new();
+            if let Some(strict_q) = strict.as_deref() {
+                passes.push(strict_q);
+            }
+            if let Some(broad_q) = fts.as_deref() {
+                if passes.first().copied() != Some(broad_q) {
+                    passes.push(broad_q);
+                }
+            }
+            let mut results = Vec::new();
+            let mut seen = BTreeSet::new();
+            for pass in passes {
+                if results.len() >= 24 {
+                    break;
+                }
+                let rows = stmt.query_map(params![base_id, pass], |row| {
+                    Ok(TopicSectionMatch {
+                        page_id: row.get(0)?,
+                        revision_id: row.get(1)?,
+                        run_id: row.get(2)?,
+                        title: row.get(3)?,
+                        section: TopicSection {
+                            heading: row.get(4)?,
+                            markdown: row.get(5)?,
+                        },
+                    })
+                })?;
+                for row in rows {
+                    let hit = row?;
+                    if seen.insert((hit.page_id.clone(), hit.section.heading.clone())) {
+                        results.push(hit);
+                        if results.len() >= 24 {
+                            break;
+                        }
+                    }
+                }
+            }
+            Ok(results)
         })
     }
 }

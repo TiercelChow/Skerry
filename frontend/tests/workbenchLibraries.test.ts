@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { LibraryBindings, composePrompt, promptContext, lastRecordedBases, recordedBases, startCompilation, matchesLibrary } from '../src/services/dsh/libraries.ts'
+import { LibraryBindings, composePrompt, promptContext, lastRecordedBases, recordedBases, startCompilation, startLint, matchesLibrary } from '../src/services/dsh/libraries.ts'
 
 const book = { id: 'base-a', title: '索引原理' }
 const other = { id: 'base-b', title: '另一本书' }
@@ -21,6 +21,20 @@ test('an explicit compile creates one new session and submits the whole book wit
   service.state.sending = true
   await assert.rejects(startCompilation(service, other))
   assert.equal(actions.length, 2)
+})
+
+test('an explicit lint starts a new session with the skerry-lint skill', async () => {
+  const actions: string[] = []
+  const service = {
+    state: { sending: false },
+    newSession: () => { actions.push('new') },
+    send: async (input: Parameters<typeof composePrompt>[0]) => { actions.push(composePrompt(input)) },
+  }
+  await startLint(service, book)
+  assert.equal(actions.length, 2)
+  assert.equal(actions[0], 'new')
+  assert.match(actions[1], /skerry-lint/)
+  assert.deepEqual(recordedBases(actions[1]), ['base-a'])
 })
 
 test('restore only explicit Skerry reference footers, including multiple books and legacy prompts', () => {

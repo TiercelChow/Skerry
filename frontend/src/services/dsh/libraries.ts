@@ -10,7 +10,17 @@ export async function startCompilation(workbench: Launcher, book: Library) {
   await workbench.send({
     bases: [book],
     skill: 'skerry-ingest',
-    text: '请立即编译《' + book.title + '》的整个知识库。分页检查全部来源和版本，覆盖所有文档，跨章节综合主题并核实原文引用。请在工作区交付覆盖清单、Markdown 草稿和可导入的 JSON 变更包，列出缺失或待复核的资料，保留人工审核与发布。',
+    text: '请立即编译《' + book.title + '》的整个知识库。分页枚举全部来源和版本，按资料体量自动分档（≤5万字单代理逐源精读，>5万字启用子代理 Map-Reduce 抽取章节证据卡），跨章节综合互联主题并保存原文缓存。完成后运行脚本检查覆盖率并打包零错误的 Markdown 草稿与可导入 JSON，保留人工审核与发布。',
+  })
+}
+
+export async function startLint(workbench: Launcher, book: Library) {
+  if (workbench.state.sending) throw new Error('上一条消息仍在提交，请稍候。')
+  workbench.newSession()
+  await workbench.send({
+    bases: [book],
+    skill: 'skerry-lint',
+    text: '请对《' + book.title + '》的已发布 Wiki 执行全面健康体检：拉取目录、来源版本与页面快照，运行结构体检脚本并完成六维语义审校，按风险分级输出跨页矛盾、陈旧论断、断链、孤立页、缺失概念与覆盖盲区报告。',
   })
 }
 

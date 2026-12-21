@@ -301,7 +301,26 @@ impl KnowledgeMcpService {
         let result = match name {
             "knowledge_get_context" => {
                 let b = self.store.get_base(base)?;
-                let catalog=self.store.topic_index_pages(base)?.into_iter().map(|p|json!({"id":p.page_id,"title":clipped(&p.title,300),"summary":clipped(&p.summary,500),"needs_review":p.needs_review,"kind":"topic"})).collect();
+                let graph = self.store.topic_graph_edges(base)?;
+                let overview = self
+                    .store
+                    .topic_wiki_overview(base)?
+                    .map(|text| clipped(&text, 4000));
+                let catalog = self
+                    .store
+                    .topic_index_pages(base)?
+                    .into_iter()
+                    .map(|p| {
+                        let (outgoing, incoming_count) =
+                            graph.get(&p.page_id).cloned().unwrap_or_default();
+                        let outgoing_links = outgoing
+                            .into_iter()
+                            .take(12)
+                            .map(|(page_id, title)| json!({"page_id":page_id,"title":clipped(&title,200)}))
+                            .collect::<Vec<_>>();
+                        json!({"id":p.page_id,"title":clipped(&p.title,300),"summary":clipped(&p.summary,500),"needs_review":p.needs_review,"kind":"topic","outgoing_links":outgoing_links,"incoming_link_count":incoming_count})
+                    })
+                    .collect();
                 let configs = self
                     .store
                     .list_config_documents(Some(base))?
@@ -321,7 +340,7 @@ impl KnowledgeMcpService {
                         value
                     })
                     .collect::<Vec<_>>();
-                json!({"knowledge_base_id":base,"title":b.book_name,"description":clipped(&b.book_description,2000),"sync_state":b.sync_state,"last_synced_at":b.last_synced_at,"configuration":configs,"catalog":page(catalog,offset,limit),"read_only":true})
+                json!({"knowledge_base_id":base,"title":b.book_name,"description":clipped(&b.book_description,2000),"overview":overview,"sync_state":b.sync_state,"last_synced_at":b.last_synced_at,"configuration":configs,"catalog":page(catalog,offset,limit),"read_only":true})
             }
             "knowledge_list_sources" => {
                 let documents = self.store.list_current_source_documents(base)?;
@@ -337,18 +356,37 @@ impl KnowledgeMcpService {
                     let sections=sections.into_iter().take(limit).map(|s|json!({"id":s.id,"heading":s.heading,"line_start":s.line_start,"total_chars":s.total_chars,"source_version_id":source.current_version_id})).collect::<Vec<_>>();
                     json!({"knowledge_base_id":base,"source_document_id":document,"source_version_id":source.current_version_id,"relative_path":source.relative_path,"items":sections,"offset":offset,"next_offset":offset+sections.len(),"has_more":more})
                 } else {
+                    let outlines = if args.include_outline.unwrap_or(false) {
+                        Some(self.store.source_document_outlines(base)?)
+                    } else {
+                        None
+                    };
+                    let mut total_library_chars = 0usize;
                     let items = documents
                         .into_iter()
-                        .map(serial)
-                        .collect::<Result<Vec<_>, _>>()?;
+                        .map(|doc| {
+                            let id = doc.id.clone();
+                            let mut value = serial(doc)?;
+                            if let Some(map) = &outlines {
+                                let (chars, headings) = map.get(&id).cloned().unwrap_or_default();
+                                total_library_chars = total_library_chars.saturating_add(chars);
+                                value["total_chars"] = json!(chars);
+                                value["headings"] = json!(headings);
+                            }
+                            Ok(value)
+                        })
+                        .collect::<Result<Vec<_>, SkerryError>>()?;
                     let mut result = page(items, offset, limit);
                     result["knowledge_base_id"] = json!(base);
+                    if outlines.is_some() {
+                        result["total_library_chars"] = json!(total_library_chars);
+                    }
                     result
                 }
             }
             "knowledge_read_source" => {
-                if chars > 4000 {
-                    return Err(invalid("Source pages support max_chars up to 4000"));
+                if chars > 12000 {
+                    return Err(invalid("Source pages support max_chars up to 12000"));
                 }
                 let span = args
                     .source_span_id
@@ -404,6 +442,28 @@ impl KnowledgeMcpService {
             .map(str::trim)
             .filter(|q| !q.is_empty() && q.len() <= 2000)
             .ok_or_else(|| invalid("query must contain 1..2000 bytes"))?;
+        let allowed_kinds: std::collections::BTreeSet<&str> = match args.kinds.as_deref() {
+            Some(list) if !list.is_empty() => {
+                let mut set = std::collections::BTreeSet::new();
+                for kind in list {
+                    match kind.as_str() {
+                        "topic" | "source" | "entry" => {
+                            set.insert(kind.as_str());
+                        }
+                        other => return Err(invalid(format!("Unsupported search kind: {other}"))),
+                    }
+                }
+                set
+            }
+            Some(_) => return Err(invalid("kinds must be omitted or non-empty")),
+            None => ["topic", "source", "entry"].into_iter().collect(),
+        };
+        let doc_filter = args.document_id.as_deref().filter(|s| !s.is_empty());
+        let path_prefix = args
+            .path_prefix
+            .as_deref()
+            .map(|s| s.trim().trim_start_matches('/'))
+            .filter(|s| !s.is_empty());
         let mut items = Vec::new();
         let mut capped = false;
         for base in bases {
@@ -413,41 +473,60 @@ impl KnowledgeMcpService {
                 .map(str::to_lowercase)
                 .take(24)
                 .collect::<Vec<_>>();
-            let matches = self.store.search_topic_sections(base, query, false)?;
-            capped |= matches.len() >= 24;
-            let mut seen = std::collections::BTreeSet::new();
-            for hit in matches {
-                if !seen.insert(hit.page_id.clone()) {
-                    continue;
+            if allowed_kinds.contains("topic") && doc_filter.is_none() && path_prefix.is_none() {
+                let matches = self.store.search_topic_sections(base, query, false)?;
+                capped |= matches.len() >= 24;
+                let mut seen = std::collections::BTreeSet::new();
+                for hit in matches {
+                    if !seen.insert(hit.page_id.clone()) {
+                        continue;
+                    }
+                    let text = &hit.section.markdown;
+                    let lower = text.to_lowercase();
+                    let position = terms
+                        .iter()
+                        .filter_map(|term| lower.find(term))
+                        .min()
+                        .unwrap_or(0);
+                    let start = lower[..position].chars().count().saturating_sub(80);
+                    let preview = text.chars().skip(start).take(400).collect::<String>();
+                    items.push(json!({"kind":"topic","knowledge_base_id":base,"id":hit.page_id,"title":clipped(&hit.title,300),"heading":clipped(&hit.section.heading,300),"preview":preview,"preview_only":true,"revision":hit.revision_id,"needs_review":false}));
                 }
-                let text = &hit.section.markdown;
-                let lower = text.to_lowercase();
-                let position = terms
-                    .iter()
-                    .filter_map(|term| lower.find(term))
-                    .min()
-                    .unwrap_or(0);
-                let start = lower[..position].chars().count().saturating_sub(80);
-                let preview = text.chars().skip(start).take(400).collect::<String>();
-                items.push(json!({"kind":"topic","knowledge_base_id":base,"id":hit.page_id,"title":clipped(&hit.title,300),"heading":clipped(&hit.section.heading,300),"preview":preview,"preview_only":true,"revision":hit.revision_id,"needs_review":false}));
             }
-            let entries = self.store.list_entries(base, Some(query), None, 51)?;
-            capped |= entries.len() > 50;
-            for entry in entries
-                .into_iter()
-                .filter(|e| e.entry_type != "source_section")
-                .take(50)
-            {
-                let detail = self.store.get_entry(&entry.id)?;
-                items.push(json!({"kind":"entry","knowledge_base_id":base,"id":entry.id,"title":clipped(&entry.title,300),"preview":clipped(&entry.summary,500),"revision":detail.revision,"source_path":entry.source_path}));
+            if allowed_kinds.contains("entry") && doc_filter.is_none() && path_prefix.is_none() {
+                let entries = self.store.list_entries(base, Some(query), None, 51)?;
+                capped |= entries.len() > 50;
+                for entry in entries
+                    .into_iter()
+                    .filter(|e| e.entry_type != "source_section")
+                    .take(50)
+                {
+                    let detail = self.store.get_entry(&entry.id)?;
+                    items.push(json!({"kind":"entry","knowledge_base_id":base,"id":entry.id,"title":clipped(&entry.title,300),"preview":clipped(&entry.summary,500),"revision":detail.revision,"source_path":entry.source_path}));
+                }
             }
-            let sources = self.store.search_source_span_previews(base, query, 50)?;
-            capped |= sources.len() >= 50;
-            for mut source in sources {
-                source["kind"] = json!("source");
-                source["knowledge_base_id"] = json!(base);
-                source["preview_only"] = json!(true);
-                items.push(source);
+            if allowed_kinds.contains("source") {
+                let sources = self.store.search_source_span_previews(base, query, 50)?;
+                capped |= sources.len() >= 50;
+                for mut source in sources {
+                    if let Some(doc_id) = doc_filter {
+                        if source["source_document_id"].as_str() != Some(doc_id) {
+                            continue;
+                        }
+                    }
+                    if let Some(prefix) = path_prefix {
+                        if !source["source_path"]
+                            .as_str()
+                            .is_some_and(|p| p.starts_with(prefix))
+                        {
+                            continue;
+                        }
+                    }
+                    source["kind"] = json!("source");
+                    source["knowledge_base_id"] = json!(base);
+                    source["preview_only"] = json!(true);
+                    items.push(source);
+                }
             }
         }
         let mut result = page(items, offset, limit);
@@ -538,6 +617,9 @@ struct Arguments {
     knowledge_base_id: Option<String>,
     knowledge_base_ids: Option<Vec<String>>,
     query: Option<String>,
+    kinds: Option<Vec<String>>,
+    path_prefix: Option<String>,
+    include_outline: Option<bool>,
     offset: Option<usize>,
     limit: Option<usize>,
     document_id: Option<String>,
@@ -564,11 +646,11 @@ pub fn tool_schemas() -> Vec<Value> {
     };
     vec![
  make("knowledge_list_bases","List libraries allowed by this connection; independent of the selected UI book.",json!({}),json!([])),
- make("knowledge_get_context","Read purpose/schema and a published topic catalog. Use offset/limit for catalog; offset_chars/max_chars continue configuration bodies.",json!({"knowledge_base_id":base,"offset_chars":integer(1000000000),"max_chars":{"type":"integer","minimum":1,"maximum":12000}}),json!(["knowledge_base_id"])),
- make("knowledge_search","Search explicitly selected libraries. Results are previews; follow page/source IDs to read. Narrow query when candidate_limit_reached.",json!({"knowledge_base_ids":{"type":"array","items":base,"minItems":1,"maxItems":10},"query":{"type":"string","minLength":1,"maxLength":2000}}),json!(["knowledge_base_ids","query"])),
+ make("knowledge_get_context","Read purpose/schema, compiled overview, and published topic catalog with outgoing/incoming graph links. Use offset/limit for catalog; offset_chars/max_chars continue configuration bodies.",json!({"knowledge_base_id":base,"offset_chars":integer(1000000000),"max_chars":{"type":"integer","minimum":1,"maximum":12000}}),json!(["knowledge_base_id"])),
+ make("knowledge_search","Search explicitly selected libraries with precision-first FTS ranking. Optional kinds/document_id/path_prefix narrow results. Results are previews; follow page/source IDs to read.",json!({"knowledge_base_ids":{"type":"array","items":base,"minItems":1,"maxItems":10},"query":{"type":"string","minLength":1,"maxLength":2000},"kinds":{"type":"array","items":{"type":"string","enum":["topic","source","entry"]},"minItems":1,"maxItems":3},"document_id":base,"path_prefix":{"type":"string","minLength":1,"maxLength":500}}),json!(["knowledge_base_ids","query"])),
  make("knowledge_get_page","Read a published topic or compiled entry with paginated source/relationship metadata. Continue offset_chars for body, metadata_offset for citations/relations.",json!({"knowledge_base_id":base,"page_id":base,"kind":{"type":"string","enum":["topic","entry"]},"revision":{"type":"string"},"offset_chars":integer(1000000000),"max_chars":{"type":"integer","minimum":1,"maximum":12000},"metadata_offset":integer(1000000)}),json!(["knowledge_base_id","page_id"])),
- make("knowledge_list_sources","List current source documents, or provide document_id to paginate its source span IDs and version.",json!({"knowledge_base_id":base,"document_id":base}),json!(["knowledge_base_id"])),
- make("knowledge_read_source","Read an exact current version with Unicode character offsets, actual line ranges and adjacent-span locators. Changed versions fail explicitly.",json!({"knowledge_base_id":base,"source_span_id":base,"source_version_id":base,"offset_chars":integer(1000000000),"max_chars":{"type":"integer","minimum":1,"maximum":4000}}),json!(["knowledge_base_id","source_span_id","source_version_id"])),
+ make("knowledge_list_sources","List current source documents (pass include_outline=true for char counts and section headings), or provide document_id to paginate its source span IDs and version.",json!({"knowledge_base_id":base,"document_id":base,"include_outline":{"type":"boolean"}}),json!(["knowledge_base_id"])),
+ make("knowledge_read_source","Read an exact current version (up to 12000 chars per call) with Unicode character offsets, actual line ranges and adjacent-span locators. Changed versions fail explicitly.",json!({"knowledge_base_id":base,"source_span_id":base,"source_version_id":base,"offset_chars":integer(1000000000),"max_chars":{"type":"integer","minimum":1,"maximum":12000}}),json!(["knowledge_base_id","source_span_id","source_version_id"])),
  ]
 }
 #[derive(Clone)]

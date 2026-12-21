@@ -3,99 +3,229 @@ use super::topic_pages::{ensure_active_base, topic_id, topic_key, topic_source_v
 use super::BookWikiStore;
 use crate::error::SkerryError;
 use crate::models::wiki_topics::{
-    TopicDraftImportRequest, TopicExcerpt, TopicPage, TopicRevisionCitation,
+    TopicDraftImportRequest, TopicExcerpt, TopicLink, TopicPage, TopicRevisionCitation,
 };
 use chrono::Utc;
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 use uuid::Uuid;
+
+pub(crate) struct PreparedTopicImport {
+    pub request: TopicDraftImportRequest,
+    pub excerpts: Vec<TopicExcerpt>,
+    pub links: Option<Vec<TopicLink>>,
+    pub input_hash: String,
+}
+
+fn upsert_overview_doc(
+    conn: &Connection,
+    base_id: &str,
+    overview: &str,
+) -> Result<(), SkerryError> {
+    let now = Utc::now().to_rfc3339();
+    let existing: Option<String> = conn
+        .query_row(
+            "SELECT id FROM knowledge_config_documents
+             WHERE knowledge_base_id = ?1 AND scope = 'book' AND name = 'overview.md'
+             LIMIT 1",
+            [base_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(id) = existing {
+        conn.execute(
+            "UPDATE knowledge_config_documents
+             SET content_md = ?2, revision = revision + 1, updated_at = ?3
+             WHERE id = ?1",
+            params![id, overview, now],
+        )?;
+    } else {
+        conn.execute(
+            "INSERT INTO knowledge_config_documents
+             (id, knowledge_base_id, scope, name, content_md, created_at, updated_at)
+             VALUES (?1, ?2, 'book', 'overview.md', ?3, ?4, ?4)",
+            params![Uuid::new_v4().to_string(), base_id, overview, now],
+        )?;
+    }
+    Ok(())
+}
+
+fn import_topic_in_tx(
+    conn: &Connection,
+    base_id: &str,
+    prepared: &PreparedTopicImport,
+) -> Result<String, SkerryError> {
+    let request = &prepared.request;
+    let excerpts = &prepared.excerpts;
+    let input_hash = &prepared.input_hash;
+    let page_id = request
+        .page_id
+        .clone()
+        .unwrap_or_else(|| topic_id(base_id, &request.title));
+    ensure_active_base(conn, base_id)?;
+    if !topic_source_versions_current(conn, base_id, excerpts)? {
+        return Err(SkerryError::KnowledgeConflict(
+            "导入的来源版本已变化，请重新读取原文".into(),
+        ));
+    }
+    let current = conn
+        .query_row(
+            "SELECT title,draft_id,published_id FROM wiki_topic_pages
+             WHERE id=?1 AND knowledge_base_id=?2",
+            params![page_id, base_id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            },
+        )
+        .optional()?;
+    if request.page_id.is_some() && current.is_none() {
+        return Err(SkerryError::KnowledgeNotFound(page_id.clone()));
+    }
+    let parent = if let Some((title, draft, published)) = current {
+        if title != request.title {
+            return Err(SkerryError::KnowledgeConflict("已有主题标题不匹配".into()));
+        }
+        let active = draft.or(published.clone());
+        if let Some(id) = &active {
+            let same: bool = conn.query_row(
+                "SELECT input_hash=?2 AND NOT EXISTS(
+                    SELECT 1 FROM wiki_topic_stale_revisions WHERE revision_id=?1)
+                 FROM wiki_topic_revisions WHERE id=?1",
+                params![id, input_hash],
+                |row| row.get(0),
+            )?;
+            if same {
+                return Ok(page_id);
+            }
+        }
+        if request.expected_revision_id != active {
+            return Err(SkerryError::KnowledgeConflict(
+                "主题版本已变化，请先读取并审核当前草稿".into(),
+            ));
+        }
+        published
+    } else {
+        if request.expected_revision_id.is_some() {
+            return Err(SkerryError::KnowledgeConflict(
+                "新主题不能指定已有版本".into(),
+            ));
+        }
+        conn.execute(
+            "INSERT INTO wiki_topic_pages(id,knowledge_base_id,topic_key,title,created_at)
+             VALUES(?1,?2,?3,?4,?5)",
+            params![
+                page_id,
+                base_id,
+                topic_key(&request.title),
+                request.title,
+                Utc::now().to_rfc3339()
+            ],
+        )?;
+        None
+    };
+    let explicit_links_json = prepared
+        .links
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|e| SkerryError::Internal(format!("主题链接序列化失败: {e}")))?;
+    let id = Uuid::new_v4().to_string();
+    if let Some(links_json) = explicit_links_json {
+        conn.execute(
+            "INSERT INTO wiki_topic_revisions(id,page_id,parent_id,run_id,input_hash,markdown,created_at,links_json)
+             VALUES(?1,?2,?3,NULL,?4,?5,?6,?7)",
+            params![
+                id,
+                page_id,
+                parent,
+                input_hash,
+                request.markdown,
+                Utc::now().to_rfc3339(),
+                links_json
+            ],
+        )?;
+    } else {
+        conn.execute(
+            "INSERT INTO wiki_topic_revisions(id,page_id,parent_id,run_id,input_hash,markdown,created_at,links_json)
+             VALUES(?1,?2,?3,NULL,?4,?5,?6,COALESCE((
+                SELECT r.links_json FROM wiki_topic_pages p
+                JOIN wiki_topic_revisions r ON r.id=COALESCE(p.draft_id,p.published_id)
+                WHERE p.id=?2),'[]'))",
+            params![
+                id,
+                page_id,
+                parent,
+                input_hash,
+                request.markdown,
+                Utc::now().to_rfc3339()
+            ],
+        )?;
+    }
+    for (index, excerpt) in excerpts.iter().enumerate() {
+        conn.execute(
+            "INSERT INTO wiki_topic_revision_sources(revision_id,source_document_id,source_version_id)
+             VALUES(?1,?2,?3) ON CONFLICT DO NOTHING",
+            params![id, excerpt.document_id, excerpt.version_id],
+        )?;
+        conn.execute(
+            "INSERT INTO wiki_topic_revision_citations(revision_id,citation_index,source_document_id,
+                source_span_id,source_version_id,offset_chars,length_chars)
+             VALUES(?1,?2,?3,?4,?5,?6,?7)",
+            params![
+                id,
+                index + 1,
+                excerpt.document_id,
+                excerpt.span_id,
+                excerpt.version_id,
+                excerpt.offset,
+                excerpt.content.chars().count()
+            ],
+        )?;
+    }
+    conn.execute(
+        "UPDATE wiki_topic_pages SET draft_id=?2,running_attempt=NULL,
+            attempt_deadline=NULL,last_error=NULL WHERE id=?1",
+        params![page_id, id],
+    )?;
+    Ok(page_id)
+}
 
 impl BookWikiStore {
     pub(crate) fn import_topic_draft(
         &self,
         base_id: &str,
-        request: &TopicDraftImportRequest,
-        excerpts: &[TopicExcerpt],
-        input_hash: &str,
+        prepared: &PreparedTopicImport,
     ) -> Result<TopicPage, SkerryError> {
-        let page_id = request
-            .page_id
-            .clone()
-            .unwrap_or_else(|| topic_id(base_id, &request.title));
-        self.db.transaction(|conn| {
-            ensure_active_base(conn, base_id)?;
-            if !topic_source_versions_current(conn, base_id, excerpts)? {
-                return Err(SkerryError::KnowledgeConflict("导入的来源版本已变化，请重新读取原文".into()));
-            }
-            let current = conn.query_row(
-                "SELECT title,draft_id,published_id FROM wiki_topic_pages
-                 WHERE id=?1 AND knowledge_base_id=?2",
-                params![page_id, base_id],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?, row.get::<_, Option<String>>(2)?)),
-            ).optional()?;
-            if request.page_id.is_some() && current.is_none() {
-                return Err(SkerryError::KnowledgeNotFound(page_id.clone()));
-            }
-            let parent = if let Some((title, draft, published)) = current {
-                if title != request.title {
-                    return Err(SkerryError::KnowledgeConflict("已有主题标题不匹配".into()));
-                }
-                let active = draft.or(published.clone());
-                if let Some(id) = &active {
-                    let same: bool = conn.query_row(
-                        "SELECT input_hash=?2 AND NOT EXISTS(
-                            SELECT 1 FROM wiki_topic_stale_revisions WHERE revision_id=?1)
-                         FROM wiki_topic_revisions WHERE id=?1",
-                        params![id, input_hash],
-                        |row| row.get(0),
-                    )?;
-                    if same { return Ok(()); }
-                }
-                if request.expected_revision_id != active {
-                    return Err(SkerryError::KnowledgeConflict("主题版本已变化，请先读取并审核当前草稿".into()));
-                }
-                published
-            } else {
-                if request.expected_revision_id.is_some() {
-                    return Err(SkerryError::KnowledgeConflict("新主题不能指定已有版本".into()));
-                }
-                conn.execute(
-                    "INSERT INTO wiki_topic_pages(id,knowledge_base_id,topic_key,title,created_at)
-                     VALUES(?1,?2,?3,?4,?5)",
-                    params![page_id, base_id, topic_key(&request.title), request.title, Utc::now().to_rfc3339()],
-                )?;
-                None
-            };
-            let id = Uuid::new_v4().to_string();
-            conn.execute(
-                "INSERT INTO wiki_topic_revisions(id,page_id,parent_id,run_id,input_hash,markdown,created_at,links_json)
-                 VALUES(?1,?2,?3,NULL,?4,?5,?6,COALESCE((
-                    SELECT r.links_json FROM wiki_topic_pages p
-                    JOIN wiki_topic_revisions r ON r.id=COALESCE(p.draft_id,p.published_id)
-                    WHERE p.id=?2),'[]'))",
-                params![id, page_id, parent, input_hash, request.markdown, Utc::now().to_rfc3339()],
-            )?;
-            for (index, excerpt) in excerpts.iter().enumerate() {
-                conn.execute(
-                    "INSERT INTO wiki_topic_revision_sources(revision_id,source_document_id,source_version_id)
-                     VALUES(?1,?2,?3) ON CONFLICT DO NOTHING",
-                    params![id, excerpt.document_id, excerpt.version_id],
-                )?;
-                conn.execute(
-                    "INSERT INTO wiki_topic_revision_citations(revision_id,citation_index,source_document_id,
-                        source_span_id,source_version_id,offset_chars,length_chars)
-                     VALUES(?1,?2,?3,?4,?5,?6,?7)",
-                    params![id, index + 1, excerpt.document_id, excerpt.span_id, excerpt.version_id,
-                        excerpt.offset, excerpt.content.chars().count()],
-                )?;
-            }
-            conn.execute(
-                "UPDATE wiki_topic_pages SET draft_id=?2,running_attempt=NULL,
-                    attempt_deadline=NULL,last_error=NULL WHERE id=?1",
-                params![page_id, id],
-            )?;
-            Ok(())
-        })?;
+        let page_id = self
+            .db
+            .transaction(|conn| import_topic_in_tx(conn, base_id, prepared))?;
         self.topic_page(base_id, &page_id)
+    }
+
+    pub(crate) fn import_topic_draft_batch(
+        &self,
+        base_id: &str,
+        overview: Option<&str>,
+        items: &[PreparedTopicImport],
+    ) -> Result<Vec<TopicPage>, SkerryError> {
+        let page_ids = self.db.transaction(|conn| {
+            ensure_active_base(conn, base_id)?;
+            let mut ids = Vec::with_capacity(items.len());
+            for item in items {
+                ids.push(import_topic_in_tx(conn, base_id, item)?);
+            }
+            if let Some(text) = overview.map(str::trim).filter(|s| !s.is_empty()) {
+                upsert_overview_doc(conn, base_id, text)?;
+            }
+            Ok(ids)
+        })?;
+        page_ids
+            .into_iter()
+            .map(|id| self.topic_page(base_id, &id))
+            .collect()
     }
 
     /// Historical Run citations remain readable via list_agent_run_citations.

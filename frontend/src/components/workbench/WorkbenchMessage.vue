@@ -26,6 +26,7 @@
     <footer v-if="message.role === 'assistant' && message.text && !message.streaming && !phase" class="message-actions">
       <el-button text size="small" :disabled="copying" @click="copy"><el-icon><DocumentCopy /></el-icon>复制</el-button>
       <el-button text size="small" @click="emit('continue', '')"><el-icon><ChatDotRound /></el-icon>继续修改</el-button>
+      <el-button text size="small" @click="emit('file-back', message)"><el-icon><Collection /></el-icon>沉淀为 Wiki 草稿</el-button>
       <span v-if="copyStatus" role="status">{{ copyStatus }}</span>
     </footer>
   </article>
@@ -40,7 +41,7 @@ import type { Activity } from './activity'
 import WorkbenchMarkdown from './WorkbenchMarkdown.vue'
 import { artifactPreviewKind, citationCaption, formatAttachmentSize, workbenchNoticeHeading } from './reading'
 const props = defineProps<{ message: WorkbenchMessage; steps: WorkbenchMessage[]; phase?: Activity['phase'] }>()
-const emit = defineEmits<{ citation: [value: WorkbenchCitation]; artifact: [value: WorkbenchArtifact]; continue: [draft: string] }>()
+const emit = defineEmits<{ citation: [value: WorkbenchCitation]; artifact: [value: WorkbenchArtifact]; continue: [draft: string]; 'file-back': [message: WorkbenchMessage] }>()
 const context = computed(() => props.message.role === 'user' ? promptContext(props.message.text) : undefined)
 const body = computed(() => context.value?.question ?? props.message.text)
 const noticeOpen = ref(false)

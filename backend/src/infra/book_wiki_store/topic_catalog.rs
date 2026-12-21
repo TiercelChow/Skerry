@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -10,6 +10,9 @@ use crate::models::wiki_topics::{
     TopicWikiPublication,
 };
 
+pub(crate) type TopicGraphMap = HashMap<String, (Vec<(String, String)>, usize)>;
+pub(crate) type SourceOutlineMap = HashMap<String, (usize, Vec<String>)>;
+
 impl BookWikiStore {
     pub(crate) fn topic_index_pages(
         &self,
@@ -19,11 +22,126 @@ impl BookWikiStore {
             .with_connection(|conn| read_topic_index_pages(conn, base_id))
     }
 
+    pub(crate) fn topic_graph_edges(&self, base_id: &str) -> Result<TopicGraphMap, SkerryError> {
+        self.db.with_connection(|conn| {
+            let mut query = conn.prepare(
+                "SELECT page.id, json_extract(rel.value,'$.page_id'),
+                        COALESCE(target.title, json_extract(rel.value,'$.title'))
+                 FROM wiki_topic_pages page
+                 JOIN wiki_topic_revisions revision ON revision.id = page.published_id
+                 CROSS JOIN json_each(revision.links_json) AS rel
+                 LEFT JOIN wiki_topic_pages target
+                   ON target.id = json_extract(rel.value,'$.page_id')
+                  AND target.knowledge_base_id = page.knowledge_base_id
+                 WHERE page.knowledge_base_id = ?1
+                 ORDER BY page.id, rel.key",
+            )?;
+            let mut outgoing: HashMap<String, Vec<(String, String)>> = HashMap::new();
+            let mut incoming: HashMap<String, usize> = HashMap::new();
+            let mut rows = query.query([base_id])?;
+            while let Some(row) = rows.next()? {
+                let source_id: String = row.get(0)?;
+                let target_id: Option<String> = row.get(1)?;
+                let target_title: Option<String> = row.get(2)?;
+                if let Some(tid) = target_id.filter(|v| !v.is_empty() && v != &source_id) {
+                    let title = target_title.unwrap_or_else(|| tid.clone());
+                    outgoing
+                        .entry(source_id)
+                        .or_default()
+                        .push((tid.clone(), title));
+                    *incoming.entry(tid).or_insert(0) += 1;
+                }
+            }
+            let mut result = HashMap::new();
+            for (pid, links) in outgoing {
+                let inc = incoming.remove(&pid).unwrap_or(0);
+                result.insert(pid, (links, inc));
+            }
+            for (pid, inc) in incoming {
+                result.insert(pid, (Vec::new(), inc));
+            }
+            Ok(result)
+        })
+    }
+
+    pub(crate) fn source_document_outlines(
+        &self,
+        base_id: &str,
+    ) -> Result<SourceOutlineMap, SkerryError> {
+        self.db.with_connection(|conn| {
+            let mut query = conn.prepare(
+                "SELECT d.id, s.heading, length(s.content)
+                 FROM source_documents d
+                 JOIN source_spans s ON s.source_version_id = d.current_version_id
+                 WHERE d.knowledge_base_id = ?1
+                   AND s.knowledge_base_id = d.knowledge_base_id
+                   AND d.sync_status = 'current'
+                 ORDER BY d.ordinal, s.ordinal",
+            )?;
+            let mut result: SourceOutlineMap = HashMap::new();
+            let mut rows = query.query([base_id])?;
+            while let Some(row) = rows.next()? {
+                let doc_id: String = row.get(0)?;
+                let heading: Option<String> = row.get(1)?;
+                let chars: i64 = row.get(2)?;
+                let entry = result.entry(doc_id).or_insert_with(|| (0, Vec::new()));
+                entry.0 = entry.0.saturating_add(chars.max(0) as usize);
+                if entry.1.len() < 12 {
+                    if let Some(h) = heading
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                    {
+                        if entry.1.last() != Some(&h) {
+                            entry.1.push(h.chars().take(120).collect());
+                        }
+                    }
+                }
+            }
+            Ok(result)
+        })
+    }
+
+    pub(crate) fn topic_wiki_overview(&self, base_id: &str) -> Result<Option<String>, SkerryError> {
+        self.db
+            .with_connection(|conn| read_topic_overview(conn, base_id))
+    }
+
     pub fn topic_wiki_index(&self, base_id: &str) -> Result<TopicWikiIndex, SkerryError> {
         self.get_base(base_id)?;
         self.db
             .with_connection(|conn| read_topic_wiki_index(conn, base_id))
     }
+}
+
+fn read_topic_overview(conn: &Connection, base_id: &str) -> Result<Option<String>, SkerryError> {
+    let custom = conn
+        .query_row(
+            "SELECT content_md FROM knowledge_config_documents
+             WHERE knowledge_base_id = ?1 AND scope = 'book' AND name = 'overview.md'
+               AND length(trim(content_md)) > 0
+             LIMIT 1",
+            [base_id],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?;
+    if custom.is_some() {
+        return Ok(custom);
+    }
+    conn.query_row(
+        "SELECT json_extract(b.state_json,'$.overview')
+         FROM wiki_topic_book_builds b WHERE b.knowledge_base_id=?1
+           AND b.status='ready' AND length(trim(json_extract(b.state_json,'$.overview'))) > 0
+           AND NOT EXISTS (
+               SELECT 1 FROM json_each(b.state_json,'$.pages') plan
+               LEFT JOIN wiki_topic_pages p ON p.id=json_extract(plan.value,'$.page_id')
+                   AND p.knowledge_base_id=b.knowledge_base_id
+               WHERE p.published_id IS NULL OR p.published_id IS NOT json_extract(plan.value,'$.revision_id')
+           )",
+        [base_id],
+        |row| row.get(0),
+    )
+    .optional()
+    .map_err(Into::into)
 }
 
 fn read_topic_index_pages(
@@ -63,21 +181,7 @@ pub(crate) fn read_topic_wiki_index(
     base_id: &str,
 ) -> Result<TopicWikiIndex, SkerryError> {
     let pages = read_topic_index_pages(conn, base_id)?;
-    let overview = conn
-        .query_row(
-            "SELECT json_extract(b.state_json,'$.overview')
-         FROM wiki_topic_book_builds b WHERE b.knowledge_base_id=?1
-           AND b.status='ready' AND length(trim(json_extract(b.state_json,'$.overview'))) > 0
-           AND NOT EXISTS (
-               SELECT 1 FROM json_each(b.state_json,'$.pages') plan
-               LEFT JOIN wiki_topic_pages p ON p.id=json_extract(plan.value,'$.page_id')
-                   AND p.knowledge_base_id=b.knowledge_base_id
-               WHERE p.published_id IS NULL OR p.published_id IS NOT json_extract(plan.value,'$.revision_id')
-           )",
-            [base_id],
-            |row| row.get(0),
-        )
-        .optional()?;
+    let overview = read_topic_overview(conn, base_id)?;
     let issues = structural_issues(conn, base_id, &pages)?;
     let mut builds = conn.prepare(
         "SELECT attempt_id,status,source_count,linked_sources,written_pages,planned_pages,recorded_at,maintenance_json

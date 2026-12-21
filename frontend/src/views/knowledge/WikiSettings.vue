@@ -60,7 +60,7 @@ const tabsNavRef = ref<HTMLElement | null>(null)
 const { style: tabIndicatorStyle } = useSlidingIndicator(tabsNavRef, () => activeSection.value)
 const copyNotice = ref('')
 watch(activeSection, section => { if (section !== 'clients') { mcpConfig.value = ''; skillsPluginConfig.value = ''; copyNotice.value = '' } })
-const builtInLabels: Record<string, string> = { 'skerry-knowledge': '知识问答', 'skerry-research': '研究与报告', 'skerry-presentation': '演示文稿', 'skerry-ingest': '知识编译' }
+const builtInLabels: Record<string, string> = { 'skerry-knowledge': '知识问答', 'skerry-research': '研究与报告', 'skerry-presentation': '演示文稿', 'skerry-ingest': '知识编译', 'skerry-lint': '知识体检' }
 function skillLabel(skill: NativeSkill) { return builtInLabels[skill.slug] || skill.name || skill.slug }
 const status = ref<DshStatus | null>(null)
 const safeUrl = computed(() => redactNativeUrl(status.value?.upstream_url))

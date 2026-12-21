@@ -75,7 +75,11 @@ impl Fixture {
                 version_id: excerpt.version_id,
                 offset: 0,
                 length: excerpt.content.chars().count(),
+                quote: None,
+                quote_start: None,
+                quote_end: None,
             }],
+            links: None,
         }
     }
     fn runs(&self) -> i64 {
@@ -672,4 +676,292 @@ fn test_cutover_retires_schema70_leases_without_changing_saved_history() {
         .store()
         .delete_base(&fixture.base, &fixture.base)
         .unwrap();
+}
+
+#[test]
+fn test_batch_import_quote_anchors_links_overview_and_batch_publish() {
+    use crate::models::wiki_topics::{
+        TopicDraftBatchImportRequest, TopicDraftPublishTarget, TopicImportLink,
+    };
+
+    let f = Fixture::new();
+    let docs = f
+        .service
+        .store()
+        .list_current_source_documents(&f.base)
+        .unwrap();
+    let span = f
+        .service
+        .store()
+        .list_topic_source_sections(&f.base, &docs[0].id, 0, 1)
+        .unwrap()
+        .remove(0);
+
+    // Import two linked pages in one batch using quote and quote_start/quote_end (no hand-counted offsets)
+    let batch = TopicDraftBatchImportRequest {
+        overview: Some("本书系统讲解请求处理与延迟原理。".into()),
+        pages: vec![
+            TopicDraftImportRequest {
+                page_id: None,
+                expected_revision_id: None,
+                title: "请求吞吐".into(),
+                markdown: "# 请求吞吐\n\n系统读入 1200 个请求。[S1]".into(),
+                sources: vec![TopicImportSource {
+                    document_id: docs[0].id.clone(),
+                    span_id: span.id.clone(),
+                    version_id: docs[0].current_version_id.clone(),
+                    offset: 0,
+                    length: 0,
+                    quote: Some("读入 1200 个请求".into()),
+                    quote_start: None,
+                    quote_end: None,
+                }],
+                links: Some(vec![TopicImportLink {
+                    target_page_id: None,
+                    target_title: Some("延迟控制".into()),
+                    reason: "高吞吐需结合延迟预算".into(),
+                }]),
+            },
+            TopicDraftImportRequest {
+                page_id: None,
+                expected_revision_id: None,
+                title: "延迟控制".into(),
+                markdown: "# 延迟控制\n\n处理耗时 20ms。[S1]".into(),
+                sources: vec![TopicImportSource {
+                    document_id: docs[0].id.clone(),
+                    span_id: span.id.clone(),
+                    version_id: docs[0].current_version_id.clone(),
+                    offset: 0,
+                    length: 0,
+                    quote: None,
+                    quote_start: Some("读入 1200".into()),
+                    quote_end: Some("20ms。".into()),
+                }],
+                links: Some(vec![TopicImportLink {
+                    target_page_id: None,
+                    target_title: Some("请求吞吐".into()),
+                    reason: "延迟随请求量变化".into(),
+                }]),
+            },
+        ],
+    };
+
+    let result = f.service.import_topic_draft_batch(&f.base, batch).unwrap();
+    assert_eq!(result.imported, 2);
+    assert_eq!(result.pages[0].draft.as_ref().unwrap().links.len(), 1);
+    assert_eq!(
+        result.pages[0].draft.as_ref().unwrap().links[0].link.title,
+        "延迟控制"
+    );
+
+    // Batch publish both drafts atomically
+    let targets = result
+        .pages
+        .iter()
+        .map(|p| TopicDraftPublishTarget {
+            page_id: p.page.id.clone(),
+            revision_id: p.draft.as_ref().unwrap().id.clone(),
+        })
+        .collect::<Vec<_>>();
+    let published = f.service.publish_topic_drafts(&f.base, &targets).unwrap();
+    assert_eq!(published, 2);
+
+    // Verify backlinks, overview, and zero structural issues (no orphans/broken links)
+    let page_b = f
+        .service
+        .store()
+        .topic_page(&f.base, &result.pages[1].page.id)
+        .unwrap();
+    assert_eq!(page_b.backlinks.len(), 1);
+    assert_eq!(page_b.backlinks[0].title, "请求吞吐");
+
+    let index = f.service.store().topic_wiki_index(&f.base).unwrap();
+    assert_eq!(
+        index.overview.as_deref(),
+        Some("本书系统讲解请求处理与延迟原理。")
+    );
+    assert!(index.issues.is_empty());
+
+    // Verify atomic rollback: if one page in a batch has an invalid quote, neither page is updated
+    let bad_batch = TopicDraftBatchImportRequest {
+        overview: Some("不应该写入的导览".into()),
+        pages: vec![
+            TopicDraftImportRequest {
+                page_id: None,
+                expected_revision_id: None,
+                title: "合法新页".into(),
+                markdown: "# 合法新页\n\n读入 1200 个请求。[S1]".into(),
+                sources: vec![TopicImportSource {
+                    document_id: docs[0].id.clone(),
+                    span_id: span.id.clone(),
+                    version_id: docs[0].current_version_id.clone(),
+                    offset: 0,
+                    length: 0,
+                    quote: Some("读入 1200 个请求".into()),
+                    quote_start: None,
+                    quote_end: None,
+                }],
+                links: None,
+            },
+            TopicDraftImportRequest {
+                page_id: None,
+                expected_revision_id: None,
+                title: "坏引用页".into(),
+                markdown: "# 坏引用页\n\n内容。[S1]".into(),
+                sources: vec![TopicImportSource {
+                    document_id: docs[0].id.clone(),
+                    span_id: span.id.clone(),
+                    version_id: docs[0].current_version_id.clone(),
+                    offset: 0,
+                    length: 0,
+                    quote: Some("原文中根本不存在的句子".into()),
+                    quote_start: None,
+                    quote_end: None,
+                }],
+                links: None,
+            },
+        ],
+    };
+    assert!(f
+        .service
+        .import_topic_draft_batch(&f.base, bad_batch)
+        .is_err());
+    assert_eq!(
+        f.service.store().list_topic_pages(&f.base).unwrap().len(),
+        2
+    );
+}
+
+#[test]
+fn test_pack_drafts_script_end_to_end_with_rust_batch_importer_and_mcp_graph() {
+    use crate::core::knowledge_mcp::KnowledgeMcpService;
+    use crate::models::wiki_topics::{TopicDraftBatchImportRequest, TopicDraftPublishTarget};
+
+    let f = Fixture::new();
+    let mcp = KnowledgeMcpService::new(f.service.store().clone(), f._dir.path()).unwrap();
+    let conn = mcp.create_connection("e2e", vec![f.base.clone()]).unwrap();
+    let token = conn.headers["Authorization"]
+        .strip_prefix("Bearer ")
+        .unwrap();
+
+    // 1. Enumerate sources with outline via MCP
+    let listed = mcp
+        .call(
+            token,
+            "knowledge_list_sources",
+            serde_json::json!({"knowledge_base_id": f.base, "include_outline": true}),
+        )
+        .unwrap();
+    let doc = &listed["items"][0];
+    let doc_id = doc["id"].as_str().unwrap();
+
+    let spans = mcp
+        .call(
+            token,
+            "knowledge_list_sources",
+            serde_json::json!({"knowledge_base_id": f.base, "document_id": doc_id}),
+        )
+        .unwrap();
+    let span_id = spans["items"][0]["id"].as_str().unwrap();
+    let ver_id = spans["items"][0]["source_version_id"].as_str().unwrap();
+
+    // 2. Read span via MCP and save verbatim response to sources-cache/
+    let read_res = mcp
+        .call(
+            token,
+            "knowledge_read_source",
+            serde_json::json!({
+                "knowledge_base_id": f.base,
+                "source_span_id": span_id,
+                "source_version_id": ver_id,
+                "offset_chars": 0,
+                "max_chars": 12000
+            }),
+        )
+        .unwrap();
+
+    let ws = f._dir.path().join("wiki-work");
+    std::fs::create_dir_all(ws.join("drafts")).unwrap();
+    std::fs::create_dir_all(ws.join("sources-cache")).unwrap();
+    std::fs::write(
+        ws.join("sources-cache/span.json"),
+        serde_json::to_string_pretty(&read_res).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        ws.join("drafts/overview.md"),
+        "全书导览：由 pack_drafts.py 打包并直接导入。",
+    )
+    .unwrap();
+    std::fs::write(
+        ws.join("drafts/a.md"),
+        format!(
+            "---\ntitle: \"原理概述\"\nlinks:\n  - target: \"性能指标\"\n    relation: \"量化\"\n    reason: \"参见耗时\"\nsources:\n  - document_id: \"{doc_id}\"\n    span_id: \"{span_id}\"\n    version_id: \"{ver_id}\"\n    quote: \"读入 1200 个请求\"\n---\n\n# 原理概述\n\n系统读入 1200 个请求 [S1]，详见 [[性能指标]]。\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        ws.join("drafts/b.md"),
+        format!(
+            "---\ntitle: \"性能指标\"\nsources:\n  - document_id: \"{doc_id}\"\n    span_id: \"{span_id}\"\n    version_id: \"{ver_id}\"\n    quote: \"耗时 20ms。\"\n---\n\n# 性能指标\n\n单批耗时 20ms [S1]，背景见 [[原理概述]]。\n"
+        ),
+    )
+    .unwrap();
+
+    // 3. Run real pack_drafts.py script
+    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("skills/native/skerry-ingest/scripts/pack_drafts.py");
+    let output = std::process::Command::new("python3")
+        .arg(&script)
+        .arg(&ws)
+        .arg("--strict")
+        .output()
+        .expect("python3 must run pack_drafts.py");
+    assert!(
+        output.status.success(),
+        "pack_drafts.py failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    // 4. Deserialize import-bundle.json directly into Rust TopicDraftBatchImportRequest and import + publish
+    let bundle_raw = std::fs::read_to_string(ws.join("import-bundle.json")).unwrap();
+    let batch_req: TopicDraftBatchImportRequest = serde_json::from_str(&bundle_raw).unwrap();
+    let imported = f
+        .service
+        .import_topic_draft_batch(&f.base, batch_req)
+        .unwrap();
+    assert_eq!(imported.imported, 2);
+
+    let targets = imported
+        .pages
+        .iter()
+        .map(|p| TopicDraftPublishTarget {
+            page_id: p.page.id.clone(),
+            revision_id: p.draft.as_ref().unwrap().id.clone(),
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        f.service.publish_topic_drafts(&f.base, &targets).unwrap(),
+        2
+    );
+
+    // 5. Verify MCP knowledge_get_context now exposes compiled overview + outgoing/incoming graph links!
+    let ctx = mcp
+        .call(
+            token,
+            "knowledge_get_context",
+            serde_json::json!({"knowledge_base_id": f.base}),
+        )
+        .unwrap();
+    assert_eq!(
+        ctx["overview"],
+        "全书导览：由 pack_drafts.py 打包并直接导入。"
+    );
+    let catalog = ctx["catalog"]["items"].as_array().unwrap();
+    assert_eq!(catalog.len(), 2);
+    for item in catalog {
+        assert_eq!(item["outgoing_links"].as_array().unwrap().len(), 1);
+        assert_eq!(item["incoming_link_count"], 1);
+    }
 }

@@ -94,7 +94,11 @@ function citationsFrom(value: unknown): WorkbenchCitation[] {
       if (href) citation.href = href
       const text = string(item.quote) || string(item.quote_text) || string(item.content) || string(item.text) || string(item.preview)
       if (text) citation.text = text
-      citations.set(id, citation)
+      const isPreview = item.preview_only === true || item.candidate_only === true
+      if (isPreview) citation.previewOnly = true
+      const existing = citations.get(id)
+      // Prefer verified full reads over search previews when both hit the same span
+      if (!existing || (existing.previewOnly && !isPreview)) citations.set(id, citation)
     }
     const context = { baseId, documentId, versionId, path }
     // Traverse known MCP envelopes only, never mine arbitrary prose for links.
@@ -108,7 +112,7 @@ function citationsFrom(value: unknown): WorkbenchCitation[] {
     }
   }
   visit(value)
-  return [...citations.values()]
+  return [...citations.values()].sort((a, b) => Number(Boolean(a.previewOnly)) - Number(Boolean(b.previewOnly)))
 }
 
 /**

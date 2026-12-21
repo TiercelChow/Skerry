@@ -1,6 +1,6 @@
 import api from '@/api'
 import { isAxiosError } from 'axios'
-import type { TopicDraftImport } from '@/utils/topicDraftImport'
+import type { TopicDraftBatchImport, TopicDraftImport } from '@/utils/topicDraftImport'
 
 export interface TopicSourceDocument {
   id: string
@@ -100,3 +100,7 @@ export const resolveTopicQuestion = (base: string, id: string, questionId: strin
   api.post<unknown, TopicPage>(`${page(base, id)}/questions/${encodeURIComponent(questionId)}/resolve`)
 
 export const importTopicDraft = (base: string, draft: TopicDraftImport) => api.post<unknown, TopicPage>(`${root(base)}/import`, draft)
+export const importTopicDraftBatch = (base: string, batch: TopicDraftBatchImport) =>
+  api.post<unknown, { imported: number; pages: TopicPage[] }>(`${root(base)}/import-batch`, batch)
+export const publishTopicDrafts = (base: string, drafts: Array<{ page_id: string; revision_id: string }>) =>
+  api.post<unknown, number>(`${root(base)}/publish-drafts`, { drafts })

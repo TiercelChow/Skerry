@@ -1,10 +1,11 @@
 <template>
   <div class="wiki-topics">
-    <div class="topic-toolbar knowledge-toolbar"><el-select v-model="baseId" class="knowledge-select is-responsive" aria-label="选择书籍" placeholder="选择一本书" :disabled="working || editingMarkdown !== null || !!importText" @change="changeBook"><el-option v-for="book in books" :key="book.id" :label="book.book_name" :value="book.id" /></el-select><div class="topic-actions"><el-button type="primary" :disabled="!canCompile || compiling || working || syncing || editingMarkdown !== null || !!importText" @click="emit('compile', baseId)">编译知识库</el-button><el-button :disabled="!writable || working" @click="importVisible = !importVisible">导入草稿</el-button><el-button :disabled="!writable" :loading="syncing" @click="syncSources">同步来源索引</el-button></div></div>
+    <div class="topic-toolbar knowledge-toolbar"><el-select v-model="baseId" class="knowledge-select is-responsive" aria-label="选择书籍" placeholder="选择一本书" :disabled="working || editingMarkdown !== null || !!importText" @change="changeBook"><el-option v-for="book in books" :key="book.id" :label="book.book_name" :value="book.id" /></el-select><div class="topic-actions"><el-button type="primary" :disabled="!canCompile || compiling || working || syncing || editingMarkdown !== null || !!importText" @click="emit('compile', baseId)">编译知识库</el-button><el-button :disabled="!canCompile || compiling || working || syncing || editingMarkdown !== null || !!importText || !pages.length" @click="emit('lint', baseId)">知识体检</el-button><el-button v-if="pendingDrafts.length" type="success" plain :loading="working" :disabled="!writable || editingMarkdown !== null" @click="publishAllDrafts">批量发布草稿（{{ pendingDrafts.length }}）</el-button><el-button :disabled="!writable || working" @click="importVisible = !importVisible">导入草稿</el-button><el-button :disabled="!writable" :loading="syncing" @click="syncSources">同步来源索引</el-button></div></div>
     <p v-if="error" class="topic-alert" role="alert">{{ error }}</p>
+    <p v-if="notice" class="topic-note" role="status">{{ notice }}</p>
     <p v-if="loading" role="status">正在读取知识库…</p>
     <form v-if="importVisible" class="topic-import knowledge-surface" data-glass="card" @submit.prevent="importDraft">
-      <h2>导入待审核知识草稿</h2><p>在 dsh 工作区生成 JSON 变更包后，由你显式导入。服务将核对来源版本、引用范围与当前主题版本；导入只形成草稿。</p><label for="draft-json">JSON 变更包</label><el-input id="draft-json" v-model="importText" type="textarea" :rows="10" aria-label="JSON 变更包" placeholder='{"title":"主题","markdown":"… [S1]","sources":[{"document_id":"…","span_id":"…","version_id":"…","length":100}]}' /><el-button :disabled="working" @click="draftFileInput?.click()">选择 JSON 草稿文件</el-button><input ref="draftFileInput" hidden type="file" accept=".json,application/json" aria-label="选择 JSON 草稿文件" :disabled="working" @change="readDraftFile" /><small>修订现有主题还需 page_id 和 expected_revision_id。来源为 1–12 项、合计最多 20000 字符；正文最多 12000 字符。</small><div class="topic-actions"><el-button native-type="submit" type="primary" :loading="working" :disabled="!writable || !importText.trim()">校验并创建审核草稿</el-button><el-button :disabled="working" @click="importVisible = false">关闭</el-button></div>
+      <h2>导入待审核知识草稿（支持单页或批量变更包）</h2><p>在 dsh 工作区生成 <code>import-bundle.json</code>（批量含关联与导览）或单页 JSON 后，由你显式导入。服务将核对来源版本、原文摘录或偏移范围与当前主题版本；导入只形成待审核草稿。</p><label for="draft-json">JSON 变更包</label><el-input id="draft-json" v-model="importText" type="textarea" :rows="10" aria-label="JSON 变更包" placeholder='单页：{"title":"主题","markdown":"… [S1]","sources":[{"document_id":"…","span_id":"…","version_id":"…","quote":"原文摘录"}]} 或批量：{"overview":"…","pages":[...]}' /><div class="topic-actions"><el-button :disabled="working" @click="draftFileInput?.click()">选择 JSON 草稿 / 变更包文件</el-button><small v-if="importSummary">{{ importSummary }}</small></div><input ref="draftFileInput" hidden type="file" accept=".json,application/json" aria-label="选择 JSON 草稿文件" :disabled="working" @change="readDraftFile" /><small>单页支持 1–24 项来源（可用 quote 原文摘录自动定位，无需手算偏移）及 links 主题关联；批量包最多 60 篇。</small><div class="topic-actions"><el-button native-type="submit" type="primary" :loading="working" :disabled="!writable || !importText.trim()">校验并创建审核草稿</el-button><el-button :disabled="working" @click="importVisible = false">关闭</el-button></div>
     </form>
     <div v-if="baseId" class="topic-layout">
       <aside class="topic-directory knowledge-surface" data-glass="structural">
@@ -51,18 +52,29 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { listBookKnowledgeBases, syncBookKnowledgeBase, type KnowledgeBaseSummary } from '@/api/knowledge'
-import { editTopicMarkdown, getTopicPage, getTopicRevision, getTopicWikiIndex, importTopicDraft, listTopicPages, listTopicSources, publishTopicPage, resolveTopicQuestion, topicErrorMessage, type TopicPage, type TopicPageSummary, type TopicRevision, type TopicSourceDocument, type TopicWikiIndex } from '@/api/wikiTopics'
-import { parseTopicDraftImport } from '@/utils/topicDraftImport'
+import { editTopicMarkdown, getTopicPage, getTopicRevision, getTopicWikiIndex, importTopicDraft, importTopicDraftBatch, listTopicPages, listTopicSources, publishTopicDrafts, publishTopicPage, resolveTopicQuestion, topicErrorMessage, type TopicPage, type TopicPageSummary, type TopicRevision, type TopicSourceDocument, type TopicWikiIndex } from '@/api/wikiTopics'
+import { parseTopicImportPayload } from '@/utils/topicDraftImport'
 defineProps<{ compiling: boolean }>()
-const emit = defineEmits<{ compile: [id: string] }>()
+const emit = defineEmits<{ compile: [id: string]; lint: [id: string] }>()
 import KnowledgeAnswerMarkdown from '@/components/knowledge/KnowledgeAnswerMarkdown.vue'
 import KnowledgeCitationPreview from '@/components/knowledge/KnowledgeCitationPreview.vue'
 import WikiTopicReview from '@/components/knowledge/WikiTopicReview.vue'
 const draftFileInput = ref<HTMLInputElement | null>(null)
 const route = useRoute(); const router = useRouter()
 const books = ref<KnowledgeBaseSummary[]>([]); const baseId = ref(''); const pages = ref<TopicPageSummary[]>([]); const sources = ref<TopicSourceDocument[]>([]); const index = ref<TopicWikiIndex | null>(null); const selected = ref<TopicPage | null>(null); const shown = ref<TopicRevision | null>(null)
-const loading = ref(false); const reading = ref(false); const working = ref(false); const syncing = ref(false); const error = ref(''); const editingMarkdown = ref<string | null>(null); const importVisible = ref(false); const importText = ref(''); const citationVisible = ref(false); const citationIndex = ref(0); const readingPane = ref<HTMLElement | null>(null)
+const loading = ref(false); const reading = ref(false); const working = ref(false); const syncing = ref(false); const error = ref(''); const notice = ref(''); const editingMarkdown = ref<string | null>(null); const importVisible = ref(false); const importText = ref(''); const citationVisible = ref(false); const citationIndex = ref(0); const readingPane = ref<HTMLElement | null>(null)
 const writable = computed(() => books.value.find(book => book.id === baseId.value)?.lifecycle === 'active')
+const pendingDrafts = computed(() => pages.value.filter(page => page.has_draft && page.draft_revision_id))
+const importSummary = computed(() => {
+  const raw = importText.value.trim()
+  if (!raw) return ''
+  try {
+    const parsed = parseTopicImportPayload(raw)
+    return parsed.kind === 'batch'
+      ? `已识别批量变更包（${parsed.batch.pages.length} 篇主题${parsed.batch.overview ? ' + 全书导览' : ''}）`
+      : `已识别单页草稿：《${parsed.draft.title}》`
+  } catch { return '' }
+})
 let generation = 0; let pageGeneration = 0
 const dateLabel = (value: string) => new Date(value).toLocaleString('zh-CN')
 const pageTitle = (id: string) => pages.value.find(page => page.id === id)?.title || id
@@ -82,8 +94,40 @@ async function saveMarkdown() { const page = selected.value; const revision = sh
 async function publish() { const page = selected.value; if (!writable.value || !page?.draft) return; await maintain(() => publishTopicPage(baseId.value, page.page.id, page.draft!.id)) }
 async function resolveQuestion(id: string) { if (!writable.value || !selected.value) return; const page = selected.value.page.id; await maintain(() => resolveTopicQuestion(baseId.value, page, id)) }
 async function syncSources() { if (!writable.value) return; syncing.value = true; error.value = ''; try { const response = await syncBookKnowledgeBase(baseId.value); if (response.status !== 'success') throw new Error(response.error?.message || '来源同步失败'); await refresh() } catch (failure) { error.value = topicErrorMessage(failure) } finally { syncing.value = false } }
-async function importDraft() { if (!writable.value) return; try { const draft = parseTopicDraftImport(importText.value); await maintain(() => importTopicDraft(baseId.value, draft)); if (!error.value) { importVisible.value = false; importText.value = '' } } catch (failure) { error.value = topicErrorMessage(failure) } }
-async function readDraftFile(event: Event) { const input = event.target as HTMLInputElement; const file = input.files?.[0]; input.value = ''; if (!file) return; if (file.size > 1_000_000) { error.value = '草稿文件超过 1 MB'; return }; try { importText.value = await file.text() } catch { error.value = '无法读取草稿文件' } }
+async function importDraft() {
+  if (!writable.value) return
+  notice.value = ''
+  try {
+    const parsed = parseTopicImportPayload(importText.value)
+    if (parsed.kind === 'batch') {
+      working.value = true; error.value = ''
+      try {
+        const result = await importTopicDraftBatch(baseId.value, parsed.batch)
+        if (result.pages[0]) { selected.value = result.pages[0]; shown.value = result.pages[0].draft || result.pages[0].published }
+        await refresh()
+        importVisible.value = false; importText.value = ''
+        notice.value = `已成功导入 ${result.imported} 篇待审核草稿，请审阅后发布。`
+      } finally { working.value = false }
+    } else {
+      await maintain(() => importTopicDraft(baseId.value, parsed.draft))
+      if (!error.value) { importVisible.value = false; importText.value = ''; notice.value = '已导入待审核草稿。' }
+    }
+  } catch (failure) { error.value = topicErrorMessage(failure) }
+}
+async function publishAllDrafts() {
+  const targets = pendingDrafts.value.map(page => ({ page_id: page.id, revision_id: page.draft_revision_id! }))
+  if (!writable.value || !targets.length) return
+  if (!window.confirm(`确认批量发布全部 ${targets.length} 篇待审核草稿？发布后将更新已发布 Wiki 与检索索引。`)) return
+  working.value = true; error.value = ''; notice.value = ''
+  try {
+    const count = await publishTopicDrafts(baseId.value, targets)
+    await refresh()
+    if (selected.value) selected.value = await getTopicPage(baseId.value, selected.value.page.id)
+    if (selected.value) shown.value = selected.value.draft || selected.value.published
+    notice.value = `已发布 ${count} 篇主题页。`
+  } catch (failure) { error.value = topicErrorMessage(failure) } finally { working.value = false }
+}
+async function readDraftFile(event: Event) { const input = event.target as HTMLInputElement; const file = input.files?.[0]; input.value = ''; if (!file) return; if (file.size > 4_000_000) { error.value = '草稿文件超过 4 MB'; return }; try { importText.value = await file.text() } catch { error.value = '无法读取草稿文件' } }
 function viewCitation(index: number) { citationIndex.value = index; citationVisible.value = true }
 function canClose() {
   return !working.value && ((editingMarkdown.value === null && !importText.value) || window.confirm('关闭会丢弃尚未保存的草稿，确定关闭吗？'))

@@ -125,7 +125,7 @@
     </div>
 
     <KnowledgeDialog :open="wikiOpen" title="主题 Wiki" @close="closeWiki">
-      <WikiTopics :compiling="workbench.state.sending" @compile="compileBase" />
+      <WikiTopics :compiling="workbench.state.sending" @compile="compileBase" @lint="lintBase" />
     </KnowledgeDialog>
     <MotionModal v-model="actionSheetVisible" aria-label="知识库操作">
       <div v-if="actionCard" class="knowledge-modal-card">
@@ -175,7 +175,7 @@ import { Collection, FolderOpened, Loading, MagicStick, MoreFilled, Reading, Ref
 import { useRouter } from 'vue-router'
 import KnowledgePageShell from '@/components/knowledge/KnowledgePageShell.vue'
 import KnowledgeDialog from '@/components/knowledge/KnowledgeDialog.vue'
-import { startCompilation } from '@/services/dsh/libraries'
+import { startCompilation, startLint } from '@/services/dsh/libraries'
 import { useWorkbench } from '@/services/dsh/workbench'
 import MotionModal from '@/components/motion/MotionModal.vue'
 import UiAction from '@/components/motion/UiAction'
@@ -284,6 +284,17 @@ function compileWiki(card: BookKnowledgeCard) {
   // Start immediately, independent of navigation. A bookmarked URL cannot submit a prompt.
   void startCompilation(workbench, { id: base.id, title: base.book_name || card.book.name })
     .catch(error => ElMessage.error('编译提交未确认：' + (error as Error).message))
+  void router.push('/knowledge/agent')
+}
+function lintBase(id: string) {
+  const card = cards.value.find(item => item.knowledge_base?.id === id)
+  const base = card?.knowledge_base
+  if (!card || !base || base.lifecycle !== 'active' || !base.source_available || workbench.state.sending) {
+    ElMessage.error('知识库已不可用，请刷新书籍列表。')
+    return
+  }
+  void startLint(workbench, { id: base.id, title: base.book_name || card.book.name })
+    .catch(error => ElMessage.error('体检提交未确认：' + (error as Error).message))
   void router.push('/knowledge/agent')
 }
 

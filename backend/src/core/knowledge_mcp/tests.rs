@@ -339,7 +339,11 @@ fn test_published_topic_body_search_and_imported_citations_without_agent_run() {
                     version_id: "compiled-version".into(),
                     offset: 0,
                     length: text.chars().count(),
+                    quote: None,
+                    quote_start: None,
+                    quote_end: None,
                 }],
+                links: None,
             },
         )
         .unwrap();
@@ -447,4 +451,143 @@ fn test_context_preserves_native_schema_document_and_continuable_content() {
         ),
         text.chars().take(40).collect::<String>()
     );
+}
+
+#[test]
+fn test_precision_first_search_filters_outline_graph_and_12k_source_window() {
+    use crate::infra::book_wiki_store::{MarkdownSourceDraft, SourceSectionDraft};
+    let (service, _dir, store, one, _two) = fixture();
+    let long_body = format!(
+        "# 架构\n{} 显存碎片与 PagedAttention 核心机制。\n{}",
+        "甲".repeat(5000),
+        "乙".repeat(5000)
+    );
+    store
+        .sync_markdown_sources(
+            &one,
+            &[
+                MarkdownSourceDraft {
+                    id: "doc-noise".into(),
+                    version_id: "ver-noise".into(),
+                    original_path: "/tmp/noise.md".into(),
+                    relative_path: "ch01/noise.md".into(),
+                    title: "噪声章".into(),
+                    ordinal: 0,
+                    content_hash: "h-noise".into(),
+                    size_bytes: 120,
+                    modified_at: None,
+                    sections: vec![SourceSectionDraft {
+                        id: "span-noise".into(),
+                        entry_id: "entry-noise".into(),
+                        slug: "noise".into(),
+                        title: "噪声".into(),
+                        summary: "只提显存".into(),
+                        content_md: "这里反复讨论显存显存显存但没有分页主题。".into(),
+                        line_start: 1,
+                        line_end: 1,
+                        content_hash: "sh-noise".into(),
+                    }],
+                },
+                MarkdownSourceDraft {
+                    id: "doc-target".into(),
+                    version_id: "ver-target".into(),
+                    original_path: "/tmp/target.md".into(),
+                    relative_path: "ch02/target.md".into(),
+                    title: "目标章".into(),
+                    ordinal: 1,
+                    content_hash: "h-target".into(),
+                    size_bytes: long_body.len() as i64,
+                    modified_at: None,
+                    sections: vec![SourceSectionDraft {
+                        id: "span-target".into(),
+                        entry_id: "entry-target".into(),
+                        slug: "target".into(),
+                        title: "架构".into(),
+                        summary: "核心机制".into(),
+                        content_md: long_body.clone(),
+                        line_start: 1,
+                        line_end: 3,
+                        content_hash: "sh-target".into(),
+                    }],
+                },
+            ],
+        )
+        .unwrap();
+
+    let connection = service
+        .create_connection("phase2", vec![one.clone()])
+        .unwrap();
+    let token = connection.headers["Authorization"]
+        .strip_prefix("Bearer ")
+        .unwrap();
+
+    // 1. Precision-first AND search puts doc-target (both terms) ahead of doc-noise (only 1 term)
+    let search = service
+        .call(
+            token,
+            "knowledge_search",
+            json!({
+                "knowledge_base_ids": [one],
+                "query": "显存碎片 PagedAttention",
+                "kinds": ["source"]
+            }),
+        )
+        .unwrap();
+    let items = search["items"].as_array().unwrap();
+    assert!(!items.is_empty());
+    assert_eq!(items[0]["id"], "span-target");
+    assert_eq!(items[0]["source_document_id"], "doc-target");
+
+    // 2. path_prefix narrows results
+    let filtered = service
+        .call(
+            token,
+            "knowledge_search",
+            json!({
+                "knowledge_base_ids": [one],
+                "query": "显存",
+                "kinds": ["source"],
+                "path_prefix": "ch02/"
+            }),
+        )
+        .unwrap();
+    assert_eq!(filtered["items"].as_array().unwrap().len(), 1);
+    assert_eq!(filtered["items"][0]["id"], "span-target");
+
+    // 3. knowledge_read_source supports up to 12000 chars in one call
+    let read = service
+        .call(
+            token,
+            "knowledge_read_source",
+            json!({
+                "knowledge_base_id": one,
+                "source_span_id": "span-target",
+                "source_version_id": "ver-target",
+                "offset_chars": 0,
+                "max_chars": 12000
+            }),
+        )
+        .unwrap();
+    assert_eq!(read["span"]["has_more"], false);
+    assert_eq!(
+        read["span"]["content"].as_str().unwrap().chars().count(),
+        long_body.chars().count()
+    );
+
+    // 4. knowledge_list_sources with include_outline returns total_chars & headings
+    let outline = service
+        .call(
+            token,
+            "knowledge_list_sources",
+            json!({"knowledge_base_id": one, "include_outline": true}),
+        )
+        .unwrap();
+    assert!(outline["total_library_chars"].as_u64().unwrap() > 10000);
+    let target_doc = outline["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["id"] == "doc-target")
+        .unwrap();
+    assert_eq!(target_doc["headings"], json!(["架构"]));
 }

@@ -69,7 +69,9 @@ mod topic_imports;
 mod topic_pages;
 pub(crate) use source_impacts::backfill_source_impacts;
 pub(crate) use topic_catalog::read_topic_wiki_index;
+pub(crate) use topic_imports::PreparedTopicImport;
 pub(crate) use topic_pages::read_topic_links;
+pub(crate) use topic_pages::topic_id;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IssuedAgentCapability {
@@ -1153,6 +1155,7 @@ impl BookWikiStore {
         self.get_base(base_id)?;
         self.ensure_knowledge_fts_current()?;
         let limit = limit.clamp(1, 200) as i64;
+        let strict_query = knowledge_fts_strict_query(Some(query));
         let fts_query = knowledge_fts_query(Some(query));
         let patterns = if fts_query.is_none() {
             knowledge_query_patterns(Some(query))
@@ -1162,7 +1165,16 @@ impl BookWikiStore {
         self.db.with_connection(|conn| {
             let mut spans = Vec::new();
             let mut seen = HashSet::new();
-            if let Some(fts_query) = fts_query.as_deref() {
+            let mut fts_passes = Vec::new();
+            if let Some(strict) = strict_query.as_deref() {
+                fts_passes.push(strict);
+            }
+            if let Some(broad) = fts_query.as_deref() {
+                if fts_passes.first().copied() != Some(broad) {
+                    fts_passes.push(broad);
+                }
+            }
+            if !fts_passes.is_empty() {
                 let mut stmt = conn.prepare(
                     "SELECT ss.id, sd.id, ss.source_version_id, sd.relative_path, ss.heading,
                             ss.line_start, ss.line_end, CASE WHEN ?4=1 THEN ss.content ELSE '' END,
@@ -1180,23 +1192,35 @@ impl BookWikiStore {
                               sd.ordinal, ss.ordinal
                      LIMIT ?3",
                 )?;
-                let rows = stmt.query_map(params![base_id, fts_query, limit,i64::from(include_content)], |row| {
-                    Ok(SourceSpanSnapshot {
-                        id: row.get(0)?,
-                        source_document_id: row.get(1)?,
-                        source_version_id: row.get(2)?,
-                        source_path: row.get(3)?,
-                        heading: row.get(4)?,
-                        line_start: row.get(5)?,
-                        line_end: row.get(6)?,
-                        content: row.get(7)?,
-                        locator: source_locator_from_row(row,8)?,
-                    })
-                })?;
-                for row in rows {
-                    let span = row?;
-                    if seen.insert(span.id.clone()) {
-                        spans.push(span);
+                for pass_query in fts_passes {
+                    let remaining = limit - spans.len() as i64;
+                    if remaining <= 0 {
+                        break;
+                    }
+                    let rows = stmt.query_map(
+                        params![base_id, pass_query, limit, i64::from(include_content)],
+                        |row| {
+                            Ok(SourceSpanSnapshot {
+                                id: row.get(0)?,
+                                source_document_id: row.get(1)?,
+                                source_version_id: row.get(2)?,
+                                source_path: row.get(3)?,
+                                heading: row.get(4)?,
+                                line_start: row.get(5)?,
+                                line_end: row.get(6)?,
+                                content: row.get(7)?,
+                                locator: source_locator_from_row(row, 8)?,
+                            })
+                        },
+                    )?;
+                    for row in rows {
+                        let span = row?;
+                        if seen.insert(span.id.clone()) {
+                            spans.push(span);
+                            if spans.len() as i64 >= limit {
+                                break;
+                            }
+                        }
                     }
                 }
             }
@@ -5771,15 +5795,15 @@ fn default_book_config_documents() -> [(&'static str, &'static str); 3] {
     [
         (
             "knowledge.md",
-            "# 知识建模\n\n优先保留可追溯事实，区分原文内容、推断与待核实观点。\n",
+            "# 知识建模与编译规范\n\n## 用途定位\n服务于深度理解、快速检索与跨章节研究；优先沉淀可复用的概念、机制、权衡与证据边界，而非按目录 1:1 搬运章节摘要。\n\n## 页面分类与粒度\n- **页面类型**：核心概念（concept）、关键机制/算法（mechanism）、实体/模块（entity）、方案对比（comparison）、跨章综合（synthesis）。\n- **粒度建议**：单页聚焦一个独立知识单元，建议 600–2500 字；若同一主题跨章内容过多，拆分为总览页与子主题页并通过链接互连。\n\n## 关联与消歧\n- 每个主题应显式关联其前置概念、对立/对比方案及应用场景，避免孤立页面。\n- 术语同名异义或不同章节存在观点冲突时，保留各自前提与语境，不强行抹平差异。\n\n## 证据与溯源\n- 关键事实、公式、量化数据与适用条件必须附带可回溯的原文引用。\n- 明确区分原文陈述、跨章归纳与自行推断；尚无证据支持的结论标为待核实问题。\n",
         ),
         (
             "questions.md",
-            "# 问答规则\n\n回答必须引用当前书籍知识库中的来源；证据不足时明确说明。\n",
+            "# 问答规则\n\n优先通过已编译主题目录定位核心概念，再回溯原文核对关键细节与边界条件；证据不足时明确说明，不猜测未读内容。\n",
         ),
         (
             "tasks.md",
-            "# 研究任务\n\n先制定步骤，再检索来源；所有写入以变更集形式提交。\n",
+            "# 研究任务\n\n复杂研究优先拆解多视角研究轴并核对反例与代价，明确区分事实、综合与推断；所有知识库写入须以待审核草稿提交。\n",
         ),
     ]
 }
@@ -6404,6 +6428,79 @@ fn knowledge_query_patterns(query: Option<&str>) -> Vec<String> {
         .into_iter()
         .map(|candidate| format!("%{candidate}%"))
         .collect()
+}
+
+fn knowledge_fts_strict_query(query: Option<&str>) -> Option<String> {
+    let raw = query?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let mut groups = Vec::new();
+    let mut seen = HashSet::new();
+    let mut ascii = String::new();
+    let mut cjk = Vec::new();
+
+    let push_ascii = |buf: &mut String, groups: &mut Vec<String>, seen: &mut HashSet<String>| {
+        if buf.chars().count() >= 2 {
+            let term = std::mem::take(buf);
+            if seen.insert(term.clone()) {
+                groups.push(format!("\"{}\"", term.replace('"', "\"\"")));
+            }
+        } else {
+            buf.clear();
+        }
+    };
+    let push_cjk = |run: &mut Vec<char>, groups: &mut Vec<String>, seen: &mut HashSet<String>| {
+        if run.is_empty() {
+            return;
+        }
+        let len = run.len();
+        if len == 1 {
+            let term: String = run.iter().collect();
+            if seen.insert(term.clone()) {
+                groups.push(format!("\"{}\"", term.replace('"', "\"\"")));
+            }
+        } else if len <= 6 {
+            let full: String = run.iter().collect();
+            let quoted_full = format!("\"{}\"", full.replace('"', "\"\""));
+            let bigrams = run
+                .windows(2)
+                .map(|w| format!("\"{}\"", w.iter().collect::<String>().replace('"', "\"\"")))
+                .collect::<Vec<_>>();
+            let group = if bigrams.len() == 1 {
+                quoted_full
+            } else {
+                format!("({quoted_full} OR ({}))", bigrams.join(" AND "))
+            };
+            if seen.insert(group.clone()) {
+                groups.push(group);
+            }
+        }
+        run.clear();
+    };
+
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            push_cjk(&mut cjk, &mut groups, &mut seen);
+            ascii.push(ch.to_ascii_lowercase());
+        } else if is_cjk(ch) {
+            push_ascii(&mut ascii, &mut groups, &mut seen);
+            cjk.push(ch);
+        } else {
+            push_ascii(&mut ascii, &mut groups, &mut seen);
+            push_cjk(&mut cjk, &mut groups, &mut seen);
+        }
+    }
+    push_ascii(&mut ascii, &mut groups, &mut seen);
+    push_cjk(&mut cjk, &mut groups, &mut seen);
+
+    if groups.is_empty() || groups.len() > 6 {
+        return None;
+    }
+    if groups.len() == 1 && !groups[0].contains(" AND ") {
+        return None;
+    }
+    Some(groups.join(" AND "))
 }
 
 fn knowledge_fts_query(query: Option<&str>) -> Option<String> {

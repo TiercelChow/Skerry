@@ -151,7 +151,7 @@ function selectFiles(event: Event) {
 }
 function removeFile(index: number) { emit('update:files', props.files.filter((_, position) => index !== position)) }
 function formatSize(bytes: number) { return bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB` }
-const skillNames: Record<string, string> = { 'skerry-knowledge': '知识问答', 'skerry-research': '研究与报告', 'skerry-ingest': '知识编译', 'skerry-presentation': '演示文稿' }
+const skillNames: Record<string, string> = { 'skerry-knowledge': '知识问答', 'skerry-research': '研究与报告', 'skerry-ingest': '知识编译', 'skerry-lint': '知识体检', 'skerry-presentation': '演示文稿' }
 function skillLabel(name: string) { return skillNames[name] || name }
 defineExpose({ focus: () => textInput.value?.focus() })
 </script>

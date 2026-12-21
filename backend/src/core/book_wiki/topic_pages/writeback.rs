@@ -135,6 +135,9 @@ impl BookWikiService {
                 version_id,
                 offset: 0,
                 length: excerpt.content.chars().count(),
+                quote: None,
+                quote_start: None,
+                quote_end: None,
             });
         }
         self.import_topic_draft(
@@ -145,6 +148,7 @@ impl BookWikiService {
                 title: page.page.title,
                 markdown,
                 sources,
+                links: None,
             },
         )
     }

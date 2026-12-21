@@ -3,7 +3,7 @@ export type ConnectionPhase = 'idle' | 'connecting' | 'ready' | 'reconnecting' |
 export interface WorkbenchSession { baseIds?: string[]; id: string; title: string; updatedAt: number; running: boolean; cwd?: string; parentId?: string; child?: boolean }
 export interface WorkbenchTool { id: string; name: string; status: 'running' | 'completed' | 'failed' | 'cancelled'; input?: unknown; output?: unknown; error?: string }
 export interface WorkbenchArtifact { id: string; sessionId: string; title: string; path: string; mimeType?: string; eventSeq?: number; index?: number; url?: string; downloadUrl?: string }
-export interface WorkbenchCitation { id: string; label: string; baseId?: string; documentId?: string; spanId?: string; versionId?: string; path?: string; lineStart?: number; lineEnd?: number; href?: string; text?: string }
+export interface WorkbenchCitation { id: string; label: string; baseId?: string; documentId?: string; spanId?: string; versionId?: string; path?: string; lineStart?: number; lineEnd?: number; href?: string; text?: string; previewOnly?: boolean }
 export interface WorkbenchAttachment { id: string; kind: 'file' | 'image'; name: string; bytes?: number; mediaType?: string }
 export interface WorkbenchMessage { turn?: number; reasoning?: string; attachments?: WorkbenchAttachment[]; id: string; role: 'user' | 'assistant' | 'notice'; text: string; streaming?: boolean; error?: string; tools: WorkbenchTool[]; artifacts: WorkbenchArtifact[]; citations: WorkbenchCitation[] }
 export interface WorkbenchModel { id: string; label: string; providerId: string; modelId: string; available: boolean }

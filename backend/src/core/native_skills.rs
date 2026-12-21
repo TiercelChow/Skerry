@@ -281,6 +281,26 @@ impl NativeSkillStore {
         file.persist(path).map_err(|e| e.error)?;
         Ok(())
     }
+    fn builtin_revision_path(&self, slug: &str) -> Result<PathBuf, SkerryError> {
+        slug_ok(slug)?;
+        real_dir(&self.state)?;
+        real_dir(&self.state.join("metadata"))?;
+        Ok(self
+            .state
+            .join("metadata")
+            .join(format!("{slug}.builtin-revision")))
+    }
+    fn write_builtin_revision(&self, slug: &str, revision: &str) -> Result<(), SkerryError> {
+        let path = self.builtin_revision_path(slug)?;
+        if fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_symlink()) {
+            return Err(invalid("Skill metadata cannot be a symlink"));
+        }
+        let mut file = tempfile::NamedTempFile::new_in(self.state.join("metadata"))?;
+        file.write_all(revision.as_bytes())?;
+        file.as_file().sync_all()?;
+        file.persist(path).map_err(|e| e.error)?;
+        Ok(())
+    }
     pub fn root(&self) -> &Path {
         &self.root
     }
@@ -625,24 +645,86 @@ impl NativeSkillStore {
         }
         Ok(())
     }
+    fn stage_builtin(
+        &self,
+        builtin: &BuiltinSkill,
+    ) -> Result<(tempfile::TempDir, PathBuf, String), SkerryError> {
+        let staging = tempfile::tempdir_in(&self.state)?;
+        let staged = staging.path().join("bundle");
+        fs::create_dir(&staged)?;
+        let skill_md = staged.join("SKILL.md");
+        fs::write(&skill_md, builtin.content)?;
+        permissions(&skill_md, false)?;
+        for (name, body) in builtin.resources {
+            let path = staged.join(relative(name)?);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(&path, body)?;
+            permissions(&path, name.starts_with("scripts/"))?;
+        }
+        let target_digest = digest(&staged)?;
+        Ok((staging, staged, target_digest))
+    }
+    fn is_unmodified_builtin(&self, slug: &str, current_digest: &str) -> Result<bool, SkerryError> {
+        let source_path = self.source_path(slug)?;
+        if fs::symlink_metadata(&source_path).is_ok_and(|meta| meta.file_type().is_symlink()) {
+            return Ok(false);
+        }
+        let source = fs::read_to_string(&source_path).unwrap_or_default();
+        if source != "skerry-native" {
+            return Ok(false);
+        }
+        let tracker = self.builtin_revision_path(slug)?;
+        if fs::symlink_metadata(&tracker).is_ok_and(|meta| meta.file_type().is_symlink()) {
+            return Ok(false);
+        }
+        if tracker.is_file() {
+            let tracked = fs::read_to_string(&tracker)?;
+            return Ok(tracked.trim() == current_digest);
+        }
+        // Legacy pre-tracker install: safe to upgrade only if history has exactly
+        // one snapshot and the live directory still matches that initial snapshot.
+        let history = self.history(slug)?;
+        let mut hashes = Vec::new();
+        for entry in fs::read_dir(&history)? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit()) {
+                hashes.push(name);
+            }
+        }
+        Ok(hashes.len() == 1 && hashes[0] == current_digest)
+    }
     fn install_builtins(&self) -> Result<(), SkerryError> {
         for builtin in BUILTINS {
-            let (slug, content, resources) = (builtin.slug, builtin.content, builtin.resources);
-            if self.root.join(slug).exists() {
+            let slug = builtin.slug;
+            let bundle = self.root.join(slug);
+            let (_staging, staged, target_digest) = self.stage_builtin(builtin)?;
+            if !bundle.exists() {
+                fs::rename(&staged, &bundle)?;
+                self.write_source(slug, "skerry-native")?;
+                self.write_builtin_revision(slug, &target_digest)?;
+                self.snapshot(slug)?;
                 continue;
             }
-            let bundle = self.root.join(slug);
-            fs::create_dir(&bundle)?;
-            fs::write(bundle.join("SKILL.md"), content)?;
-            for (name, body) in resources {
-                let path = bundle.join(name);
-                if let Some(parent) = path.parent() {
-                    fs::create_dir_all(parent)?;
+            let current_digest = digest(&bundle)?;
+            if current_digest == target_digest {
+                let tracker = self.builtin_revision_path(slug)?;
+                if !tracker.exists()
+                    && fs::read_to_string(self.source_path(slug)?).unwrap_or_default()
+                        == "skerry-native"
+                {
+                    self.write_builtin_revision(slug, &target_digest)?;
                 }
-                fs::write(path, body)?;
+                continue;
             }
-            self.write_source(slug, "skerry-native")?;
-            self.snapshot(slug)?;
+            if self.is_unmodified_builtin(slug, &current_digest)? {
+                self.snapshot(slug)?;
+                self.replace(slug, &staged)?;
+                self.write_builtin_revision(slug, &target_digest)?;
+                self.snapshot(slug)?;
+            }
         }
         Ok(())
     }
@@ -665,18 +747,46 @@ const BUILTINS: &[BuiltinSkill] = &[
     BuiltinSkill {
         slug: "skerry-research",
         content: include_str!("../../skills/native/skerry-research/SKILL.md"),
-        resources: &[(
-            "references/report-review.md",
-            include_str!("../../skills/native/skerry-research/references/report-review.md"),
-        )],
+        resources: &[
+            (
+                "references/report-review.md",
+                include_str!("../../skills/native/skerry-research/references/report-review.md"),
+            ),
+            (
+                "templates/evidence-packet.md",
+                include_str!("../../skills/native/skerry-research/templates/evidence-packet.md"),
+            ),
+            (
+                "scripts/audit_report.py",
+                include_str!("../../skills/native/skerry-research/scripts/audit_report.py"),
+            ),
+        ],
     },
     BuiltinSkill {
         slug: "skerry-presentation",
         content: include_str!("../../skills/native/skerry-presentation/SKILL.md"),
-        resources: &[(
-            "references/slide-review.md",
-            include_str!("../../skills/native/skerry-presentation/references/slide-review.md"),
-        )],
+        resources: &[
+            (
+                "references/design-system.md",
+                include_str!("../../skills/native/skerry-presentation/references/design-system.md"),
+            ),
+            (
+                "references/slide-review.md",
+                include_str!("../../skills/native/skerry-presentation/references/slide-review.md"),
+            ),
+            (
+                "templates/deck-spec.json",
+                include_str!("../../skills/native/skerry-presentation/templates/deck-spec.json"),
+            ),
+            (
+                "scripts/build_deck.py",
+                include_str!("../../skills/native/skerry-presentation/scripts/build_deck.py"),
+            ),
+            (
+                "scripts/audit_deck.py",
+                include_str!("../../skills/native/skerry-presentation/scripts/audit_deck.py"),
+            ),
+        ],
     },
     BuiltinSkill {
         slug: "skerry-ingest",
@@ -689,6 +799,32 @@ const BUILTINS: &[BuiltinSkill] = &[
             (
                 "references/whole-library.md",
                 include_str!("../../skills/native/skerry-ingest/references/whole-library.md"),
+            ),
+            (
+                "templates/topic-draft.md",
+                include_str!("../../skills/native/skerry-ingest/templates/topic-draft.md"),
+            ),
+            (
+                "scripts/check_coverage.py",
+                include_str!("../../skills/native/skerry-ingest/scripts/check_coverage.py"),
+            ),
+            (
+                "scripts/pack_drafts.py",
+                include_str!("../../skills/native/skerry-ingest/scripts/pack_drafts.py"),
+            ),
+        ],
+    },
+    BuiltinSkill {
+        slug: "skerry-lint",
+        content: include_str!("../../skills/native/skerry-lint/SKILL.md"),
+        resources: &[
+            (
+                "references/lint-rubric.md",
+                include_str!("../../skills/native/skerry-lint/references/lint-rubric.md"),
+            ),
+            (
+                "scripts/lint_wiki.py",
+                include_str!("../../skills/native/skerry-lint/scripts/lint_wiki.py"),
             ),
         ],
     },

@@ -15,7 +15,7 @@ impl BookWikiStore {
     ) -> Result<Value, SkerryError> {
         self.get_base(base_id)?;
         let offset = offset.min(i64::MAX as usize) as i64;
-        let length = max_chars.clamp(1, 4000) as i64;
+        let length = max_chars.clamp(1, 12000) as i64;
         self.db.with_connection(|conn|{
             conn.query_row("SELECT ss.id,sd.id,ss.source_version_id,sd.relative_path,ss.heading,
                 ss.line_start,ss.line_end,substr(ss.content,min(?3,length(ss.content))+1,?4),length(ss.content),
@@ -86,7 +86,7 @@ impl BookWikiStore {
                 }).optional().map_err(Into::into)
             })?;
             if let Some((preview, offset, total, line)) = preview {
-                result.push(json!({"id":span.id,"source_version_id":span.source_version_id,"source_path":span.source_path,"heading":span.heading,
+                result.push(json!({"id":span.id,"source_document_id":span.source_document_id,"source_version_id":span.source_version_id,"source_path":span.source_path,"heading":span.heading,
                     "line_start":span.line_start,"line_end":span.line_end,"locator":span.locator,
                     "preview":preview,"preview_offset_chars":offset,"preview_line_start":line,"total_chars":total,"candidate_only":true}));
             }
