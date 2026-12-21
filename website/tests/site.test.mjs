@@ -15,7 +15,7 @@ test('product site contains the complete introduction and onboarding journey', a
     assert.match(html, new RegExp(`id=["']${id}["']`), `missing #${id}`)
   }
 
-  for (const moduleName of ['阅境轩', '时光机', '任务中枢', '书籍知识库', 'Wiki 工作台', '原生工作台', '历史成果', '连接与 Skills']) {
+  for (const moduleName of ['阅境轩', '时光机', '任务中枢', '书籍知识库', 'Wiki 工作台', '原生工作台', '历史成果', '连接与 Skills', 'EPUB', 'skerry-lint', 'skerry-presentation']) {
     assert.match(html, new RegExp(moduleName), `missing ${moduleName}`)
   }
 })

@@ -5,13 +5,13 @@
     <link rel="apple-touch-icon" sizes="180x180" href="./skerry-icon-180.png" />
     <link rel="manifest" href="./site.webmanifest" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#f0f0f3" />
-    <meta name="description" content="Skerry 是整合 Markdown/PDF 阅读、图文小记与任务管理的本地工作台。以每书独立 Wiki 支持可追溯问答、研究报告与 PPTX 交付，提供交互演示及完整使用手册。" />
-    <meta name="keywords" content="Skerry, 知识管理, Markdown 阅读器, PDF 阅读器, Book Wiki, 原生 dsh, MCP, Rust, 本地优先, 任务管理" />
+    <meta name="theme-color" content="#e5eaf3" />
+    <meta name="description" content="Skerry 是整合 Markdown / PDF / EPUB 阅读、图文小记与任务管理的本地知识工作台。以每书独立 Wiki、只读知识 MCP 与 5 大文件式 Skills 支持可追溯问答、专题研究和原生 PPTX 交付。" />
+    <meta name="keywords" content="Skerry, 知识管理, Markdown 阅读器, PDF 阅读器, EPUB 阅读器, Book Wiki, 原生 dsh, MCP, Rust, 本地优先, 任务管理, PPTX" />
     <meta name="author" content="TiercelChow" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Skerry · 本地知识工作台" />
-    <meta property="og:description" content="整合本地文档阅读、图文记录与任务管理。以可追溯的书籍 Wiki 支持知识问答、专题研究和 PPTX 交付。" />
+    <meta property="og:description" content="整合 Markdown / PDF / EPUB 阅读、图文小记与任务管理，以可追溯的书籍 Wiki 支持问答、研究和原生 PPTX 交付。" />
     <meta property="og:url" content="https://tiercelchow.github.io/Skerry/" />
     <meta property="og:image" content="https://tiercelchow.github.io/Skerry/skerry-icon-512.png" />
     <meta name="twitter:card" content="summary" />
@@ -26,7 +26,7 @@
         "name": "Skerry",
         "applicationCategory": "ProductivityApplication",
         "operatingSystem": "macOS, Linux, Windows",
-        "description": "连接阅读、记录、任务与书籍知识库的本地优先工作台。",
+        "description": "连接阅读、记录、任务与每书独立 LLM Wiki 的本地优先工作台。",
         "url": "https://tiercelchow.github.io/Skerry/",
         "codeRepository": "https://github.com/TiercelChow/Skerry"
       }
@@ -47,9 +47,7 @@
       <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /></symbol>
       <symbol id="icon-code" viewBox="0 0 24 24"><path d="m8 9-4 3 4 3m8-6 4 3-4 3m-3-9-2 12" /></symbol>
       <symbol id="icon-spark" viewBox="0 0 24 24"><path d="m12 3 1.3 4.2L17 9l-3.7 1.8L12 15l-1.3-4.2L7 9l3.7-1.8L12 3ZM19 15l.7 2.3L22 18l-2.3.7L19 21l-.7-2.3L16 18l2.3-.7L19 15ZM5 13l.8 2.2L8 16l-2.2.8L5 19l-.8-2.2L2 16l2.2-.8L5 13Z" /></symbol>
-      <symbol id="icon-review" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><path d="M12 12 18 6M12 3v2M3 12h2" /></symbol>
       <symbol id="icon-shield" viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.8 3.2 8.2 7.5 9.5 4.3-1.3 7.5-4.7 7.5-9.5V6L12 3Z" /><path d="m9 12 2 2 4-5" /></symbol>
-      <symbol id="icon-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="11" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></symbol>
       <symbol id="icon-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6" /></symbol>
       <symbol id="icon-folder" viewBox="0 0 24 24"><path d="M3 6.5A2.5 2.5 0 0 1 5.5 4H9l2 2h7.5A2.5 2.5 0 0 1 21 8.5v8A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5v-10Z" /></symbol>
       <symbol id="icon-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="m7 9 3 3-3 3m5 0h5" /></symbol>
@@ -65,7 +63,7 @@
 
         <nav class="site-nav" id="site-navigation" aria-label="主要导航" data-navigation>
           <a href="#features">功能一览</a>
-          <a href="#tour">功能演示</a>
+          <a href="./demo/">在线沙盒</a>
           <a href="#quick-start">开始使用</a>
           <a href="./manual/">使用手册</a>
           <a href="./llm-wiki/">LLM Wiki</a>
@@ -93,21 +91,21 @@
         <div class="hero-copy" data-reveal data-reveal-sequence>
           <div class="eyebrow"><span class="status-dot"></span> SKERRY · Your private sanctuary of clarity.</div>
           <h1>阅读、记录与任务管理<br /><span>可追溯的书籍知识库</span></h1>
-          <p class="hero-lead">Skerry 将 Markdown / PDF 阅读、图文小记与任务管理整合为本地工作台。<br class="desktop-break" />基于每书独立的 Wiki，通过原生 dsh 会话开展问答、专题研究和 PPTX 创作。</p>
+          <p class="hero-lead">Skerry 将 Markdown / PDF / EPUB 阅读、图文小记与任务管理整合为单二进制本地工作台。<br class="desktop-break" />围绕每书独立的 Wiki、只读知识 MCP 与 5 大文件式 Skills，在原生 dsh 会话中完成问答、深度研究与原生 PPTX 交付。</p>
           <div class="hero-actions">
-            <a class="button button-primary" href="#tour">观看功能演示 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+            <a class="button button-primary" href="./demo/">打开全屏交互沙盒 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
             <a class="button button-secondary" href="./manual/#start">安装与使用</a>
           </div>
           <div class="hero-notes" aria-label="产品特点">
-            <span><svg aria-hidden="true"><use href="#icon-check" /></svg>本地数据存储</span>
+            <span><svg aria-hidden="true"><use href="#icon-check" /></svg>本地 SQLite 存储</span>
             <span><svg aria-hidden="true"><use href="#icon-check" /></svg>无需 Obsidian</span>
-            <span><svg aria-hidden="true"><use href="#icon-check" /></svg>电脑与手机界面</span>
+            <span><svg aria-hidden="true"><use href="#icon-check" /></svg>电脑与手机响应式界面</span>
           </div>
           <nav class="hero-feature-map" aria-label="四项主要功能与用法">
-            <a href="./manual/#reader"><svg aria-hidden="true"><use href="#icon-book" /></svg><strong>阅境轩</strong><span>Markdown / PDF 阅读</span></a>
+            <a href="./manual/#reader"><svg aria-hidden="true"><use href="#icon-book" /></svg><strong>阅境轩</strong><span>Markdown / PDF / EPUB</span></a>
             <a href="./manual/#timeline"><svg aria-hidden="true"><use href="#icon-clock" /></svg><strong>时光机</strong><span>图文小记与时间回顾</span></a>
-            <a href="./manual/#tasks"><svg aria-hidden="true"><use href="#icon-task" /></svg><strong>任务中枢</strong><span>待办、子任务、日历</span></a>
-            <a href="./manual/#wiki"><svg aria-hidden="true"><use href="#icon-wiki" /></svg><strong>书籍 Wiki</strong><span>AI 问答、研究、PPT</span></a>
+            <a href="./manual/#tasks"><svg aria-hidden="true"><use href="#icon-task" /></svg><strong>任务中枢</strong><span>待办、子任务与日历</span></a>
+            <a href="./manual/#wiki"><svg aria-hidden="true"><use href="#icon-wiki" /></svg><strong>书籍 Wiki</strong><span>编译、问答与 PPTX</span></a>
           </nav>
         </div>
 
@@ -115,80 +113,204 @@
           <div class="app-window hero-window">
             <div class="window-bar">
               <div class="traffic-lights"><i></i><i></i><i></i></div>
-              <span>Skerry</span>
-              <div class="window-actions"><i></i><i></i></div>
+              <span class="window-address">localhost:9876 · 阅境轩</span>
+              <span class="window-pill"><i></i>本地运行</span>
             </div>
             <div class="app-layout">
               <aside class="mock-sidebar">
-                <div class="mock-brand"><img class="brand-mark small" src="./skerry-icon-64.png" alt="" width="32" height="32" /><b>Skerry</b></div>
+                <div class="mock-brand"><img class="brand-mark small" src="./skerry-icon-64.png" alt="" width="24" height="24" /><span>Skerry</span></div>
                 <div class="mock-nav">
-                  <span><svg><use href="#icon-search" /></svg>书籍知识库</span>
-                  <span class="active"><svg><use href="#icon-book" /></svg>阅境轩</span>
-                  <span><svg><use href="#icon-clock" /></svg>时光机</span>
-                  <span><svg><use href="#icon-task" /></svg>任务中枢</span>
-                  <span><svg><use href="#icon-wiki" /></svg>主题 Wiki</span>
-                  <span><svg><use href="#icon-spark" /></svg>原生工作台</span>
+                  <span class="active"><svg aria-hidden="true"><use href="#icon-book" /></svg>阅境轩</span>
+                  <span><svg aria-hidden="true"><use href="#icon-clock" /></svg>时光机</span>
+                  <span><svg aria-hidden="true"><use href="#icon-task" /></svg>任务中枢</span>
+                  <span><svg aria-hidden="true"><use href="#icon-search" /></svg>书籍知识库</span>
+                  <span><svg aria-hidden="true"><use href="#icon-wiki" /></svg>主题 Wiki</span>
+                  <span><svg aria-hidden="true"><use href="#icon-spark" /></svg>原生工作台</span>
                 </div>
-                <div class="mock-sidebar-foot"><span></span><i></i></div>
+                <div class="mock-sidebar-foot"><span>~/.skerry</span><span>SQLite</span></div>
               </aside>
+
               <div class="mock-reader">
                 <div class="mock-toolbar">
-                  <div><b>阅境轩</b><small>沉浸阅读空间</small></div>
+                  <div><b>缓存策略学习手册</b><small>02-缓存策略.md · 64%</small></div>
                   <div class="segmented"><span>书架</span><span class="selected">阅读</span></div>
                 </div>
-                <div class="reader-columns">
-                  <div class="file-list">
-                    <small>知识系统</small>
-                    <span class="selected"><i></i> 架构设计.md</span>
-                    <span><i></i> 产品思考.md</span>
-                    <span><i></i> 阅读笔记.md</span>
-                    <span><i></i> Roadmap.md</span>
+                <article class="mock-document">
+                  <div class="document-meta-row">
+                    <span class="document-kicker">READER · LOCAL SOURCE</span>
+                    <span class="document-format-pills"><i>MD</i><i>PDF</i><i>EPUB</i></span>
                   </div>
-                  <article class="mock-document">
-                    <span class="document-kicker">SKERRY</span>
-                  <h2>本地文档阅读，<br />保留完整内容结构。</h2>
-                    <p>整合文件列表、章节目录与正文视图，支持表格、代码、公式和流程图。</p>
-                    <div class="document-callout"><i></i><span><b>原始资料只读</b><small>阅读无需迁移或改写来源文件</small></span></div>
-                    <h3>按文档记录与恢复阅读位置</h3>
-                    <div class="document-lines"><i></i><i></i><i></i></div>
-                  </article>
-                </div>
+                  <h2>本地文档阅读，保留完整结构与书签。</h2>
+                  <p>直接读取本机文件夹与单文件书籍，整合目录导航、表格、代码高亮、KaTeX 公式与 Mermaid 图表，按文件精确同步阅读位置与书签笔记。</p>
+                  <div class="mock-callout">
+                    <b>原文只读 · 独立知识库</b>
+                    <small>不迁移、不改写原始文件；按需同步至每书独立 SQLite 知识库，供原生 dsh 通过只读 MCP 检索核验。</small>
+                  </div>
+                  <div class="mock-code-chip">skerry-ingest · pack_drafts.py → 批量草稿校验 → 人工审核发布</div>
+                </article>
               </div>
+
+              <aside class="mock-inspector" aria-label="目录与引用预览">
+                <div class="inspector-group">
+                  <span class="inspector-label">章节目录</span>
+                  <div class="inspector-toc">
+                    <span>01 · 缓存与命中率</span>
+                    <span class="active">02 · 淘汰策略对比</span>
+                    <span>03 · 容量与失效边界</span>
+                  </div>
+                </div>
+                <div class="inspector-group">
+                  <span class="inspector-label">Wiki 溯源引用</span>
+                  <div class="inspector-citation">
+                    <div class="inspector-citation-head"><b>[S1]</b><small>版本已核验</small></div>
+                    <p>02-缓存策略.md · 第 12–18 行 · 比较策略需保持相同请求分布与容量限制。</p>
+                  </div>
+                </div>
+                <div class="inspector-skills">
+                  <span>skerry-ingest</span>
+                  <span>skerry-knowledge</span>
+                  <span>skerry-research</span>
+                  <span>skerry-lint</span>
+                  <span>skerry-presentation</span>
+                </div>
+              </aside>
             </div>
           </div>
-          <p class="preview-caption">阅境轩 · 本地文档阅读器 <span>界面示意 · 非真实数据</span></p>
+          <p class="preview-caption">阅境轩与书籍 Wiki 协同视图 <span>界面示意 · <a class="text-link" style="min-height:auto;font-size:.78rem" href="./demo/#reader">进入实景沙盒亲自操作 →</a></span></p>
         </div>
       </section>
 
       <section class="trust-strip section-shell" aria-label="使用条件" data-reveal data-reveal-sequence>
-        <span>基础功能不需要 AI</span><i></i><span>原书不会被改写</span><i></i><span>AI 功能需自备模型供应商</span>
+        <span>基础功能零 AI 依赖</span><i></i><span>原书只读不被改写</span><i></i><span>5 大内置文件式 Skills</span><i></i><span>AI 功能自备模型供应商</span>
       </section>
 
       <section class="section-shell features-section" id="features">
         <div class="section-heading centered" data-reveal>
           <span class="section-label">功能一览</span>
           <h2>四项核心能力，一个本地工作台。</h2>
-          <p>文档阅读、图文记录与个人任务独立运行。书籍 Wiki 在此基础上提供知识编译、问答与研究能力。</p>
+          <p>文档阅读、图文记录与个人任务全部本地独立运行；书籍 Wiki 在此基础上连接原生 dsh、只读知识 MCP 与文件式 Skills。</p>
         </div>
+
         <div class="feature-grid" data-reveal-group>
-          <article class="feature-card reader-card" data-reveal><div class="feature-icon"><svg aria-hidden="true"><use href="#icon-book" /></svg></div><span class="feature-state">文档阅读</span><h3>阅境轩</h3><p>以书架组织本地 Markdown 文集与 PDF，统一阅读视图和章节导航，支持继续上次阅读。</p><ul><li>搜索目录中的文件、按标题跳转</li><li>阅读表格、代码、LaTeX 公式和 Mermaid 图</li><li>PDF 缩放、页码定位和进度恢复</li></ul><a class="feature-guide" href="./manual/#reader">阅读使用指南 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a></article>
-          <article class="feature-card timeline-card" data-reveal><div class="feature-icon"><svg aria-hidden="true"><use href="#icon-clock" /></svg></div><span class="feature-state">图文记录</span><h3>时光机</h3><p>以小记保存文字、截图与照片，按时间组织记录，支持关键词检索、标签筛选、编辑和删除。</p><ul><li>Markdown 正文，一条最多 9 张图片</li><li>原图查看、缩放与切换</li><li>图片保存在本机，缓存有大小上限</li></ul><a class="feature-guide" href="./manual/#timeline">小记管理指南 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a></article>
-          <article class="feature-card tasks-card" data-reveal><div class="feature-icon"><svg aria-hidden="true"><use href="#icon-task" /></svg></div><span class="feature-state">个人任务</span><h3>任务中枢</h3><p>统一管理短期待办与长期目标，通过多级子任务、进展记录和日历视图组织任务安排。</p><ul><li>标题、描述、起止日期与重要程度</li><li>子任务详情、进展与关闭说明</li><li>任务 / 日历视图，归档后历史保留</li></ul><a class="feature-guide" href="./manual/#tasks">任务管理指南 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a></article>
-          <article class="feature-card wiki-card" data-reveal><div class="feature-icon"><svg aria-hidden="true"><use href="#icon-wiki" /></svg></div><span class="feature-state">知识编译</span><h3>书籍知识库</h3><p>每本书一个独立知识库。在 dsh 工作区跨章节归并主题，显式导入草稿并经人工审核后，形成可浏览、可引用的知识。</p><ul><li>书籍知识库只处理 Markdown 文件夹</li><li>Wiki 工作台查看正文、引用和历史版本</li><li>原书只读，生成知识保存在本地 SQLite</li></ul><a class="feature-guide" href="./manual/#wiki-compile">知识编译指南 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a></article>
-          <article class="feature-card compact" data-reveal><div class="feature-icon"><svg aria-hidden="true"><use href="#icon-search" /></svg></div><div><span class="feature-state">可追溯问答</span><h3>原生工作台</h3><p>在同一原生 dsh 会话中追问，通过独立知识 MCP 获取显式书籍范围内的资料、版本与来源定位。需要发布的知识由用户显式导入草稿。</p><a class="feature-guide" href="./manual/#wiki-query">问答与引用指南 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a></div></article>
-          <article class="feature-card compact" data-reveal><div class="feature-icon"><svg aria-hidden="true"><use href="#icon-task" /></svg></div><div><span class="feature-state">专题研究</span><h3>研究与历史成果</h3><p>新研究在原生 dsh 会话中进行，成果保存到所选工作区。历史成果只读保留已存报告和文件，可查看正文或下载 PPTX。</p><a class="feature-guide" href="./manual/#wiki-research">研究交付指南 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a></div></article>
-          <article class="feature-card compact" data-reveal><div class="feature-icon"><svg aria-hidden="true"><use href="#icon-wiki" /></svg></div><div><span class="feature-state">知识维护</span><h3>Wiki 工作台</h3><p>浏览主题目录、已发布正文、引用、关联主题和历史版本。显式导入或手动编辑形成草稿，经审核后发布；来源变化时提示复核。</p><a class="feature-guide" href="./manual/#wiki-workspace">实体浏览与管理 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a></div></article>
-          <article class="feature-card compact" data-reveal><div class="feature-icon"><svg aria-hidden="true"><use href="#icon-spark" /></svg></div><div><span class="feature-state">实例与文件包</span><h3>连接与 Skills</h3><p>连接已有 dsh 或启动常驻 Host，获取独立知识 MCP 配置，管理含 scripts、references、assets 的完整 Skill 包。模型与凭据在 dsh 原生设置中管理。</p><a class="feature-guide" href="./manual/#wiki-setup">原生连接与 Skills <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a></div></article>
+          <article class="feature-card reader-card" data-reveal>
+            <div class="feature-card-top">
+              <div class="feature-icon"><svg aria-hidden="true"><use href="#icon-book" /></svg></div>
+              <span class="feature-state">文档阅读</span>
+            </div>
+            <h3>阅境轩</h3>
+            <p>以书架组织本地 Markdown 文集、PDF 与 EPUB，统一文件树、目录与书签笔记，支持继续上次阅读。</p>
+            <ul>
+              <li>搜索目录中的文件、按标题跳转</li>
+              <li>表格、代码、LaTeX 公式与 Mermaid 图</li>
+              <li>PDF 适宽缩放、EPUB 章节与进度恢复</li>
+              <li>MD / PDF / EPUB 书签与阅读笔记</li>
+            </ul>
+            <a class="feature-guide" href="./manual/#reader">阅读使用指南 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+          </article>
+
+          <article class="feature-card timeline-card" data-reveal>
+            <div class="feature-card-top">
+              <div class="feature-icon"><svg aria-hidden="true"><use href="#icon-clock" /></svg></div>
+              <span class="feature-state">图文记录</span>
+            </div>
+            <h3>时光机</h3>
+            <p>以小记保存文字、截图与照片，按日期倒序组织，支持关键词检索、标签筛选、编辑和删除。</p>
+            <ul>
+              <li>Markdown 正文，单条最多 9 张图片</li>
+              <li>剪贴板粘贴、原图查看与缩放切换</li>
+              <li>本地独立原图目录，有界 LRU 缓存</li>
+              <li>版本冲突保护，支持手动迁移旧图</li>
+            </ul>
+            <a class="feature-guide" href="./manual/#timeline">小记管理指南 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+          </article>
+
+          <article class="feature-card tasks-card" data-reveal>
+            <div class="feature-card-top">
+              <div class="feature-icon"><svg aria-hidden="true"><use href="#icon-task" /></svg></div>
+              <span class="feature-state">个人任务</span>
+            </div>
+            <h3>任务中枢</h3>
+            <p>统一管理短期待办与长期目标，通过多级子任务、进展记录、任务附件与月历视图持续推进计划。</p>
+            <ul>
+              <li>标题、描述、起止日期与重要程度</li>
+              <li>多级子任务、独立进展与任务附件</li>
+              <li>任务 / 日历视图，展开当日有效子任务</li>
+              <li>关闭说明、归档历史与并发版本检查</li>
+            </ul>
+            <a class="feature-guide" href="./manual/#tasks">任务管理指南 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+          </article>
+
+          <article class="feature-card wiki-card" data-reveal>
+            <div class="feature-card-top">
+              <div class="feature-icon"><svg aria-hidden="true"><use href="#icon-wiki" /></svg></div>
+              <span class="feature-state">知识编译</span>
+            </div>
+            <h3>书籍知识库</h3>
+            <p>每本书一个独立知识库。在 dsh 工作区借助 skerry-ingest 跨章节归并主题，单页或批量导入草稿并经人工审核后发布。</p>
+            <ul>
+              <li>书籍知识库只处理 Markdown 文件夹</li>
+              <li>支持原文摘录锚定与结构化主题关联</li>
+              <li>单批最多 60 页导入与一键批量发布</li>
+              <li>原书只读，知识与索引存于本地 SQLite</li>
+            </ul>
+            <a class="feature-guide" href="./manual/#wiki-compile">知识编译指南 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+          </article>
         </div>
+
+        <div class="wiki-suite-band" data-reveal-group>
+          <article class="wiki-suite-card" data-reveal>
+            <span class="feature-state">可追溯问答</span>
+            <h3>原生工作台</h3>
+            <p>在原生 dsh 会话中追问，通过独立只读知识 MCP 获取显式书籍范围、版本与行号定位，核验后的结论支持一键沉淀回 Wiki 草稿。</p>
+            <a class="feature-guide" href="./manual/#wiki-query">问答与引用指南 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+          </article>
+
+          <article class="wiki-suite-card" data-reveal>
+            <span class="feature-state">研究与演示</span>
+            <h3>研究与历史成果</h3>
+            <p>配合 skerry-research 与 skerry-presentation 在工作区产出研究报告与零依赖原生可编辑 PPTX；历史成果只读保留已存报告与下载 PPTX。</p>
+            <a class="feature-guide" href="./manual/#wiki-research">研究交付指南 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+          </article>
+
+          <article class="wiki-suite-card" data-reveal>
+            <span class="feature-state">知识治理</span>
+            <h3>Wiki 工作台</h3>
+            <p>浏览全书概览、主题目录、正文引用、双向主题关联与版本历史。支持一键发起 skerry-lint 体检，来源变化时自动提示复核。</p>
+            <a class="feature-guide" href="./manual/#wiki-workspace">实体浏览与管理 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+          </article>
+
+          <article class="wiki-suite-card" data-reveal>
+            <span class="feature-state">实例与文件包</span>
+            <h3>连接与 Skills</h3>
+            <p>连接已有 dsh 或启动常驻 Host，复制独立知识 MCP 配置，管理内置 5 大文件式 Skills（含 scripts、references、assets）及完整 ZIP 导入回滚。</p>
+            <a class="feature-guide" href="./manual/#wiki-setup">原生连接与 Skills <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+          </article>
+        </div>
+
         <div class="support-features" data-reveal>
-          <article><h3>首页概览</h3><p>聚合任务、最近阅读、小记、Wiki 运行与待审核状态，以及系统和图片存储信息。支持从概览直接进入相关内容。</p><a class="feature-guide" href="./manual/#start">快速入门指南 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a></article>
-          <article><h3>代码仓：查看本地 Git 项目</h3><p>电脑端登记仓库路径，查看分支、未提交状态、语言占比和最近提交，并在 VSCode 打开。手机端不显示此功能。</p></article>
+          <article>
+            <h3>首页概览</h3>
+            <p>聚合待办聚焦、最近阅读、最新小记、书籍 Wiki 待审核状态以及系统与图片存储信息，点击条目直接进入对应页面。</p>
+            <a class="feature-guide" href="./manual/#start">快速入门指南 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+          </article>
+          <article>
+            <h3>代码仓：查看本地 Git 项目</h3>
+            <p>电脑端在「日常 → 代码仓」登记本地 Git 仓库路径，快速查看分支、未提交变更、语言占比与最近提交，并支持在 VSCode 一键打开。</p>
+          </article>
         </div>
       </section>
 
       <section class="showcase-section product-demo" id="tour" data-product-demo>
         <div class="section-shell">
-          <div class="section-heading centered" data-reveal><span class="section-label">功能演示</span><h2>交互演示，呈现核心功能。</h2><p>自动轮播四项功能的完整流程，也可暂停并手动查看步骤。示例数据仅用于展示，不连接资料或模型。</p></div>
+          <div class="section-heading centered" data-reveal>
+            <span class="section-label">功能演示</span>
+            <h2>交互演示与全屏实景沙盒。</h2>
+            <p>可在此快速浏览四项核心流程，或直接进入与实际应用一致的静态交互沙盒，亲自操作书架、书签、时光机发布、子任务勾选、Wiki 审核、File-Back 与 PPTX 翻页预览。</p>
+            <div style="margin-top:1.25rem;display:flex;justify-content:center;gap:.75rem;flex-wrap:wrap">
+              <a class="button button-primary" href="./demo/">进入完整交互沙盒 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+              <a class="button button-secondary" href="./demo/#knowledge">直接体验书籍 Wiki 审核</a>
+            </div>
+          </div>
           <div class="showcase-tabs" role="tablist" aria-label="产品场景" data-reveal>
             <button type="button" role="tab" id="tour-tab-reader" aria-controls="tour-reader" aria-selected="true" data-feature-target="reader">阅境轩</button>
             <button type="button" role="tab" id="tour-tab-timeline" aria-controls="tour-timeline" aria-selected="false" data-feature-target="timeline" tabindex="-1">时光机</button>
@@ -197,77 +319,202 @@
           </div>
           <div class="showcase-stage" data-reveal>
             <div class="demo-controls" data-demo-controls hidden>
-              <div class="demo-control-head"><p data-demo-status aria-live="off">01 / 04 · 选择书籍</p><div class="demo-playback"><button type="button" data-demo-previous aria-label="上一个演示步骤"><svg aria-hidden="true"><use href="#icon-arrow" /></svg></button><button type="button" data-demo-play aria-pressed="false">播放轮播</button><button type="button" data-demo-next aria-label="下一个演示步骤"><svg aria-hidden="true"><use href="#icon-arrow" /></svg></button></div></div>
+              <div class="demo-control-head">
+                <p data-demo-status aria-live="off">01 / 04 · 选择书籍</p>
+                <div class="demo-playback">
+                  <button type="button" data-demo-previous aria-label="上一个演示步骤"><svg aria-hidden="true"><use href="#icon-arrow" /></svg></button>
+                  <button type="button" data-demo-play aria-pressed="false">播放轮播</button>
+                  <button type="button" data-demo-next aria-label="下一个演示步骤"><svg aria-hidden="true"><use href="#icon-arrow" /></svg></button>
+                </div>
+              </div>
               <nav class="demo-steps" data-demo-steps aria-label="演示步骤"></nav>
               <p class="demo-step-detail" data-demo-detail></p>
             </div>
+
             <div class="demo-display" data-demo-display>
-            <article class="showcase-panel" id="tour-reader" role="tabpanel" aria-labelledby="tour-tab-reader" data-feature-panel="reader">
-              <div class="showcase-copy"><span class="panel-number">01 / 阅境轩</span><h3>保持文档结构，延续阅读进度。</h3><p>以书架组织本地 Markdown 文集和 PDF。正文、文件列表与目录协同显示，阅读位置按文档记录。</p><ul><li><svg aria-hidden="true"><use href="#icon-check" /></svg>表格、代码、公式与图表渲染</li><li><svg aria-hidden="true"><use href="#icon-check" /></svg>目录定位与 PDF 页码导航</li><li><svg aria-hidden="true"><use href="#icon-check" /></svg>跨次阅读的位置恢复</li></ul><a class="feature-guide" href="./manual/#reader">阅境轩使用指南 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a></div>
-              <div class="demo-viewport" data-demo-viewport>
-                <div class="demo-window-head"><span><svg aria-hidden="true"><use href="#icon-book" /></svg>阅境轩</span><small>示例数据</small></div>
-                <div class="demo-view demo-library" data-demo-view="0">
-                  <div class="demo-view-heading"><span>我的书架</span><small>3 本书</small></div>
-                  <div class="demo-books">
-                    <button class="demo-book" type="button" data-demo-go="1" disabled><span class="demo-cover"><small>ENGINEERING</small><b>缓存策略<br />学习手册</b><span>42% 已读</span></span><strong>缓存策略学习手册</strong><small>Markdown · 3 篇文档</small></button>
-                    <div class="demo-book"><span class="demo-cover green"><small>THINKING</small><b>研究方法<br />与实践</b><span>68% 已读</span></span><strong>研究方法与实践</strong><small>Markdown 文集</small></div>
-                    <div class="demo-book"><span class="demo-cover orange"><small>REFERENCE</small><b>系统设计<br />参考资料</b><span>12 / 180</span></span><strong>系统设计参考资料</strong><small>PDF 文档</small></div>
-                  </div><p class="demo-hint">选择第一本书，进入阅读示例。</p>
+              <article class="showcase-panel" id="tour-reader" role="tabpanel" aria-labelledby="tour-tab-reader" data-feature-panel="reader">
+                <div class="showcase-copy">
+                  <span class="panel-number">01 / 阅境轩</span>
+                  <h3>保持文档结构，延续阅读进度。</h3>
+                  <p>以书架组织本地 Markdown 文集、PDF 与 EPUB。正文、文件列表、目录与书签协同显示，阅读位置按文档自动同步。</p>
+                  <ul>
+                    <li><svg aria-hidden="true"><use href="#icon-check" /></svg>表格、代码、公式与 Mermaid 图表渲染</li>
+                    <li><svg aria-hidden="true"><use href="#icon-check" /></svg>目录跳转、PDF 页码与 EPUB 章节导航</li>
+                    <li><svg aria-hidden="true"><use href="#icon-check" /></svg>跨次阅读的位置恢复与书签笔记</li>
+                  </ul>
+                  <div style="display:flex;gap:1.1rem;flex-wrap:wrap;align-items:center">
+                    <a class="feature-guide" href="./demo/#reader">在沙盒中体验 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+                    <a class="feature-guide" href="./manual/#reader">阅境轩使用指南 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+                  </div>
                 </div>
-                <div class="demo-view demo-reading" data-demo-view="1 2 3" hidden>
-                  <div class="demo-view-heading"><span>缓存策略学习手册</span><button class="demo-icon-button" type="button" data-demo-go="0" aria-label="返回演示书架" disabled><svg aria-hidden="true"><use href="#icon-folder" /></svg></button></div>
-                  <div class="demo-reader-layout">
-                    <nav class="demo-file-list" aria-label="示例文档"><span>文档列表</span><button type="button" data-demo-go="1" disabled>01 · 基础概念</button><button type="button" data-demo-go="2" disabled>02 · 缓存策略</button></nav>
-                    <div class="demo-document">
-                      <div data-demo-view="1"><small>01 / 基础概念</small><h4>缓存与命中率</h4><p>缓存将高频读取的数据保存在更快的存储层，以减少重复访问的成本。</p><blockquote>命中率需要结合请求分布、容量与失效机制共同评估。</blockquote><button class="demo-action" type="button" data-demo-go="2" disabled>定位缓存策略章节 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></button></div>
-                      <div data-demo-view="2 3" hidden><small>02 / 缓存策略</small><h4>淘汰策略的适用场景</h4><p>不同策略对访问频次和最近访问时间采用不同的权重。</p><table class="demo-data-table"><thead><tr><th>策略</th><th>主要依据</th></tr></thead><tbody><tr><td>LRU</td><td>最近访问时间</td></tr><tr><td>LFU</td><td>访问频次</td></tr></tbody></table></div>
+                <div class="demo-viewport" data-demo-viewport>
+                  <div class="demo-window-head"><span><svg aria-hidden="true"><use href="#icon-book" /></svg>阅境轩</span><small>示例数据</small></div>
+                  <div class="demo-view demo-library" data-demo-view="0">
+                    <div class="demo-view-heading"><span>我的书架</span><small>3 本书</small></div>
+                    <div class="demo-books">
+                      <button class="demo-book" type="button" data-demo-go="1" disabled><span class="demo-cover"><small>MARKDOWN</small><b>缓存策略<br />学习手册</b><span>42% 已读</span></span><strong>缓存策略学习手册</strong><small>Markdown · 3 篇文档</small></button>
+                      <div class="demo-book"><span class="demo-cover green"><small>EPUB</small><b>研究方法<br />与实践</b><span>68% 已读</span></span><strong>研究方法与实践</strong><small>EPUB 电子书</small></div>
+                      <div class="demo-book"><span class="demo-cover orange"><small>PDF</small><b>系统设计<br />参考资料</b><span>12 / 180</span></span><strong>系统设计参考资料</strong><small>PDF 文档</small></div>
+                    </div>
+                    <p class="demo-hint">选择第一本书，进入阅读示例。</p>
+                  </div>
+                  <div class="demo-view demo-reading" data-demo-view="1 2 3" hidden>
+                    <div class="demo-view-heading"><span>缓存策略学习手册</span><button class="demo-icon-button" type="button" data-demo-go="0" aria-label="返回演示书架" disabled><svg aria-hidden="true"><use href="#icon-folder" /></svg></button></div>
+                    <div class="demo-reader-layout">
+                      <nav class="demo-file-list" aria-label="示例文档"><span>文档列表</span><button type="button" data-demo-go="1" disabled>01 · 基础概念</button><button type="button" data-demo-go="2" disabled>02 · 缓存策略</button></nav>
+                      <div class="demo-document">
+                        <div data-demo-view="1"><small>01 / 基础概念</small><h4>缓存与命中率</h4><p>缓存将高频读取的数据保存在更快的存储层，以减少重复访问的成本。</p><blockquote>命中率需要结合请求分布、容量与失效机制共同评估。</blockquote><button class="demo-action" type="button" data-demo-go="2" disabled>定位缓存策略章节 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></button></div>
+                        <div data-demo-view="2 3" hidden><small>02 / 缓存策略</small><h4>淘汰策略的适用场景</h4><p>不同策略对访问频次和最近访问时间采用不同的权重。</p><table class="demo-data-table"><thead><tr><th>策略</th><th>主要依据</th></tr></thead><tbody><tr><td>LRU</td><td>最近访问时间</td></tr><tr><td>LFU</td><td>访问频次</td></tr></tbody></table></div>
+                      </div>
+                    </div>
+                    <div class="demo-reading-footer"><span data-demo-view="1 2">阅读进度</span><span class="demo-success" data-demo-view="3" hidden>✓ 已恢复上次位置</span><b data-demo-reading-percent>42%</b></div>
+                    <div class="demo-meter"><i data-demo-reading-progress></i></div>
+                  </div>
+                </div>
+              </article>
+
+              <article class="showcase-panel" id="tour-timeline" role="tabpanel" aria-labelledby="tour-tab-timeline" data-feature-panel="timeline" hidden>
+                <div class="showcase-copy">
+                  <span class="panel-number">02 / 时光机</span>
+                  <h3>以时间组织记录，以标签连接内容。</h3>
+                  <p>记录文字、截图与照片，保留清晰的时间上下文。通过日期、关键词和标签回顾内容，并持续编辑与维护已有小记。</p>
+                  <ul>
+                    <li><svg aria-hidden="true"><use href="#icon-check" /></svg>Markdown 与单条最多 9 图记录</li>
+                    <li><svg aria-hidden="true"><use href="#icon-check" /></svg>原图查看与有界 LRU 缓存</li>
+                    <li><svg aria-hidden="true"><use href="#icon-check" /></svg>编辑、删除与自动孤图清理</li>
+                  </ul>
+                  <div style="display:flex;gap:1.1rem;flex-wrap:wrap;align-items:center">
+                    <a class="feature-guide" href="./demo/#timeline">在沙盒中体验 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+                    <a class="feature-guide" href="./manual/#timeline">时光机使用指南 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+                  </div>
+                </div>
+                <div class="demo-viewport" data-demo-viewport>
+                  <div class="demo-window-head"><span><svg aria-hidden="true"><use href="#icon-clock" /></svg>时光机</span><small>示例数据</small></div>
+                  <div class="demo-view" data-demo-view="0">
+                    <div class="demo-view-heading"><span>编辑小记</span><small>Markdown</small></div>
+                    <div class="demo-editor"><p>缓存策略不能只比较命中率，还需要记录请求分布、容量限制与失效成本。</p><span class="demo-tag">#阅读</span><div class="demo-attachment"><svg aria-hidden="true"><use href="#icon-folder" /></svg><span>缓存策略草图.png<small>附图示例</small></span></div></div>
+                    <button class="demo-action" type="button" data-demo-go="1" disabled>发布小记 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></button>
+                  </div>
+                  <div class="demo-view" data-demo-view="1 2" hidden>
+                    <div class="demo-view-heading"><span>10 月 18 日</span><div class="demo-filter"><button type="button" data-demo-go="1" disabled>全部</button><button type="button" data-demo-go="2" disabled>#阅读</button></div></div>
+                    <article class="demo-memo"><div class="demo-memo-meta"><span>10:42</span><span class="demo-tag">#阅读</span></div><p>缓存策略不能只比较命中率，还需要记录请求分布、容量限制与失效成本。</p><div class="demo-sketch"><span>请求分布</span><i>→</i><span>策略评估</span><i>→</i><span>结果验证</span></div><small class="demo-success">✓ 已发布 · 示例记录</small></article>
+                    <article class="demo-memo secondary" data-demo-view="1" hidden><div class="demo-memo-meta"><span>09:15</span><span class="demo-tag">#计划</span></div><p>整理本周任务，确认研究报告的交付范围。</p></article>
+                    <p class="demo-hint" data-demo-view="2" hidden>当前筛选：#阅读 · 1 条小记</p>
+                  </div>
+                </div>
+              </article>
+
+              <article class="showcase-panel" id="tour-tasks" role="tabpanel" aria-labelledby="tour-tab-tasks" data-feature-panel="tasks" hidden>
+                <div class="showcase-copy">
+                  <span class="panel-number">03 / 任务中枢</span>
+                  <h3>从目标拆解到进展追踪。</h3>
+                  <p>短期待办用于日常安排，长期任务支持多级拆解、节点进展与任务附件。任务列表和月历视图基于同一套 SQLite 数据。</p>
+                  <ul>
+                    <li><svg aria-hidden="true"><use href="#icon-check" /></svg>起止日期、重要程度与任务附件</li>
+                    <li><svg aria-hidden="true"><use href="#icon-check" /></svg>多级子任务与独立进展记录</li>
+                    <li><svg aria-hidden="true"><use href="#icon-check" /></svg>关闭说明、日历视图与归档历史</li>
+                  </ul>
+                  <div style="display:flex;gap:1.1rem;flex-wrap:wrap;align-items:center">
+                    <a class="feature-guide" href="./demo/#tasks">在沙盒中体验 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+                    <a class="feature-guide" href="./manual/#tasks">任务中枢使用指南 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+                  </div>
+                </div>
+                <div class="demo-viewport" data-demo-viewport>
+                  <div class="demo-window-head"><span><svg aria-hidden="true"><use href="#icon-task" /></svg>任务中枢</span><small>示例数据</small></div>
+                  <div class="demo-view" data-demo-view="0 1 2">
+                    <div class="demo-view-heading"><span>缓存策略学习计划</span><b data-demo-task-percent>33%</b></div>
+                    <div class="demo-meter"><i data-demo-task-progress></i></div>
+                    <div class="demo-task-meta"><span>长期任务</span><span>重要</span><span>10.18 — 10.22</span></div>
+                    <div class="demo-project-brief" data-demo-view="0"><h4>任务目标</h4><p>完成基础概念阅读、整理策略对比，并记录适用场景与边界。</p><button class="demo-action" type="button" data-demo-go="1" disabled>查看任务拆解 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></button></div>
+                    <div class="demo-task-tree" data-demo-view="1 2" hidden>
+                      <div><i class="done">✓</i><span><b>阅读基础章节</b><small>已完成</small></span></div>
+                      <div><i class="demo-task-check">2</i><span><b>整理策略对比</b><small data-demo-view="1">进行中</small><small class="demo-success" data-demo-view="2" hidden>已完成</small></span><button class="demo-icon-button" type="button" data-demo-go="2" aria-label="查看进展记录示例" disabled><svg aria-hidden="true"><use href="#icon-check" /></svg></button></div>
+                      <div class="nested"><i>3</i><span><b>补充适用场景</b><small>待开始 · 对比任务的子任务</small></span></div>
+                    </div>
+                    <div class="demo-progress-note" data-demo-view="2" hidden><small>进展记录 · 14:30</small><p>已完成 LRU / LFU 对比，下一步核对容量与负载条件。</p></div>
+                  </div>
+                  <div class="demo-view" data-demo-view="3" hidden>
+                    <div class="demo-view-heading"><span>10 月 · 日历视图</span><small>任务日程</small></div>
+                    <div class="demo-calendar"><div><small>周日</small><b>18</b></div><div class="selected"><small>周一</small><b>19</b></div><div><small>周二</small><b>20</b></div><div><small>周三</small><b>21</b></div><div><small>周四</small><b>22</b></div><p>缓存策略学习计划 · 10.18 — 10.22</p></div>
+                    <div class="demo-progress-note"><small>选中日的任务明细</small><h4>缓存策略学习计划</h4><p>顶层任务显示日程，展开后查看子任务。</p><button class="demo-action" type="button" data-demo-go="1" disabled>展开任务拆解 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></button></div>
+                  </div>
+                </div>
+              </article>
+
+              <article class="showcase-panel" id="tour-knowledge" role="tabpanel" aria-labelledby="tour-tab-knowledge" data-feature-panel="knowledge" hidden>
+                <div class="showcase-copy">
+                  <span class="panel-number">04 / 书籍 Wiki</span>
+                  <h3>从主题知识到有据可查的研究。</h3>
+                  <p>在原生 dsh 中借助 5 大内置 Skills 编写主题草稿、开展问答研究与体检，经人工审核发布正式 Wiki。以下为固定流程示意，非官方 dsh 界面截图。</p>
+                  <ul>
+                    <li><svg aria-hidden="true"><use href="#icon-check" /></svg>来源同步、跨章节编译与批量审核</li>
+                    <li><svg aria-hidden="true"><use href="#icon-check" /></svg>原生多轮问答、来源定位与一键沉淀</li>
+                    <li><svg aria-hidden="true"><use href="#icon-check" /></svg>深度研究报告、Wiki 体检与原生 PPTX</li>
+                  </ul>
+                  <div style="display:flex;gap:1.1rem;flex-wrap:wrap;align-items:center">
+                    <a class="feature-guide" href="./demo/#knowledge">在沙盒中体验 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+                    <a class="feature-guide" href="./manual/#wiki">书籍 Wiki 使用指南 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+                  </div>
+                </div>
+                <div class="demo-viewport" data-demo-viewport>
+                  <div class="demo-window-head"><span><svg aria-hidden="true"><use href="#icon-wiki" /></svg>书籍 Wiki</span><small>示例数据 · 无模型调用</small></div>
+                  <div class="demo-view" data-demo-view="0">
+                    <div class="demo-view-heading"><span>缓存策略学习手册</span><span class="demo-success">来源已同步</span></div>
+                    <div class="demo-source-files">
+                      <div><svg aria-hidden="true"><use href="#icon-book" /></svg><span>01-基础概念.md</span></div>
+                      <div><svg aria-hidden="true"><use href="#icon-book" /></svg><span>02-缓存策略.md</span></div>
+                      <div><svg aria-hidden="true"><use href="#icon-book" /></svg><span>03-评估方法.md</span></div>
+                    </div>
+                    <p>同步建立来源索引与大纲；在原生 dsh 中借助 skerry-ingest 整理跨章节主题草稿。</p>
+                    <button class="demo-action" type="button" data-demo-go="1" disabled>查看知识编译示例 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></button>
+                  </div>
+                  <div class="demo-view" data-demo-view="1">
+                    <div class="demo-view-heading"><span>dsh 工作区草稿包</span><small>跨章节归并</small></div>
+                    <div class="demo-topic-flow"><span>章节原文</span><svg aria-hidden="true"><use href="#icon-arrow" /></svg><span>主题知识 + 关系链接</span></div>
+                    <div class="demo-topic-list">
+                      <div><b>缓存命中率</b><span>定义 · 影响因素 · 引用</span></div>
+                      <div><b>淘汰策略对比</b><span>适用条件 · 成本 · 关联主题</span></div>
+                      <div><b>缓存评估方法</b><span>负载条件 · 测量边界</span></div>
+                    </div>
+                    <small>草稿 JSON 支持单页或批量导入，经版本与引用校验后再人工审核发布。</small>
+                    <button class="demo-action" type="button" data-demo-go="2" disabled>查看审核示例 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></button>
+                  </div>
+                  <div class="demo-view" data-demo-view="2">
+                    <div class="demo-view-heading"><span>审核知识候选</span><span class="demo-tag">待审核</span></div>
+                    <div class="demo-review-card">
+                      <small>新增主题</small>
+                      <h4>淘汰策略对比</h4>
+                      <p>比较 LRU 与 LFU 的判断依据、适用条件和边界，保留对原文摘录的版本化引用与主题间链接。</p>
+                      <div class="demo-review-evidence"><svg aria-hidden="true"><use href="#icon-shield" /></svg><span>引用依据：02-缓存策略.md<br />正式发布前核对正文、链接与来源。</span></div>
+                    </div>
+                    <button class="demo-action" type="button" data-demo-go="3" disabled>批准并进入问答示例 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></button>
+                  </div>
+                  <div class="demo-view demo-chat" data-demo-view="3 4" hidden>
+                    <div class="demo-view-heading"><span>原生 dsh 会话示意</span><small>知识 MCP 来源定位</small></div>
+                    <p class="demo-question">哪些因素会影响缓存命中率？</p>
+                    <div class="demo-answer">
+                      <small>回答示例 · 支持一键沉淀为 Wiki 草稿</small>
+                      <h4>结合工作负载评估</h4>
+                      <p>命中率主要受请求分布、缓存容量与淘汰策略影响。比较策略时，应同时保留负载条件与失效成本。</p>
+                      <button class="demo-citation" type="button" data-demo-go="4" disabled>[S1] 缓存策略</button>
+                    </div>
+                    <div class="demo-evidence" data-demo-view="4" hidden>
+                      <div class="demo-view-heading"><span>来源预览 · S1</span><button class="demo-icon-button" type="button" data-demo-go="3" aria-label="关闭来源预览示例" disabled>×</button></div>
+                      <small>02-缓存策略.md · 第 12–18 行 · 示例片段</small>
+                      <blockquote>命中率的比较应采用相同请求分布与容量限制，并说明淘汰策略及失效成本。</blockquote>
+                      <p>知识 MCP 返回来源版本与精确位置，用于核对结论。</p>
                     </div>
                   </div>
-                  <div class="demo-reading-footer"><span data-demo-view="1 2">阅读进度</span><span class="demo-success" data-demo-view="3" hidden>✓ 已恢复上次位置</span><b data-demo-reading-percent>42%</b></div><div class="demo-meter"><i data-demo-reading-progress></i></div>
+                  <div class="demo-view" data-demo-view="5" hidden>
+                    <div class="demo-view-heading"><span>研究与演示交付</span><span class="demo-success">成果示例</span></div>
+                    <div class="demo-research-stages"><span>原生 dsh 会话</span><i>→</i><span>知识 MCP / Skills</span><i>→</i><span>工作区报告与 PPTX</span></div>
+                    <article class="demo-artifact"><span>MD</span><div><b>缓存策略研究报告</b><small>STORM 多视角取证与论点-证据矩阵</small></div></article>
+                    <article class="demo-artifact"><span>PPTX</span><div><b>缓存策略研究.pptx</b><small>零依赖 OOXML 原生可编辑演示文稿</small></div></article>
+                    <p class="demo-hint">此处仅演示产物形态；真实研究在原生 dsh 中进行，结果以会话与工作区文件为准。</p>
+                    <a class="feature-guide" href="./manual/#wiki-research">研究与下载操作指南 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+                  </div>
                 </div>
-              </div>
-            </article>
-            <article class="showcase-panel" id="tour-timeline" role="tabpanel" aria-labelledby="tour-tab-timeline" data-feature-panel="timeline" hidden>
-              <div class="showcase-copy"><span class="panel-number">02 / 时光机</span><h3>以时间组织记录，以标签连接内容。</h3><p>记录文字、截图与照片，保留清晰的时间上下文。通过日期、关键词和标签回顾内容，并持续维护已有小记。</p><ul><li><svg aria-hidden="true"><use href="#icon-check" /></svg>Markdown 与多图记录</li><li><svg aria-hidden="true"><use href="#icon-check" /></svg>原图查看与受限缓存</li><li><svg aria-hidden="true"><use href="#icon-check" /></svg>编辑、删除与附件清理</li></ul><a class="feature-guide" href="./manual/#timeline">时光机使用指南 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a></div>
-              <div class="demo-viewport" data-demo-viewport>
-                <div class="demo-window-head"><span><svg aria-hidden="true"><use href="#icon-clock" /></svg>时光机</span><small>示例数据</small></div>
-                <div class="demo-view" data-demo-view="0">
-                  <div class="demo-view-heading"><span>编辑小记</span><small>Markdown</small></div>
-                  <div class="demo-editor"><p>缓存策略不能只比较命中率，还需要记录请求分布、容量限制与失效成本。</p><span class="demo-tag">#阅读</span><div class="demo-attachment"><svg aria-hidden="true"><use href="#icon-folder" /></svg><span>缓存策略草图.png<small>附图示例</small></span></div></div>
-                  <button class="demo-action" type="button" data-demo-go="1" disabled>发布小记 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></button>
-                </div>
-                <div class="demo-view" data-demo-view="1 2" hidden>
-                  <div class="demo-view-heading"><span>10 月 18 日</span><div class="demo-filter"><button type="button" data-demo-go="1" disabled>全部</button><button type="button" data-demo-go="2" disabled>#阅读</button></div></div>
-                  <article class="demo-memo"><div class="demo-memo-meta"><span>10:42</span><span class="demo-tag">#阅读</span></div><p>缓存策略不能只比较命中率，还需要记录请求分布、容量限制与失效成本。</p><div class="demo-sketch"><span>请求分布</span><i>→</i><span>策略评估</span><i>→</i><span>结果验证</span></div><small class="demo-success">✓ 已发布 · 示例记录</small></article>
-                  <article class="demo-memo secondary" data-demo-view="1" hidden><div class="demo-memo-meta"><span>09:15</span><span class="demo-tag">#计划</span></div><p>整理本周任务，确认研究报告的交付范围。</p></article>
-                  <p class="demo-hint" data-demo-view="2" hidden>当前筛选：#阅读 · 1 条小记</p>
-                </div>
-              </div>
-            </article>
-            <article class="showcase-panel" id="tour-tasks" role="tabpanel" aria-labelledby="tour-tab-tasks" data-feature-panel="tasks" hidden>
-              <div class="showcase-copy"><span class="panel-number">03 / 任务中枢</span><h3>从目标拆解到进展追踪。</h3><p>短期待办用于日常安排，长期任务支持多级拆解。任务信息、进展记录和日历日程基于同一套任务数据。</p><ul><li><svg aria-hidden="true"><use href="#icon-check" /></svg>起止日期与重要程度</li><li><svg aria-hidden="true"><use href="#icon-check" /></svg>多级子任务与独立进展</li><li><svg aria-hidden="true"><use href="#icon-check" /></svg>关闭说明与归档历史</li></ul><a class="feature-guide" href="./manual/#tasks">任务中枢使用指南 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a></div>
-              <div class="demo-viewport" data-demo-viewport>
-                <div class="demo-window-head"><span><svg aria-hidden="true"><use href="#icon-task" /></svg>任务中枢</span><small>示例数据</small></div>
-                <div class="demo-view" data-demo-view="0 1 2">
-                  <div class="demo-view-heading"><span>缓存策略学习计划</span><b data-demo-task-percent>33%</b></div><div class="demo-meter"><i data-demo-task-progress></i></div><div class="demo-task-meta"><span>长期任务</span><span>重要</span><span>10.18 — 10.22</span></div>
-                  <div class="demo-project-brief" data-demo-view="0"><h4>任务目标</h4><p>完成基础概念阅读、整理策略对比，并记录适用场景与边界。</p><button class="demo-action" type="button" data-demo-go="1" disabled>查看任务拆解 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></button></div>
-                  <div class="demo-task-tree" data-demo-view="1 2" hidden><div><i class="done">✓</i><span><b>阅读基础章节</b><small>已完成</small></span></div><div><i class="demo-task-check">2</i><span><b>整理策略对比</b><small data-demo-view="1">进行中</small><small class="demo-success" data-demo-view="2" hidden>已完成</small></span><button class="demo-icon-button" type="button" data-demo-go="2" aria-label="查看进展记录示例" disabled><svg aria-hidden="true"><use href="#icon-check" /></svg></button></div><div class="nested"><i>3</i><span><b>补充适用场景</b><small>待开始 · 对比任务的子任务</small></span></div></div>
-                  <div class="demo-progress-note" data-demo-view="2" hidden><small>进展记录 · 14:30</small><p>已完成 LRU / LFU 对比，下一步核对容量与负载条件。</p></div>
-                </div>
-                <div class="demo-view" data-demo-view="3" hidden><div class="demo-view-heading"><span>10 月 · 日历视图</span><small>任务日程</small></div><div class="demo-calendar"><div><small>周日</small><b>18</b></div><div class="selected"><small>周一</small><b>19</b></div><div><small>周二</small><b>20</b></div><div><small>周三</small><b>21</b></div><div><small>周四</small><b>22</b></div><p>缓存策略学习计划 · 10.18 — 10.22</p></div><div class="demo-progress-note"><small>选中日的任务明细</small><h4>缓存策略学习计划</h4><p>顶层任务显示日程，展开后查看子任务。</p><button class="demo-action" type="button" data-demo-go="1" disabled>展开任务拆解 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></button></div></div>
-              </div>
-            </article>
-            <article class="showcase-panel" id="tour-knowledge" role="tabpanel" aria-labelledby="tour-tab-knowledge" data-feature-panel="knowledge" hidden>
-              <div class="showcase-copy"><span class="panel-number">04 / 书籍 Wiki</span><h3>从主题知识到有据可查的研究。</h3><p>在 dsh 中编写主题草稿，导入审核后形成正式 Wiki。知识 MCP 提供显式书籍范围、版本与来源定位。以下是固定流程示意，不是官方 dsh 界面截图。</p><ul><li><svg aria-hidden="true"><use href="#icon-check" /></svg>来源同步、主题编译与审核</li><li><svg aria-hidden="true"><use href="#icon-check" /></svg>原生多轮问答与知识来源定位</li><li><svg aria-hidden="true"><use href="#icon-check" /></svg>研究报告与 PPTX 交付</li></ul><a class="feature-guide" href="./manual/#wiki">书籍 Wiki 使用指南 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a></div>
-              <div class="demo-viewport" data-demo-viewport>
-                <div class="demo-window-head"><span><svg aria-hidden="true"><use href="#icon-wiki" /></svg>书籍 Wiki</span><small>示例数据 · 无模型调用</small></div>
-                <div class="demo-view" data-demo-view="0"><div class="demo-view-heading"><span>缓存策略学习手册</span><span class="demo-success">来源已同步</span></div><div class="demo-source-files"><div><svg aria-hidden="true"><use href="#icon-book" /></svg><span>01-基础概念.md</span></div><div><svg aria-hidden="true"><use href="#icon-book" /></svg><span>02-缓存策略.md</span></div><div><svg aria-hidden="true"><use href="#icon-book" /></svg><span>03-评估方法.md</span></div></div><p>同步建立来源索引；在原生 dsh 中整理跨章节主题草稿。</p><button class="demo-action" type="button" data-demo-go="1" disabled>查看知识编译示例 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></button></div>
-                <div class="demo-view" data-demo-view="1"><div class="demo-view-heading"><span>dsh 工作区草稿</span><small>跨章节归并</small></div><div class="demo-topic-flow"><span>章节原文</span><svg aria-hidden="true"><use href="#icon-arrow" /></svg><span>主题知识</span></div><div class="demo-topic-list"><div><b>缓存命中率</b><span>定义 · 影响因素 · 引用</span></div><div><b>淘汰策略对比</b><span>适用条件 · 成本 · 关系</span></div><div><b>缓存评估方法</b><span>负载条件 · 测量边界</span></div></div><small>JSON 草稿需由用户显式导入，校验后再审核发布。</small><button class="demo-action" type="button" data-demo-go="2" disabled>查看审核示例 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></button></div>
-                <div class="demo-view" data-demo-view="2"><div class="demo-view-heading"><span>审核知识候选</span><span class="demo-tag">待审核</span></div><div class="demo-review-card"><small>新增主题</small><h4>淘汰策略对比</h4><p>比较 LRU 与 LFU 的判断依据、适用条件和边界；保留对原文的引用。</p><div class="demo-review-evidence"><svg aria-hidden="true"><use href="#icon-shield" /></svg><span>引用依据：02-缓存策略.md<br />正式应用前核对正文与来源。</span></div></div><button class="demo-action" type="button" data-demo-go="3" disabled>批准并进入问答示例 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></button></div>
-                <div class="demo-view demo-chat" data-demo-view="3 4" hidden><div class="demo-view-heading"><span>原生 dsh 会话示意</span><small>知识 MCP 来源定位</small></div><p class="demo-question">哪些因素会影响缓存命中率？</p><div class="demo-answer"><small>回答示例</small><h4>结合工作负载评估</h4><p>命中率主要受请求分布、缓存容量与淘汰策略影响。比较策略时，应同时保留负载条件与失效成本。</p><button class="demo-citation" type="button" data-demo-go="4" disabled>[S1] 缓存策略</button></div><div class="demo-evidence" data-demo-view="4" hidden><div class="demo-view-heading"><span>来源预览 · S1</span><button class="demo-icon-button" type="button" data-demo-go="3" aria-label="关闭来源预览示例" disabled>×</button></div><small>02-缓存策略.md · 第 12–18 行 · 示例片段</small><blockquote>命中率的比较应采用相同请求分布与容量限制，并说明淘汰策略及失效成本。</blockquote><p>知识 MCP 返回来源版本与位置；示例片段用于核对结论。</p></div></div>
-                <div class="demo-view" data-demo-view="5" hidden><div class="demo-view-heading"><span>研究交付</span><span class="demo-success">成果示例</span></div><div class="demo-research-stages"><span>原生 dsh 会话</span><i>→</i><span>知识 MCP / 工具</span><i>→</i><span>所选工作区文件</span></div><article class="demo-artifact"><span>MD</span><div><b>缓存策略研究报告</b><small>比较策略、适用条件与证据</small></div></article><article class="demo-artifact"><span>PPTX</span><div><b>缓存策略研究.pptx</b><small>研究报告转为演示文稿</small></div></article><p class="demo-hint">此处仅演示产物形态；真实研究在原生 dsh 中进行，步骤、工具与生成结果以会话为准。</p><a class="feature-guide" href="./manual/#wiki-research">研究与下载操作指南 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a></div>
-              </div>
-            </article>
+              </article>
             </div>
             <!-- tour:end -->
           </div>
@@ -276,26 +523,38 @@
 
       <section class="section-shell intro-section" id="product">
         <div class="section-heading narrow" data-reveal>
-          <span class="section-label">产品特点</span>
+          <span class="section-label">设计原则</span>
           <h2>独立基础能力，按需启用智能工作流。</h2>
-          <p>基础功能不依赖模型服务，原始文档无需迁移。知识编译、问答与研究在原生 dsh 会话中使用自行配置的模型供应商。</p>
+          <p>基础功能不依赖模型服务，原始文档无需迁移。知识编译、问答、体检与研究在原生 dsh 会话中使用自行配置的模型供应商。</p>
         </div>
         <div class="principle-grid" data-reveal-group>
           <article class="principle-card featured" data-reveal>
             <div class="principle-visual local-visual">
-              <div class="vault-node"><svg><use href="#icon-folder" /></svg><span>本地资料</span></div>
+              <div class="vault-node"><svg aria-hidden="true"><use href="#icon-folder" /></svg><span>本地资料</span><small>原文只读</small></div>
               <div class="connection-lines"><i></i><i></i><i></i></div>
-              <div class="capability-nodes"><span>阅读</span><span>任务</span><span>Wiki</span></div>
+              <div class="capability-nodes"><span>阅境轩</span><span>任务与小记</span><span>独立 Wiki</span></div>
             </div>
-            <div><span class="card-index">01</span><h3>原始资料保持独立</h3><p>通过本地文件夹或 PDF 路径读取内容，不迁移、不改写原文。手机界面访问同一台电脑运行的服务。</p></div>
+            <div>
+              <span class="card-index">01</span>
+              <h3>原始资料保持独立</h3>
+              <p>直接读取本机文件夹、PDF 与 EPUB 路径，不迁移、不改写原文。手机界面访问同一台电脑运行的本地服务。</p>
+            </div>
           </article>
           <article class="principle-card" data-reveal>
-            <div class="mini-icon"><svg><use href="#icon-spark" /></svg></div>
-            <span class="card-index">02</span><h3>基础功能独立运行</h3><p>阅境轩、时光机与任务中枢无需模型密钥。智能功能按需接入模型供应商，调用费用以供应商账单为准。</p>
+            <div class="mini-icon"><svg aria-hidden="true"><use href="#icon-spark" /></svg></div>
+            <div>
+              <span class="card-index">02</span>
+              <h3>基础功能独立运行</h3>
+              <p>阅境轩、时光机、任务中枢与代码仓无需模型密钥。智能功能按需接入模型供应商，调用费用以供应商账单为准。</p>
+            </div>
           </article>
           <article class="principle-card" data-reveal>
-            <div class="mini-icon"><svg><use href="#icon-code" /></svg></div>
-            <span class="card-index">03</span><h3>可追溯回答与审核机制</h3><p>知识 MCP 提供版本与来源定位，dsh 生成知识草稿后由用户显式导入和审核发布。模型结论仍需结合原文核验。</p>
+            <div class="mini-icon"><svg aria-hidden="true"><use href="#icon-code" /></svg></div>
+            <div>
+              <span class="card-index">03</span>
+              <h3>可追溯回答与审核机制</h3>
+              <p>知识 MCP 提供版本与来源定位，dsh 生成草稿后由用户显式导入和审核发布；配套确定性校验脚本辅助核验，模型结论仍需结合原文确认。</p>
+            </div>
           </article>
         </div>
       </section>
@@ -303,27 +562,58 @@
       <section class="workflow-section" id="workflow">
         <div class="section-shell">
           <div class="section-heading split" data-reveal>
-            <div><span class="section-label">书籍 Wiki 工作流</span><h2>从原始资料到可追溯的研究成果。</h2></div>
-            <p>阅读、同步、编译、审核、问答与研究构成书籍知识工作流。小记和个人任务独立管理，不会自动转换为 Wiki 知识或研究任务。</p>
+            <div>
+              <span class="section-label">书籍 Wiki 工作流</span>
+              <h2>从原始资料到可追溯的研究成果。</h2>
+            </div>
+            <p>阅读、同步、编译审核、问答体检与研究交付构成闭环书籍知识工作流。小记与个人任务独立管理，不会自动转换为 Wiki 知识。</p>
           </div>
           <div class="workflow-track" data-reveal-group>
-            <article data-reveal><span>01</span><div class="workflow-icon"><svg><use href="#icon-book" /></svg></div><h3>加入书架</h3><p>选择 Markdown 文件夹并阅读</p></article>
-            <article data-reveal><span>02</span><div class="workflow-icon"><svg><use href="#icon-folder" /></svg></div><h3>同步来源</h3><p>为这本书建立独立知识库</p></article>
-            <article data-reveal><span>03</span><div class="workflow-icon"><svg><use href="#icon-wiki" /></svg></div><h3>编译并审核</h3><p>检查 AI 整理出的主题与引用</p></article>
-            <article data-reveal><span>04</span><div class="workflow-icon"><svg><use href="#icon-search" /></svg></div><h3>连续提问</h3><p>比较概念，点击引用核对依据</p></article>
-            <article data-reveal><span>05</span><div class="workflow-icon"><svg><use href="#icon-task" /></svg></div><h3>生成成果</h3><p>得到研究报告或可下载 PPTX</p></article>
+            <article data-reveal>
+              <div class="workflow-step-head"><span class="step-num">01</span><div class="workflow-icon"><svg aria-hidden="true"><use href="#icon-book" /></svg></div></div>
+              <h3>加入书架</h3>
+              <p>登记本地 Markdown 文件夹、PDF 或 EPUB 并开始阅读</p>
+            </article>
+            <article data-reveal>
+              <div class="workflow-step-head"><span class="step-num">02</span><div class="workflow-icon"><svg aria-hidden="true"><use href="#icon-folder" /></svg></div></div>
+              <h3>同步来源</h3>
+              <p>为 Markdown 书籍建立独立知识库与 FTS5 原文索引</p>
+            </article>
+            <article data-reveal>
+              <div class="workflow-step-head"><span class="step-num">03</span><div class="workflow-icon"><svg aria-hidden="true"><use href="#icon-wiki" /></svg></div></div>
+              <h3>编译并审核</h3>
+              <p>通过 skerry-ingest 批量打包草稿，核对引用后发布</p>
+            </article>
+            <article data-reveal>
+              <div class="workflow-step-head"><span class="step-num">04</span><div class="workflow-icon"><svg aria-hidden="true"><use href="#icon-search" /></svg></div></div>
+              <h3>问答与体检</h3>
+              <p>连续追问、沉淀高价值结论，并用 skerry-lint 定期体检</p>
+            </article>
+            <article data-reveal>
+              <div class="workflow-step-head"><span class="step-num">05</span><div class="workflow-icon"><svg aria-hidden="true"><use href="#icon-task" /></svg></div></div>
+              <h3>生成成果</h3>
+              <p>输出带证据矩阵的研究报告或原生可编辑 PPTX</p>
+            </article>
+          </div>
+          <div class="workflow-arch-cta" data-reveal>
+            <p><strong>想深入了解底层协议与 5 大内置 Skills？</strong> 查看只读知识 MCP、草稿校验与原生 dsh 分工说明。</p>
+            <a class="button button-secondary" href="./llm-wiki/">阅读 LLM Wiki 架构 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
           </div>
         </div>
       </section>
 
       <section class="section-shell quick-start-section" id="quick-start">
-        <div class="section-heading centered" data-reveal><span class="section-label">安装与配置</span><h2>支持 macOS 与 Windows 源码安装。</h2><p>使用手册提供各平台构建、启动与配置步骤。应用在本地运行，通过浏览器访问；官网演示不提供在线工作台服务。</p></div>
+        <div class="section-heading centered" data-reveal>
+          <span class="section-label">安装与配置</span>
+          <h2>支持 macOS 与 Windows 源码安装。</h2>
+          <p>使用手册提供各平台构建、启动与配置步骤。应用在本地运行，通过浏览器访问；官网仅提供静态演示，不提供在线工作台服务。</p>
+        </div>
         <div class="install-gateways" data-reveal-group>
           <a href="./manual/#install-macos" data-reveal><strong>macOS · Apple Silicon</strong><span>arm64 原生构建与启动</span><svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
           <a href="./manual/#install-macos" data-reveal><strong>macOS · Intel</strong><span>x86_64 原生构建与启动</span><svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
           <a href="./manual/#install-windows" data-reveal><strong>Windows 10 / 11</strong><span>x86_64 · PowerShell / MSVC</span><svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
         </div>
-        <p class="installation-note">安装后可直接使用阅读、小记与个人任务。智能功能需按<a href="./manual/#wiki-setup">原生连接指南</a>接入 dsh，再在其原生设置中配置供应商。</p>
+        <p class="installation-note">安装后即可直接使用阅读、小记与个人任务。智能功能按<a href="./manual/#wiki-setup">原生连接指南</a>接入 dsh，并在其原生设置中配置模型供应商。</p>
       </section>
 
       <section class="guide-section" id="guide">
@@ -337,12 +627,12 @@
           <div class="gateway-copy">
             <span class="section-label">使用手册</span>
             <h2>完整的配置与操作路径。</h2>
-            <p>覆盖功能入口、操作步骤、数据存储与故障处理，并说明桌面和手机界面的使用差异。</p>
+            <p>覆盖功能入口、操作步骤、数据存储与故障处理，并清晰说明桌面和手机界面的使用方式。</p>
             <div class="gateway-chapters">
-              <a href="./manual/#reader"><span>01</span><div><strong>阅境轩</strong><small>阅读本地 Markdown 与 PDF</small></div><svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
-              <a href="./manual/#timeline"><span>02</span><div><strong>时光机</strong><small>记录与回看碎片想法</small></div><svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
-              <a href="./manual/#tasks"><span>03</span><div><strong>任务中枢</strong><small>管理待办与长期目标</small></div><svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
-              <a href="./manual/#wiki"><span>04</span><div><strong>书籍 Wiki</strong><small>建库、编译、审核与问答研究</small></div><svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+              <a href="./manual/#reader"><span>01</span><div><strong>阅境轩</strong><small>阅读本地 Markdown、PDF 与 EPUB，管理书签</small></div><svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+              <a href="./manual/#timeline"><span>02</span><div><strong>时光机</strong><small>记录与回看图文小记，管理图片缓存</small></div><svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+              <a href="./manual/#tasks"><span>03</span><div><strong>任务中枢</strong><small>管理短期待办、长期子任务、附件与日历</small></div><svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+              <a href="./manual/#wiki"><span>04</span><div><strong>书籍 Wiki</strong><small>建库、5 大 Skills、批量审核、问答与 PPTX</small></div><svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
             </div>
             <a class="button button-primary" href="./manual/">打开使用手册 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
             <p class="gateway-note">已按当前实现更新 · 4 个核心模块</p>
@@ -351,45 +641,88 @@
       </section>
 
       <section class="section-shell privacy-section" id="privacy">
-        <div class="section-heading centered" data-reveal><span class="section-label">本地与隐私</span><h2>本地存储，明确的数据边界。</h2><p>应用与数据库在本机运行，来源文件保留原始位置。官网仅展示固定示例，不连接本地数据；智能功能的必要上下文由所选模型供应商处理。</p></div>
+        <div class="section-heading centered" data-reveal>
+          <span class="section-label">本地与隐私</span>
+          <h2>本地存储，明确的数据边界。</h2>
+          <p>应用与数据库均在本机运行，来源文件保留原始位置。官网仅展示固定示例，不连接本地数据；智能功能的必要上下文由所选模型供应商处理。</p>
+        </div>
         <div class="architecture" data-reveal data-reveal-sequence>
-          <article><div class="architecture-icon browser-icon"><i></i><i></i><i></i></div><span>界面层</span><h3>浏览器</h3><p>访问本地 Web UI</p></article><i class="architecture-arrow">→</i>
-          <article><div class="architecture-icon"><svg><use href="#icon-terminal" /></svg></div><span>执行层</span><h3>Rust 引擎</h3><p>默认端口 9876</p></article><i class="architecture-arrow">→</i>
-          <article><div class="architecture-icon"><svg><use href="#icon-wiki" /></svg></div><span>知识层</span><h3>本地 SQLite</h3><p>实体、引用与审计</p></article><i class="architecture-arrow">→</i>
-          <article><div class="architecture-icon"><svg><use href="#icon-folder" /></svg></div><span>来源层</span><h3>本地资料</h3><p>Markdown 文集与 PDF</p></article>
+          <article><div class="architecture-icon browser-icon"><i></i><i></i><i></i></div><span>界面层</span><h3>浏览器</h3><p>访问本地 Web UI</p></article>
+          <i class="architecture-arrow" aria-hidden="true">→</i>
+          <article><div class="architecture-icon"><svg aria-hidden="true"><use href="#icon-terminal" /></svg></div><span>执行层</span><h3>Rust 引擎</h3><p>默认端口 9876</p></article>
+          <i class="architecture-arrow" aria-hidden="true">→</i>
+          <article><div class="architecture-icon"><svg aria-hidden="true"><use href="#icon-wiki" /></svg></div><span>知识层</span><h3>本地 SQLite</h3><p>实体、引用与索引</p></article>
+          <i class="architecture-arrow" aria-hidden="true">→</i>
+          <article><div class="architecture-icon"><svg aria-hidden="true"><use href="#icon-folder" /></svg></div><span>来源层</span><h3>本地资料</h3><p>Markdown、PDF 与 EPUB</p></article>
         </div>
         <div class="privacy-grid" data-reveal-group>
-          <article data-reveal><svg><use href="#icon-shield" /></svg><div><h3>本地数据管理</h3><p>原始资料保持原样；结构化知识、任务和运行审计集中保存在本机数据库中。</p></div></article>
-          <article data-reveal><svg><use href="#icon-terminal" /></svg><div><h3>本地服务边界清晰</h3><p>可绑定 <code>127.0.0.1</code> 仅供本机使用，也可以主动开启局域网访问。</p></div></article>
-          <article data-reveal><svg><use href="#icon-spark" /></svg><div><h3>模型调用与外部访问</h3><p>原生 dsh 的模型请求会将相关问题、上下文与证据发给所选供应商。Web、Shell 和文件访问由用户的原生工具配置与审批控制；知识 MCP 只限制知识范围。</p></div></article>
+          <article data-reveal><svg aria-hidden="true"><use href="#icon-shield" /></svg><div><h3>本地数据管理</h3><p>原始资料保持原样；结构化知识、书签、小记与任务集中保存在本机 SQLite 与受管附件目录中。</p></div></article>
+          <article data-reveal><svg aria-hidden="true"><use href="#icon-terminal" /></svg><div><h3>本地服务边界清晰</h3><p>默认绑定 <code>127.0.0.1</code> 仅供本机使用，也可按需在受信任局域网开启访问。</p></div></article>
+          <article data-reveal><svg aria-hidden="true"><use href="#icon-spark" /></svg><div><h3>模型调用与外部访问</h3><p>原生 dsh 的模型请求会将相关上下文与证据发给所选供应商。Web、Shell 和文件访问由用户的原生配置与审批控制；知识 MCP 仅为只读知识服务。</p></div></article>
         </div>
       </section>
 
       <section class="faq-section" id="faq">
         <div class="section-shell faq-layout">
-          <div class="faq-heading" data-reveal><span class="section-label">常见问题</span><h2>部署、数据与模型服务。</h2><p>了解运行条件与功能边界。其他问题可通过 GitHub Issues 反馈。</p><a class="text-link" href="https://github.com/TiercelChow/Skerry/issues" target="_blank" rel="noreferrer">前往 Issues <svg><use href="#icon-arrow" /></svg></a></div>
+          <div class="faq-heading" data-reveal>
+            <span class="section-label">常见问题</span>
+            <h2>部署、数据与模型服务。</h2>
+            <p>了解运行条件与功能边界。其他问题欢迎通过 GitHub Issues 反馈。</p>
+            <a class="text-link" href="https://github.com/TiercelChow/Skerry/issues" target="_blank" rel="noreferrer">前往 Issues <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+          </div>
           <div class="faq-list" data-reveal>
-            <details><summary>这个 GitHub Pages 页面可以直接使用 Skerry 吗？<svg><use href="#icon-chevron" /></svg></summary><p>不可以。这里是完全静态的产品介绍和使用指南，不会连接你的本地数据。实际应用需要在自己的电脑上启动 <code>skerry</code> 后访问本地地址。</p></details>
-            <details><summary>必须安装 Obsidian 才能使用吗？<svg><use href="#icon-chevron" /></svg></summary><p>不需要。阅境轩读取本地文件，小记、个人任务和 Wiki 使用本地 SQLite，时光机原图保存在应用数据目录。旧小记图片可安全复制迁入，不会修改旧库文件。</p></details>
-            <details><summary>任务数据保存在哪里？<svg><use href="#icon-chevron" /></svg></summary><p>任务中枢以本地 SQLite 为唯一权威存储；书架、小记和配置也保存在本机数据库中。时光机原图保存在数据库同级 <code>timeline/images/</code>，不再与外部笔记库双写。</p></details>
-            <details><summary>书籍知识库保存在哪里？<svg><use href="#icon-chevron" /></svg></summary><p>实体、来源片段、配置文档、研究报告、Skill 和 Agent 审计保存在 <code>~/.skerry/skerry.db</code>；PPTX 等二进制成果保存在同一应用数据目录的受管附件区。Book Wiki 只读取 Markdown 文集且不会改写原文，阅境轩中的 PDF 阅读数据保持独立。</p></details>
-            <details><summary>研究任务会访问哪些网站？<svg><use href="#icon-chevron" /></svg></summary><p>这取决于你在原生 dsh 中启用的 Web 工具和权限。Skerry 的知识 MCP 是只读知识服务，不控制完整 Agent 的外部访问；请在原生配置与审批中确认实际权限。</p></details>
-            <details><summary>如何进行局域网访问？<svg><use href="#icon-chevron" /></svg></summary><p>将 <code>server.host</code> 设为 <code>0.0.0.0</code> 后，同一受信任局域网设备可访问 <code>http://你的IP:9876</code>。若只希望本机使用，设为 <code>127.0.0.1</code>；不要将端口暴露到公网。</p></details>
-            <details><summary>必须使用 DeepSeek 模型吗？<svg><use href="#icon-chevron" /></svg></summary><p>不必。dsh 是原生执行器，支持的供应商与模型由其版本和预设决定。供应商和本地文件凭据在 dsh 原生设置中管理，具体接入见<a href="./manual/#wiki-setup">连接指南</a>。</p></details>
-            <details><summary>正式运行还需要 Node.js 吗？<svg><use href="#icon-chevron" /></svg></summary><p>阅境轩、时光机和任务中枢不需要。若由 Skerry 启动 dsh Web，则需要系统中存在 npm / npx；连接已有实例时使用对方的运行环境；前端仍已通过 <code>rust-embed</code> 嵌入 Rust 二进制。</p></details>
+            <details><summary>这个 GitHub Pages 页面可以直接使用 Skerry 吗？<svg aria-hidden="true"><use href="#icon-chevron" /></svg></summary><p>不可以。这里是完全静态的产品介绍和使用指南，不会连接你的本地数据。实际应用需要在自己的电脑上启动 <code>skerry</code> 后访问本地地址。</p></details>
+            <details><summary>必须安装 Obsidian 才能使用吗？<svg aria-hidden="true"><use href="#icon-chevron" /></svg></summary><p>不需要。阅境轩直接读取本地 Markdown、PDF 与 EPUB 文件，小记、个人任务和 Wiki 使用本地 SQLite，时光机原图保存在应用数据目录。旧小记图片可安全复制迁入，不会修改旧库文件。</p></details>
+            <details><summary>任务数据保存在哪里？<svg aria-hidden="true"><use href="#icon-chevron" /></svg></summary><p>任务中枢以本地 SQLite 为唯一权威存储，任务附件保存在受管目录；书架、书签与小记也保存在本机数据库中，不再与外部笔记库双写。</p></details>
+            <details><summary>书籍知识库保存在哪里？<svg aria-hidden="true"><use href="#icon-chevron" /></svg></summary><p>主题页、结构化链接、来源片段、配置文档与历史研究记录保存在 <code>~/.skerry/skerry.db</code>；文件式 Skills 位于 <code>~/.skerry/skills/</code>；新研究报告与 PPTX 保存在你选定的工作区目录。Book Wiki 只读取 Markdown 文件夹且不会改写原文，PDF 与 EPUB 阅读数据保持独立。</p></details>
+            <details><summary>研究任务会访问哪些网站？<svg aria-hidden="true"><use href="#icon-chevron" /></svg></summary><p>这取决于你在原生 dsh 中启用的 Web 工具和权限。Skerry 的知识 MCP 是只读知识服务，不控制完整 Agent 的外部访问；请在原生配置与审批中确认实际权限。</p></details>
+            <details><summary>如何进行局域网访问？<svg aria-hidden="true"><use href="#icon-chevron" /></svg></summary><p>将 <code>server.host</code> 设为 <code>0.0.0.0</code> 后，同一受信任局域网设备可访问 <code>http://你的IP:9876</code>。若只希望本机使用，设为 <code>127.0.0.1</code>；不要将端口暴露到公网。</p></details>
+            <details><summary>必须使用 DeepSeek 模型吗？<svg aria-hidden="true"><use href="#icon-chevron" /></svg></summary><p>不必。dsh 是原生执行器，支持的供应商与模型由其版本和预设决定。供应商和本地文件凭据在 dsh 原生设置中管理，具体接入见<a href="./manual/#wiki-setup">连接指南</a>。</p></details>
+            <details><summary>正式运行还需要 Node.js 或 Python 吗？<svg aria-hidden="true"><use href="#icon-chevron" /></svg></summary><p>阅境轩、时光机和任务中枢不需要，前端已通过 <code>rust-embed</code> 嵌入单个 Rust 二进制。若由 Skerry 启动 dsh Web 则需系统中存在 npm / npx；运行内置 Skills 中的确定性打包、体检与原生 PPTX 编译脚本时需 Python 3（零第三方依赖）。</p></details>
           </div>
         </div>
       </section>
 
       <section class="section-shell final-cta" data-reveal data-reveal-sequence>
-        <div class="cta-copy"><span class="section-label">快速入门</span><h2>建立本地工作台，<br />开启书籍知识工作流。</h2><p>从安装与基础功能开始，按需连接原生 dsh 进行编译、问答和研究。完整操作与架构说明分别提供独立指南。</p><div><a class="button button-primary" href="./manual/#start">查看使用手册 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a><a class="button button-secondary" href="./llm-wiki/">了解 Wiki 架构</a></div></div>
-        <div class="cta-mark" aria-hidden="true"><img class="brand-mark giant" src="./skerry-icon-512.png" alt="" width="32" height="32" /></div>
+        <div class="cta-copy">
+          <span class="section-label">快速入门</span>
+          <h2>建立本地工作台，<br />开启书籍知识工作流。</h2>
+          <p>从安装与基础阅读、小记、任务开始，按需连接原生 dsh 与 5 大内置 Skills 开展编译、问答、体检、研究与 PPTX 交付。</p>
+          <div class="cta-actions">
+            <a class="button button-primary" href="./manual/#start">查看使用手册 <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+            <a class="button button-secondary" href="./llm-wiki/">了解 Wiki 架构</a>
+          </div>
+        </div>
+        <div class="cta-mark" aria-hidden="true"><img class="brand-mark giant" src="./skerry-icon-512.png" alt="" width="120" height="120" /></div>
       </section>
     </main>
 
     <footer class="site-footer">
-      <div class="section-shell footer-inner"><div><a class="brand" href="#top"><img class="brand-mark small" src="./skerry-icon-64.png" alt="" width="32" height="32" /><span>Skerry</span></a><p>本地 Rust 知识引擎与个人知识工作台。</p></div><div class="footer-links"><div><span>项目</span><a href="https://github.com/TiercelChow/Skerry" target="_blank" rel="noreferrer">GitHub</a><a href="https://github.com/TiercelChow/Skerry#readme" target="_blank" rel="noreferrer">README</a><a href="https://github.com/TiercelChow/Skerry/issues" target="_blank" rel="noreferrer">Issues</a></div><div><span>页面</span><a href="#features">功能</a><a href="./manual/">使用手册</a><a href="./llm-wiki/">LLM Wiki</a><a href="#privacy">隐私</a></div></div></div>
-      <div class="section-shell footer-bottom"><span>© <span data-year></span> Skerry</span><span>Your private sanctuary of clarity.</span></div>
+      <div class="section-shell footer-inner">
+        <div class="footer-brand-col">
+          <a class="brand" href="#top"><img class="brand-mark small" src="./skerry-icon-64.png" alt="" width="24" height="24" /><span>Skerry</span></a>
+          <p>本地 Rust 知识引擎与个人知识工作台。</p>
+        </div>
+        <div class="footer-links">
+          <div>
+            <span>项目</span>
+            <a href="https://github.com/TiercelChow/Skerry" target="_blank" rel="noreferrer">GitHub</a>
+            <a href="https://github.com/TiercelChow/Skerry#readme" target="_blank" rel="noreferrer">README</a>
+            <a href="https://github.com/TiercelChow/Skerry/issues" target="_blank" rel="noreferrer">Issues</a>
+          </div>
+          <div>
+            <span>页面</span>
+            <a href="#features">功能</a>
+            <a href="./manual/">使用手册</a>
+            <a href="./llm-wiki/">LLM Wiki</a>
+            <a href="#privacy">隐私</a>
+          </div>
+        </div>
+      </div>
+      <div class="section-shell footer-bottom">
+        <span>© <span data-year></span> Skerry</span>
+        <span>Your private sanctuary of clarity.</span>
+      </div>
     </footer>
 
     <script type="module" src="./src/main.js"></script>

@@ -3,73 +3,116 @@ import { readFile, access } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
+
 const root = new URL('../', import.meta.url)
 const read = path => readFile(new URL(path, root), 'utf8')
-const chapters = ['overview', 'sources', 'compile', 'review', 'workspace', 'qa', 'budgets', 'tasks', 'config', 'security', 'limits']
-const section = (html, id) => { const match = html.match(new RegExp(`<section id="${id}"[^>]*>([\\s\\S]*?)</section>`)); assert.ok(match, id); return match[1] }
+const chapters = ['philosophy', 'mcp', 'ingest', 'qa-lint', 'research', 'presentation', 'workbench', 'boundaries']
+const section = (html, id) => {
+  const match = html.match(new RegExp(`<section id="${id}"[^>]*>([\\s\\S]*?)</section>`))
+  assert.ok(match, id)
+  return match[1]
+}
 
-test('architecture preserves navigation and accurately separates native execution from knowledge storage', async () => {
+test('architecture preserves navigation and explains the three-layer compounding LLM Wiki design', async () => {
   const html = await read('llm-wiki/index.html')
-  for (const id of chapters) { assert.match(html, new RegExp(`id="${id}"`)); assert.match(html, new RegExp(`href="#${id}"`)) }
-  const overview = section(html, 'overview')
-  for (const phrase of ['dsh Web Host', '不再编排研究', '书籍知识库', '主题 Wiki', '工作台', '历史成果', '连接与 Skills']) assert.ok(overview.includes(phrase), phrase)
-  assert.match(overview, /<td>工作台<\/td>/)
-  assert.doesNotMatch(overview, /嵌入官方界面/)
-  assert.match(section(html, 'sources'), /不发起模型请求/)
-  assert.match(section(html, 'security'), /知识 MCP 限制的是知识访问范围/)
+  for (const id of chapters) {
+    assert.match(html, new RegExp(`id="${id}"`))
+    assert.match(html, new RegExp(`href="#${id}"`))
+  }
+  const philosophy = section(html, 'philosophy')
+  for (const phrase of ['Karpathy', 'dsh Web Host', '书籍知识库', '主题 Wiki', '工作台', '历史成果', '连接与 Skills']) {
+    assert.ok(philosophy.includes(phrase), phrase)
+  }
+  assert.doesNotMatch(philosophy, /嵌入官方界面/)
+  assert.match(section(html, 'mcp'), /不发起任何模型请求/)
+  assert.match(section(html, 'boundaries'), /知识 MCP 限制的是知识访问范围/)
 })
 
 test('documented native route and locked package version match the implementation', async () => {
-  const [html, routes, native] = await Promise.all([read('llm-wiki/index.html'), read('../frontend/src/router/index.ts'), read('../backend/src/core/native_dsh.rs')])
-  const workspace = section(html, 'workspace')
-  for (const path of ['/knowledge/agent', '/wiki/agent', '/knowledge/chat']) { assert.ok(workspace.includes(path), path); assert.ok(routes.includes(path), path) }
+  const [html, routes, native] = await Promise.all([
+    read('llm-wiki/index.html'),
+    read('../frontend/src/router/index.ts'),
+    read('../backend/src/core/native_dsh.rs'),
+  ])
+  const workbench = section(html, 'workbench')
+  for (const path of ['/knowledge/agent', '/wiki/agent', '/knowledge/chat']) {
+    assert.ok(workbench.includes(path), path)
+    assert.ok(routes.includes(path), path)
+  }
   const version = native.match(/DSH_VERSION: &str = "([^"]+)"/)[1]
-  assert.ok(workspace.includes(version))
-  assert.match(workspace, /不自动调用 session.create/)
-  assert.match(workspace, /刷新不重放输入/)
-  assert.match(workspace, /DSH_HOME/)
+  assert.ok(workbench.includes(version), version)
+  assert.match(workbench, /不自动调用 <code>session\.create<\/code>/)
+  assert.match(workbench, /刷新不重放输入/)
+  assert.match(workbench, /DSH_HOME/)
 })
 
 test('MCP tools and explicit source/version contracts match the independent service', async () => {
-  const [html, service] = await Promise.all([read('llm-wiki/index.html'), read('../backend/src/core/knowledge_mcp.rs')])
+  const [html, service] = await Promise.all([
+    read('llm-wiki/index.html'),
+    read('../backend/src/core/knowledge_mcp.rs'),
+  ])
   const tools = [...service.matchAll(/make\(\s*"(knowledge_[^"]+)"/g)].map(match => match[1])
   assert.ok(tools.length >= 6)
-  for (const tool of tools) assert.ok(section(html, 'budgets').includes(tool), tool)
-  assert.match(html, /Streamable HTTP/)
-  assert.match(html, /不绑定 Agent Run/)
-  assert.match(html, /搜索候选是定位预览，不是全文/)
-  assert.match(html, /不伪装为空结果/)
+  const mcp = section(html, 'mcp')
+  for (const tool of tools) assert.ok(mcp.includes(tool), tool)
+  assert.match(mcp, /Streamable HTTP/)
+  assert.match(mcp, /不绑定单次 Agent Run/)
+  assert.match(mcp, /12,000/)
+  assert.match(mcp, /include_outline=true/)
+  assert.match(mcp, /绝不伪装为空结果/)
   assert.doesNotMatch(html, /knowledge_get_run_budget|knowledge_report_evidence_coverage|knowledge_get_research_manifest|agent_run_capabilities|max_turn_requests/)
 })
 
-test('draft import example is parseable and preserves versioned evidence and explicit review', async () => {
+test('compile, QA, lint, research, and PPTX workflows match all five built-in Skills and scripts', async () => {
   const html = await read('llm-wiki/index.html')
   const draft = JSON.parse(html.match(/<code id="compile-example">([\s\S]*?)<\/code>/)[1])
   assert.ok(draft.title && draft.markdown.includes('[S1]'))
   assert.ok(draft.sources.every(source => source.document_id && source.span_id && source.version_id && source.length > 0))
-  assert.match(section(html, 'compile'), /expected_revision_id/)
-  assert.match(section(html, 'compile'), /POST \/v1\/knowledge\/bases\/:base_id\/topics\/import/)
-  assert.match(section(html, 'review'), /失败时保留现有正式知识/)
-  assert.match(section(html, 'review'), /不等于事实正确/)
+
+  const ingest = section(html, 'ingest')
+  for (const phrase of ['Map-Reduce', 'check_coverage.py', 'pack_drafts.py', 'import-batch', 'publish-drafts', 'expected_revision_id', 'POST /v1/knowledge/bases/:base_id/topics/import', '保留现有正式知识', '不等于事实正确']) {
+    assert.ok(ingest.includes(phrase), `ingest missing: ${phrase}`)
+  }
+
+  const qaLint = section(html, 'qa-lint')
+  for (const phrase of ['skerry-knowledge', 'Index-First', 'Graph-Hop', 'Source-Verify', 'File-Back', 'skerry-lint', 'lint_wiki.py', 'lint-rubric.md']) {
+    assert.ok(qaLint.includes(phrase), `qa-lint missing: ${phrase}`)
+  }
+
+  const research = section(html, 'research')
+  for (const phrase of ['skerry-research', 'STORM', '00-brief.md', '02-matrix.md', 'audit_report.py', 'Critic', '只读保留旧研究任务', '不再创建、重试或恢复旧研究队列']) {
+    assert.ok(research.includes(phrase), `research missing: ${phrase}`)
+  }
+
+  const presentation = section(html, 'presentation')
+  for (const phrase of ['skerry-presentation', '01-storyboard.md', '02-deck-spec.json', 'build_deck.py', 'audit_deck.py', 'contact-sheet.png', 'editorial_light', 'executive_slate', 'studio_dark', 'warm_paper', '14 版式']) {
+    assert.ok(presentation.includes(phrase), `presentation missing: ${phrase}`)
+  }
 })
 
-test('history and Skills guidance excludes retired workflows without promising model quality', async () => {
+test('workbench Skills guidance and boundaries exclude retired workflows without promising model quality', async () => {
   const html = await read('llm-wiki/index.html')
-  assert.match(section(html, 'tasks'), /只读保留旧研究任务/)
-  assert.match(section(html, 'tasks'), /不再创建、重试或恢复旧研究队列/)
-  const config = section(html, 'config')
-  for (const phrase of ['scripts', 'references', 'assets', '完整文件包', '回滚', '导入不执行脚本', '默认根', '有效预设']) assert.ok(config.includes(phrase), phrase)
-  assert.match(section(html, 'limits'), /不能代替真实模型与浏览器验收/)
-  assert.match(section(html, 'limits'), /不存在普遍答案或 PPT 质量保证/)
-  assert.match(section(html, 'security'), /SQLite 快照不包含 PPTX/)
+  const workbench = section(html, 'workbench')
+  for (const phrase of ['skerry-ingest', 'skerry-knowledge', 'skerry-research', 'skerry-lint', 'skerry-presentation', 'scripts/', 'references/', 'assets/', '完整文件包', '回滚', '导入不执行脚本', '默认根', '有效预设']) {
+    assert.ok(workbench.includes(phrase), phrase)
+  }
+  const boundaries = section(html, 'boundaries')
+  assert.match(boundaries, /不能代替真实模型与浏览器环境下的端到端验收/)
+  assert.match(boundaries, /不存在普遍的答案或 PPT 质量保证/)
+  assert.match(boundaries, /SQLite 单文件快照不包含 PPTX/)
   assert.doesNotMatch(html, /首字等待.*真实隔离验收|自动应答.*Cancelled|&lt;output_schema&gt;|semantic-contract-v5/)
 })
 
 test('diagrams have accessible names, captions, and self-contained theme-aware SVGs', async () => {
   const html = await read('llm-wiki/index.html')
   const figures = [...html.matchAll(/<figure class="diagram">([\s\S]*?)<\/figure>/g)]
-  assert.equal(figures.length, 3)
-  for (const [, figure] of figures) { assert.match(figure, /role="img" aria-label="[^"]+"/); assert.match(figure, /<figcaption>[^<]+<\/figcaption>/); assert.match(figure, /class="dg"/); assert.doesNotMatch(figure, /https?:|<image\b/) }
+  assert.equal(figures.length, 4)
+  for (const [, figure] of figures) {
+    assert.match(figure, /role="img" aria-label="[^"]+"/)
+    assert.match(figure, /<figcaption>[^<]+<\/figcaption>/)
+    assert.match(figure, /class="dg"/)
+    assert.doesNotMatch(figure, /https?:|<image\b/)
+  }
 })
 
 test('architecture links target real local anchors/assets and a current design document', async () => {
@@ -83,11 +126,10 @@ test('architecture links target real local anchors/assets and a current design d
     const target = new URL(file, new URL('llm-wiki/index.html', root))
     if (file.endsWith('/')) target.pathname += 'index.html'
     const pathname = fileURLToPath(target)
-    // Public icons are copied by Vite from public/ at build time.
     if (/skerry-icon|site.webmanifest|favicon/.test(file)) await access(resolve(fileURLToPath(new URL('public/', root)), file.split('/').pop()))
     else { await access(pathname); if (hash) assert.match(await readFile(pathname, 'utf8'), new RegExp(`id="${hash}"`)) }
   }
-  const design = html.match(/https:\/\/github.com\/TiercelChow\/Skerry\/blob\/main\/(docs\/development\/[^"<]+)/)[1]
+  const design = html.match(/https:\/\/github\.com\/TiercelChow\/Skerry\/blob\/main\/(docs\/development\/[^"<]+)/)[1]
   await access(new URL(`../${design}`, root))
   assert.doesNotMatch(html, /(?:fetch|axios)\s*\(/)
   assert.match(html, /src="\.\.\/src\/llm-wiki\.js"/)

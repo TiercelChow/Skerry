@@ -1,29 +1,29 @@
 // Example workflows only. No application data or model requests are involved.
 export const scenarios = {
   reader: [
-    { label: '选择书籍', detail: '将本地 Markdown 文集或 PDF 整理为书架，按书籍进入阅读。' },
-    { label: '阅读正文', detail: '在同一阅读空间浏览正文、文件与章节目录。' },
-    { label: '定位章节', detail: '选择相关文件，直接阅读表格、代码与公式等内容。' },
-    { label: '恢复位置', detail: '再次打开书籍，恢复已同步的文档和阅读位置。' },
+    { label: '选择书籍', detail: '将本地 Markdown 文集、PDF 或 EPUB 整理为书架，按书籍进入阅读。' },
+    { label: '阅读正文', detail: '在同一阅读空间浏览正文、文件树、章节目录与书签笔记。' },
+    { label: '定位章节', detail: '选择相关文件，直接阅读表格、代码、公式与 Mermaid 图表。' },
+    { label: '恢复位置', detail: '再次打开书籍，自动恢复已同步的文档、页码和阅读位置。' },
   ],
   timeline: [
-    { label: '编辑小记', detail: '以 Markdown 记录想法，附加图片与标签。' },
-    { label: '发布记录', detail: '小记按日期组织，发布后仍可编辑或删除。' },
-    { label: '筛选回顾', detail: '结合关键词、日期和标签，定位需要回顾的记录。' },
+    { label: '编辑小记', detail: '以 Markdown 记录想法，附加最多 9 张图片与标签。' },
+    { label: '发布记录', detail: '小记按日期组织，原图保存在本机，发布后仍可编辑或删除。' },
+    { label: '筛选回顾', detail: '结合关键词、日期范围和标签，快速定位需要回顾的记录。' },
   ],
   tasks: [
-    { label: '长期任务', detail: '明确目标、起止日期和重要程度，集中管理任务信息。' },
-    { label: '拆解子任务', detail: '将目标拆为多级子任务，每个节点独立维护信息。' },
-    { label: '记录进展', detail: '为任务或子任务追加进展说明，保留推进过程。' },
-    { label: '日历安排', detail: '在日历中查看顶层任务的日期安排，展开明细查看子任务。' },
+    { label: '长期任务', detail: '明确目标、起止日期、重要程度与任务附件，集中管理任务信息。' },
+    { label: '拆解子任务', detail: '将目标拆为多级子任务，每个节点独立维护日期、状态与层级。' },
+    { label: '记录进展', detail: '为根任务或子任务追加进展说明与明确完成度，保留推进过程。' },
+    { label: '日历安排', detail: '在月历中查看顶层任务的日期安排，展开当日明细查看子任务。' },
   ],
   knowledge: [
     { label: '同步来源', detail: '每本 Markdown 书籍建立独立知识库，原文保持只读。' },
-    { label: '原生编译', detail: '在 dsh 工作区整理跨章节主题，生成带版本化来源的 JSON 草稿。' },
-    { label: '人工审核', detail: '用户显式导入草稿，核对正文、版本与引用，再审核发布正式 Wiki。' },
-    { label: '原生问答', detail: '在同一个 dsh 原生会话中追问，知识 MCP 读取显式范围的资料。' },
-    { label: '来源预览', detail: '在原位查看引用片段与位置，核对回答依据。' },
-    { label: '研究交付', detail: '由原生 dsh 在所选工作区生成报告或 PPT；历史成果保留只读下载。' },
+    { label: '原生编译', detail: '在 dsh 工作区使用 skerry-ingest 跨章节归并主题，打包版本化草稿 JSON。' },
+    { label: '人工审核', detail: '用户显式单页或批量导入草稿，核对正文、链接与引用后再审核发布。' },
+    { label: '原生问答', detail: '在原生 dsh 会话中追问，知识 MCP 检索显式范围资料，结论可一键沉淀回 Wiki。' },
+    { label: '来源预览', detail: '在原位查看引用片段、路径与行号，核对回答依据。' },
+    { label: '研究交付', detail: '借助 skerry-research 与 skerry-presentation 生成研究报告和可编辑 PPTX。' },
   ],
 }
 

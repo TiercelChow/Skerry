@@ -5,12 +5,12 @@
     <link rel="apple-touch-icon" sizes="180x180" href="../skerry-icon-180.png" />
     <link rel="manifest" href="../site.webmanifest" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#f0f0f3" />
-    <meta name="description" content="Skerry 书籍知识工作流：将 Markdown 文集编译为可浏览的主题 Wiki，复用原生 dsh 会话进行问答、研究和 PPT；Skerry 提供独立知识 MCP、文件式 Skills 与草稿审核；数据保存在本机，不依赖 Obsidian。" />
-    <meta name="keywords" content="Book Wiki, LLM, 原生 dsh, 独立知识 MCP, 文件式 Skills, 草稿导入, SQLite FTS5, 变更集审核, 原生历史, PPTX" />
+    <meta name="theme-color" content="#e5eaf3" />
+    <meta name="description" content="Skerry LLM Wiki 架构设计：融合 Karpathy 复利式知识编译与 SQLite 权威知识层、独立只读知识 MCP、5 大内置文件式 Skills（编译、问答回流、STORM 深度研究、健康体检、零依赖原生 OOXML PPTX）与显式人工审核闸门。" />
+    <meta name="keywords" content="Skerry, LLM Wiki, Karpathy LLM Wiki, 原生 dsh, 只读知识 MCP, skerry-ingest, skerry-knowledge, skerry-research, skerry-lint, skerry-presentation, OOXML PPTX, SQLite FTS5" />
     <link rel="canonical" href="https://tiercelchow.github.io/Skerry/llm-wiki/" />
     <link rel="icon" href="../skerry-icon-64.png" type="image/png" />
-    <title>LLM Wiki · 书籍知识工作流 · Skerry</title>
+    <title>LLM Wiki · 书籍知识架构与五大工作流 · Skerry</title>
     <script>document.documentElement.classList.add('js')</script>
   </head>
   <body class="manual-page llmwiki-page">
@@ -24,11 +24,17 @@
       <marker id="dg-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill: var(--text-muted)" /></marker>
       <marker id="dg-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill: var(--accent-strong)" /></marker>
     </svg>
+
     <header class="site-header">
       <div class="header-inner" data-glass="floating" data-glass-rim>
         <a class="brand" href="../" aria-label="Skerry 首页"><img class="brand-mark" src="../skerry-icon-64.png" alt="" width="32" height="32" /><span>Skerry</span></a>
         <nav class="site-nav" id="site-navigation" aria-label="主要导航" data-navigation>
-          <a href="../#features">功能一览</a><a href="../#tour">功能演示</a><a href="../#quick-start">开始使用</a><a href="../manual/">使用手册</a><a href="./" aria-current="page">LLM Wiki</a><a href="../#privacy">本地与隐私</a>
+          <a href="../#features">功能一览</a>
+          <a href="../demo/">在线沙盒</a>
+          <a href="../#quick-start">开始使用</a>
+          <a href="../manual/">使用手册</a>
+          <a href="./" aria-current="page">LLM Wiki</a>
+          <a href="../#privacy">本地与隐私</a>
         </nav>
         <div class="header-actions">
           <button class="theme-toggle" type="button" data-theme-toggle><svg aria-hidden="true"><use href="#icon-theme" /></svg><span data-theme-label>浅色</span></button>
@@ -37,107 +43,432 @@
         </div>
       </div>
     </header>
+
     <main id="main-content" class="section-shell docs-shell">
       <header class="docs-intro" id="top">
-        <a class="docs-back" href="../">← 产品首页</a>
-        <div class="docs-title-row"><div><span class="section-label">SKERRY / BOOK KNOWLEDGE WORKFLOW</span><h1>LLM Wiki：书籍知识工作流</h1></div><img src="../skerry-icon-192.png" width="72" height="72" alt="" /></div>
-        <p class="docs-lead">将 Markdown 书籍整理为可浏览、可核对的主题知识，围绕同一本书连续提问、开展研究，并交付研究报告与 PPTX。<strong>原书只读，知识保存在 Skerry，原生会话保存在 dsh，不依赖 Obsidian。</strong></p>
-        <div class="version-notice"><span class="version-badge">当前实现</span><p>内容核实于 <time datetime="2026-12-11">2026-12-11</time>。本篇说明功能、工作流和架构；安装、配置与具体操作请查阅<a href="../manual/#wiki">书籍 Wiki 使用手册</a>。</p></div>
+        <a class="docs-back" href="../">← 返回产品首页</a>
+        <div class="docs-title-row">
+          <div>
+            <span class="section-label">SKERRY / LLM WIKI ARCHITECTURE</span>
+            <h1>LLM Wiki：复利式书籍知识架构</h1>
+          </div>
+          <img src="../skerry-icon-192.png" width="72" height="72" alt="" />
+        </div>
+        <p class="docs-lead">把本地 Markdown 书籍持续编译为带双向链接与版本化引用的主题知识库，并在原生 <code>dsh</code> 中围绕同一本书完成<strong>编译、可追溯问答、知识回流、健康体检、STORM 深度研究与原生可编辑 PPTX 交付</strong>。<strong>原书只读，知识由 Skerry 校验托管，执行由原生 dsh 与 5 大文件式 Skills 驱动。</strong></p>
+        <div class="version-notice">
+          <span class="version-badge">2026-12 架构</span>
+          <p>按当前代码实现全面重写（<time datetime="2026-12-21">2026-12-21</time>）。覆盖三层解耦架构、独立只读知识 MCP、5 大内置 Skills 及配套确定性脚本；可直接打开<a href="../demo/#knowledge">在线交互沙盒</a>体验 Wiki 审核、引用溯源与 PPTX 预览，安装与操作见<a href="../manual/#wiki">书籍 Wiki 使用手册</a>。</p>
+        </div>
       </header>
+
       <details class="mobile-chapters" data-glass="floating" data-glass-rim>
-        <summary>浏览章节 <span data-current-chapter>总览</span><svg aria-hidden="true"><use href="#icon-chevron" /></svg></summary>
+        <summary>浏览章节 <span data-current-chapter>设计哲学与三层架构</span><svg aria-hidden="true"><use href="#icon-chevron" /></svg></summary>
         <nav aria-label="手机章节目录">
-          <a href="#overview" data-chapter-link><span>00</span>总览与分工</a>
-          <a href="#sources" data-chapter-link><span>01</span>来源与更新</a>
-          <a href="#compile" data-chapter-link><span>02</span>编译与草稿导入</a>
-          <a href="#review" data-chapter-link><span>03</span>审核与复核</a>
-          <a href="#workspace" data-chapter-link><span>04</span>Wiki 工作台</a>
-          <a href="#qa" data-chapter-link><span>05</span>原生会话</a>
-          <a href="#budgets" data-chapter-link><span>06</span>MCP 与资源边界</a>
-          <a href="#tasks" data-chapter-link><span>07</span>报告与历史成果</a>
-          <a href="#config" data-chapter-link><span>08</span>连接与文件式 Skills</a>
-          <a href="#security" data-chapter-link><span>09</span>安全与数据边界</a>
-          <a href="#limits" data-chapter-link><span>10</span>验证与能力边界</a>
+          <a href="#philosophy" data-chapter-link><span>00</span>设计哲学与三层架构</a>
+          <a href="#mcp" data-chapter-link><span>01</span>知识层与只读 MCP</a>
+          <a href="#ingest" data-chapter-link><span>02</span>知识编译工作流</a>
+          <a href="#qa-lint" data-chapter-link><span>03</span>问答、回流与健康体检</a>
+          <a href="#research" data-chapter-link><span>04</span>STORM 深度研究</a>
+          <a href="#presentation" data-chapter-link><span>05</span>原生可编辑 PPTX 引擎</a>
+          <a href="#workbench" data-chapter-link><span>06</span>原生工作台与 Skills</a>
+          <a href="#boundaries" data-chapter-link><span>07</span>存储、安全与能力边界</a>
         </nav>
       </details>
+
       <div class="docs-layout">
         <aside class="docs-sidebar" data-glass="structural">
-          <span class="docs-nav-label">阅读目录</span>
+          <span class="docs-nav-label">架构目录</span>
           <nav aria-label="章节目录">
-            <a href="#overview" data-chapter-link><span>00</span>总览与分工</a>
-            <a href="#sources" data-chapter-link><span>01</span>来源与更新</a>
-            <a href="#compile" data-chapter-link><span>02</span>编译与草稿导入</a>
-            <a href="#review" data-chapter-link><span>03</span>审核与复核</a>
-            <a href="#workspace" data-chapter-link><span>04</span>Wiki 工作台</a>
-            <a href="#qa" data-chapter-link><span>05</span>原生会话</a>
-            <a href="#budgets" data-chapter-link><span>06</span>MCP 与资源边界</a>
-            <a href="#tasks" data-chapter-link><span>07</span>报告与历史成果</a>
-            <a href="#config" data-chapter-link><span>08</span>连接与文件式 Skills</a>
-            <a href="#security" data-chapter-link><span>09</span>安全与数据边界</a>
-            <a href="#limits" data-chapter-link><span>10</span>验证与能力边界</a>
+            <a href="#philosophy" data-chapter-link><span>00</span>设计哲学与三层架构</a>
+            <a href="#mcp" data-chapter-link><span>01</span>知识层与只读 MCP</a>
+            <a href="#ingest" data-chapter-link><span>02</span>知识编译工作流</a>
+            <a href="#qa-lint" data-chapter-link><span>03</span>问答、回流与健康体检</a>
+            <a href="#research" data-chapter-link><span>04</span>STORM 深度研究</a>
+            <a href="#presentation" data-chapter-link><span>05</span>原生可编辑 PPTX 引擎</a>
+            <a href="#workbench" data-chapter-link><span>06</span>原生工作台与 Skills</a>
+            <a href="#boundaries" data-chapter-link><span>07</span>存储、安全与能力边界</a>
           </nav>
           <a class="docs-top-link" href="#top">返回顶部 ↑</a>
         </aside>
+
         <div class="manual-content">
-          <section id="overview" class="manual-section">
-            <span class="chapter-kicker">00 / NATIVE WIKI</span>
-            <h2>总览与分工</h2>
-            <p class="stage-lead">Skerry 管理知识资产、来源索引、引用、版本与审核。完整 dsh Web Host 管理会话、模型、上下文、工具、审批、子代理和历史。工作台采用 Skerry 专属界面，复用官方会话客户端与同源原生协议；Skerry 不再编排研究或复制聊天存储。</p><figure class="diagram"><svg class="dg" role="img" aria-label="同一原生 Host 使用独立知识 MCP" viewBox="0 0 960 150"><rect class="box" x="20" y="35" width="250" height="70" rx="12"/><text class="t" x="145" y="76" text-anchor="middle">Skerry 专属工作台界面</text><line class="flow" x1="280" y1="70" x2="345" y2="70"/><rect class="accent" x="355" y="35" width="250" height="70" rx="12"/><text class="t" x="480" y="76" text-anchor="middle">dsh Web Host / 原生会话</text><line class="flow" x1="615" y1="70" x2="680" y2="70"/><rect class="box" x="690" y="35" width="250" height="70" rx="12"/><text class="t" x="815" y="76" text-anchor="middle">Skerry 只读知识 MCP</text></svg><figcaption>同一原生 Host 使用独立知识 MCP</figcaption></figure><table class="info-table"><thead><tr><th>入口</th><th>职责</th></tr></thead><tbody><tr><td>书籍知识库</td><td>建立每书独立知识库、同步来源</td></tr><tr><td>主题 Wiki</td><td>阅读、草稿导入、编辑、审核发布</td></tr><tr><td>工作台</td><td>同一 dsh Host 的原生会话与设置</td></tr><tr><td>历史成果</td><td>旧报告、引用与文件只读访问</td></tr><tr><td>连接与 Skills</td><td>实例连接、MCP 配置、真实文件包</td></tr></tbody></table><p>首次使用见<a href="../manual/#wiki-setup">连接 dsh</a>、<a href="../manual/#wiki-compile">草稿导入</a>、<a href="../manual/#wiki-query">原生会话</a>和<a href="../manual/#wiki-research">报告与 PPT</a>。</p>
+          <!-- 00 -->
+          <section id="philosophy" class="manual-section">
+            <span class="chapter-kicker">00 / ARCHITECTURE &amp; PHILOSOPHY</span>
+            <h2>设计哲学：超越 RAG 与纯文件 LLM Wiki</h2>
+            <p class="stage-lead">传统 RAG 每次提问都在原始碎片里临时捞片段，知识不会沉淀；纯文件式的 Karpathy LLM Wiki 让模型持续编译并维护主题页，实现了知识复利，但缺少版本锁、确定性脚本校验与人工审核闸门时，长书极易出现引用漂移、断链和静默幻觉。Skerry 将两者优势合二为一：<strong>用原生 Agent 编排知识复利，用 Rust + SQLite + 确定性脚本锁住证据与发布闸门。</strong></p>
+
+            <table class="info-table">
+              <thead>
+                <tr><th>维度</th><th>传统无状态 RAG</th><th>纯文件 LLM Wiki</th><th>Skerry LLM Wiki</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><strong>知识沉淀</strong></td><td>每次提问重新检索切片，越问越重复</td><td>持续编译主题页与索引，支持复利演进</td><td>每书独立 SQLite 知识库 + <code>overview.md</code> + 双向主题图谱 + 一键 File-Back 回流</td></tr>
+                <tr><td><strong>原文保护</strong></td><td>通常需导入切片库</td><td>模型直接读写本地目录</td><td>本地 Markdown 原文<strong>严格只读</strong>；来源版本哈希追踪变更</td></tr>
+                <tr><td><strong>引用与防漂移</strong></td><td>仅返回模糊文本片段</td><td>依赖模型自觉维护链接与引用</td><td><code>pack_drafts.py</code> / <code>lint_wiki.py</code> / <code>audit_report.py</code> / <code>audit_deck.py</code> 确定性校验 + 服务端原文摘录锚定</td></tr>
+                <tr><td><strong>发布治理</strong></td><td>无审核概念</td><td>模型直接覆盖正式 Markdown</td><td>知识 MCP 严格只读；草稿须用户显式导入与人工审核发布，保留完整修订历史</td></tr>
+              </tbody>
+            </table>
+
+            <figure class="diagram">
+              <svg class="dg" role="img" aria-label="Skerry LLM Wiki 三层解耦架构：知识层、只读 MCP 协议层与原生 dsh 执行层" viewBox="0 0 960 190">
+                <rect class="box" x="20" y="28" width="276" height="128" rx="14"/>
+                <text class="acc" x="158" y="54" text-anchor="middle">KNOWLEDGE LAYER · SKERRY</text>
+                <text class="t" x="158" y="80" text-anchor="middle">SQLite 知识库与审核闸门</text>
+                <text class="s" x="158" y="106" text-anchor="middle">只读原文索引 · FTS5 · 主题图谱</text>
+                <text class="s" x="158" y="128" text-anchor="middle">批量草稿校验 · 版本历史 · 审核发布</text>
+
+                <line class="flow" x1="304" y1="92" x2="342" y2="92"/>
+                <rect class="accent" x="350" y="28" width="260" height="128" rx="14"/>
+                <text class="acc" x="480" y="54" text-anchor="middle">PROTOCOL LAYER · MCP</text>
+                <text class="t" x="480" y="80" text-anchor="middle">独立只读知识 MCP</text>
+                <text class="s" x="480" y="106" text-anchor="middle">Streamable HTTP · /v1/mcp/knowledge</text>
+                <text class="s" x="480" y="128" text-anchor="middle">6 工具 · 显式范围 · 12k 读取窗</text>
+
+                <line class="flow" x1="618" y1="92" x2="656" y2="92"/>
+                <rect class="box" x="664" y="28" width="276" height="128" rx="14"/>
+                <text class="acc" x="802" y="54" text-anchor="middle">EXECUTION LAYER · NATIVE DSH</text>
+                <text class="t" x="802" y="80" text-anchor="middle">dsh Web Host + 5 大 Skills</text>
+                <text class="s" x="802" y="106" text-anchor="middle">持久原生会话 · 并行子代理 · 工具审批</text>
+                <text class="s" x="802" y="128" text-anchor="middle">工作区草稿包 · 研究报告 · 原生 PPTX</text>
+              </svg>
+              <figcaption>三层清晰解耦：Skerry 守住知识资产与审核闸门，原生 dsh 负责推理、子代理与文件交付</figcaption>
+            </figure>
+
+            <table class="info-table">
+              <thead><tr><th>产品入口</th><th>核心职责</th></tr></thead>
+              <tbody>
+                <tr><td><strong>书籍知识库</strong></td><td>为本地 Markdown 文件夹建立每书独立知识库、同步来源索引与发起健康体检</td></tr>
+                <tr><td><strong>主题 Wiki</strong></td><td>浏览全书概览、主题目录、双向关联、修订历史；执行单页/批量草稿导入、编辑与审核发布</td></tr>
+                <tr><td><strong>工作台</strong></td><td>复用同一 <code>dsh</code> Host 的持久原生会话、选择参考知识库与 Skills、查看核验引用并一键沉淀回 Wiki</td></tr>
+                <tr><td><strong>历史成果</strong></td><td>只读保留旧研究任务、已保存报告、引用与文件下载</td></tr>
+                <tr><td><strong>连接与 Skills</strong></td><td>管理 <code>dsh</code> 实例连接、显示本地 MCP 配置，以及完整文件式 Skill 包的编辑、导入与回滚</td></tr>
+              </tbody>
+            </table>
           </section>
-          <section id="sources" class="manual-section">
-            <span class="chapter-kicker">01 / NATIVE WIKI</span>
-            <h2>来源与当前版本</h2>
-            <p>书籍知识库只处理 Markdown 文件夹。同步只读扫描原文、解析段落、计算来源版本并更新索引，不发起模型请求。现有知识、来源、FTS 与引用继续使用，不能把来源索引展示为已经完成语义编译。</p><p>MCP 返回知识库、对象、版本、相对路径、实际行号和继续读取所需的定位信息。原文版本变化明确报错；当前来源链接打开当前本地文件，不冒充历史快照。跨书检索显式传入范围。</p>
+
+          <!-- 01 -->
+          <section id="mcp" class="manual-section">
+            <span class="chapter-kicker">01 / KNOWLEDGE LAYER &amp; READ-ONLY MCP</span>
+            <h2>知识层与独立只读知识 MCP</h2>
+            <p>书籍知识库仅处理 Markdown 文件夹（单个 PDF 与 EPUB 保留在阅境轩阅读）。点击「同步来源」时，Rust 引擎以纯确定性方式扫描原文、切分段落、计算来源版本并更新 SQLite FTS5 索引，<strong>不发起任何模型请求，不改写原书</strong>。来源索引不等于语义编译，二者状态清晰区分。</p>
+            <p>稳定 MCP 入口为 <code>/v1/mcp/knowledge</code>，采用 Streamable HTTP 协议。连接授权持续有效、可随时撤销，且<strong>不绑定单次 Agent Run</strong>——即使不打开 Skerry 界面，外部原生 <code>dsh</code> 也能直接挂载使用同一只读知识服务。</p>
+
+            <table class="info-table">
+              <thead><tr><th>MCP 工具</th><th>核心能力与定位合同</th></tr></thead>
+              <tbody>
+                <tr><td><code>knowledge_list_bases</code></td><td>列出当前授权范围内可访问的书籍知识库与统计摘要；提示词已提供 <code>knowledge_base_id</code> 时可直接跳过</td></tr>
+                <tr><td><code>knowledge_get_context</code></td><td>一次性返回知识库 <code>overview</code> 全书概览、建模规范（<code>knowledge.md</code>）、已发布主题目录以及双向链接元数据（<code>outgoing_links</code> / <code>incoming_link_count</code>）</td></tr>
+                <tr><td><code>knowledge_search</code></td><td>精度优先 SQLite FTS5 检索（<code>AND</code> 优先 + 完整 CJK 词组标题 12× 加权 + <code>OR</code> 回填），支持按 <code>kinds</code>、<code>document_id</code>、<code>path_prefix</code> 过滤并返回 <code>source_document_id</code></td></tr>
+                <tr><td><code>knowledge_get_page</code></td><td>分页读取已发布主题正文（<code>offset_chars</code>）、版本化来源列表与关联主题（<code>metadata_offset</code>）</td></tr>
+                <tr><td><code>knowledge_list_sources</code></td><td>列出原书文档与段落标识；传入 <code>include_outline=true</code> 可返回单篇及全库字符数（<code>total_chars</code> / <code>total_library_chars</code>）与标题骨架，便于编译自动分层</td></tr>
+                <tr><td><code>knowledge_read_source</code></td><td>按最高 <code>12,000</code> 字符窗口读取指定 <code>version_id</code> 的原文范围、相对路径、真实行号及相邻定位</td></tr>
+              </tbody>
+            </table>
+
+            <figure class="diagram">
+              <svg class="dg" role="img" aria-label="独立只读知识 MCP 的三道约束：持续授权、显式范围与版本校验" viewBox="0 0 960 170">
+                <rect class="box" x="24" y="34" width="256" height="98" rx="14"/>
+                <text class="t" x="152" y="72" text-anchor="middle">持续知识范围授权</text>
+                <text class="s" x="152" y="98" text-anchor="middle">可随时撤销 · 外部 dsh 可直连</text>
+                <line class="flow" x1="288" y1="83" x2="344" y2="83"/>
+                <rect class="accent" x="352" y="34" width="256" height="98" rx="14"/>
+                <text class="t" x="480" y="72" text-anchor="middle">显式知识库请求范围</text>
+                <text class="s" x="480" y="98" text-anchor="middle">跨会话互不串书 · 支持多维过滤</text>
+                <line class="flow" x1="616" y1="83" x2="672" y2="83"/>
+                <rect class="box" x="680" y="34" width="256" height="98" rx="14"/>
+                <text class="t" x="808" y="72" text-anchor="middle">版本与定位强校验</text>
+                <text class="s" x="808" y="98" text-anchor="middle">12k 读取窗 · 版本失效显式报错</text>
+              </svg>
+              <figcaption>鉴权失败、越权、来源版本失效与服务异常一律显式报错，绝不伪装为空结果</figcaption>
+            </figure>
           </section>
-          <section id="compile" class="manual-section">
-            <span class="chapter-kicker">02 / NATIVE WIKI</span>
-            <h2>原生编译与显式草稿导入</h2>
-            <p>需要模型的编译在用户选择的 dsh 工作区进行，可使用 skerry-ingest Skill。只读知识 MCP 提供上下文与资料；dsh 生成 JSON 草稿包，由用户显式导入 Skerry。</p><figure class="diagram"><svg class="dg" role="img" aria-label="生成后先导入校验，再人工审核发布" viewBox="0 0 960 150"><rect class="box" x="20" y="35" width="250" height="70" rx="12"/><text class="t" x="145" y="76" text-anchor="middle">dsh 工作区生成 JSON</text><line class="flow" x1="280" y1="70" x2="345" y2="70"/><rect class="accent" x="355" y="35" width="250" height="70" rx="12"/><text class="t" x="480" y="76" text-anchor="middle">Skerry 校验并创建草稿</text><line class="flow" x1="615" y1="70" x2="680" y2="70"/><rect class="box" x="690" y="35" width="250" height="70" rx="12"/><text class="t" x="815" y="76" text-anchor="middle">用户审核 / 发布</text></svg><figcaption>生成后先导入校验，再人工审核发布</figcaption></figure><pre><code id="compile-example">{"title":"示例主题","markdown":"需要核对的结论 [S1]","sources":[{"document_id":"document-id","span_id":"span-id","version_id":"source-version","offset":0,"length":100}]}</code></pre><p>导入接口为 <code>POST /v1/knowledge/bases/:base_id/topics/import</code>。更新已有主题还需 page_id 与 expected_revision_id。服务校验结构、版本、引用范围和冲突，不发模型请求；重复导入按内容与版本合同处理。</p><p>正文最多 12000 字符。来源为 1–12 项、合计最多 20000 字符；[S1] 对应 sources 第一项。这是知识发布的草稿格式，不是研究报告或 PPT 的强制中间协议。</p>
+
+          <!-- 02 -->
+          <section id="ingest" class="manual-section">
+            <span class="chapter-kicker">02 / COMPILE WORKFLOW · SKERRY-INGEST</span>
+            <h2>知识编译工作流：自动分层、确定性打包与批量审核</h2>
+            <p>长篇技术书或论文合集如果直接让单个对话窗口“一口气读完再写 Wiki”，往往会因上下文腐烂导致后半本遗漏、跨章割裂或引用偏移手算出错。<code>skerry-ingest</code> 将编译升级为<strong>按字数自动分层 + 确定性脚本验算 + 服务端锚定校验 + 批量人工审核</strong>的工程流水线。</p>
+
+            <div class="phase-grid">
+              <article class="phase-card">
+                <div class="phase-card-head"><span class="phase-tag">TIER AUTO</span><span class="phase-file">≤ 50k vs &gt; 50k 字符</span></div>
+                <h3>按全库字符规模自动分层</h3>
+                <p>先调用 <code>knowledge_list_sources(include_outline=true)</code> 拿到全库字数与章节大纲。<code>≤ 50k</code> 字符由单代理顺序通读编译；<code>&gt; 50k</code> 字符自动切换 <strong>Map-Reduce</strong> 模式，由 <code>dsh</code> 并行派发多个子代理分模块编译，主代理汇总生成 <code>overview.md</code> 与跨模块链接。</p>
+              </article>
+              <article class="phase-card">
+                <div class="phase-card-head"><span class="phase-tag">SCRIPTS</span><span class="phase-file">check_coverage.py · pack_drafts.py</span></div>
+                <h3>确定性脚本杜绝引用与覆盖盲区</h3>
+                <p>草稿按统一模板 <code>templates/topic-draft.md</code> 落盘。<code>check_coverage.py</code> 核验全书章节覆盖率；<code>pack_drafts.py</code> 对照本地 <code>sources-cache/</code> 原文自动计算精确 Unicode <code>offset</code>/<code>length</code>、校验 <code>[S1]</code> 编号与主题链接，一键打包出 <code>import-bundle.json</code>。</p>
+              </article>
+              <article class="phase-card">
+                <div class="phase-card-head"><span class="phase-tag">IMPORT API</span><span class="phase-file">import · import-batch</span></div>
+                <h3>单页与批量导入（支持原文摘录锚定）</h3>
+                <p>支持单页 <code>POST /v1/knowledge/bases/:base_id/topics/import</code> 与批量 <code>POST /v1/knowledge/bases/:base_id/topics/import-batch</code>（单批最多 <strong>60 页</strong> + <code>overview_markdown</code>）。每页正文最多 <strong>12,000</strong> 字符、来源 <strong>1–24</strong> 项，支持 <code>quote</code> 或 <code>quote_start</code>+<code>quote_end</code> 由服务端自动定位，并持久化结构化 <code>links</code>。</p>
+              </article>
+              <article class="phase-card">
+                <div class="phase-card-head"><span class="phase-tag">REVIEW GATE</span><span class="phase-file">publish-drafts</span></div>
+                <h3>显式审核与一键批量发布</h3>
+                <p>更新已有主题必须携带 <code>page_id</code> 与 <code>expected_revision_id</code> 防并发覆盖。导入仅生成待审核草稿；用户在「主题 Wiki」核对正文、链接与来源后可单页发布或调用 <code>POST /v1/knowledge/bases/:base_id/topics/publish-drafts</code> 批量发布，二次校验失败时保留现有正式知识。</p>
+              </article>
+            </div>
+
+            <figure class="diagram">
+              <svg class="dg" role="img" aria-label="知识编译完整闭环：大纲分层、子代理编译、脚本打包、服务端校验与人工审核发布" viewBox="0 0 960 175">
+                <rect class="box" x="16" y="34" width="196" height="98" rx="12"/>
+                <text class="t" x="114" y="70" text-anchor="middle">1. 大纲与自动分层</text>
+                <text class="s" x="114" y="94" text-anchor="middle">≤50k 单代理</text>
+                <text class="s" x="114" y="114" text-anchor="middle">&gt;50k Map-Reduce</text>
+
+                <line class="flow" x1="218" y1="83" x2="252" y2="83"/>
+                <rect class="box" x="258" y="34" width="204" height="98" rx="12"/>
+                <text class="t" x="360" y="70" text-anchor="middle">2. 确定性脚本验算</text>
+                <text class="s" x="360" y="94" text-anchor="middle">check_coverage.py</text>
+                <text class="s" x="360" y="114" text-anchor="middle">pack_drafts.py 打包</text>
+
+                <line class="flow" x1="468" y1="83" x2="502" y2="83"/>
+                <rect class="accent" x="508" y="34" width="212" height="98" rx="12"/>
+                <text class="t" x="614" y="70" text-anchor="middle">3. 显式导入校验</text>
+                <text class="s" x="614" y="94" text-anchor="middle">单批 ≤60 页 · ≤24 来源</text>
+                <text class="s" x="614" y="114" text-anchor="middle">摘录锚定 + 链接落库</text>
+
+                <line class="flow" x1="726" y1="83" x2="760" y2="83"/>
+                <rect class="box" x="766" y="34" width="178" height="98" rx="12"/>
+                <text class="t" x="855" y="70" text-anchor="middle">4. 人工审核发布</text>
+                <text class="s" x="855" y="94" text-anchor="middle">单页 / 批量发布</text>
+                <text class="s" x="855" y="114" text-anchor="middle">保留修订历史</text>
+              </svg>
+              <figcaption>编译草稿经确定性脚本与服务端双重校验，再通过人工审核闸门进入正式 Wiki</figcaption>
+            </figure>
+
+            <pre><code id="compile-example">{
+  "title": "示例主题",
+  "markdown": "需要核对的结论 [S1]",
+  "sources": [
+    {
+      "document_id": "document-id",
+      "span_id": "span-id",
+      "version_id": "source-version",
+      "offset": 0,
+      "length": 100
+    }
+  ]
+}</code></pre>
+            <div class="callout subtle">
+              <span class="callout-icon">ⓘ</span>
+              <span>上述 JSON 仅用于主题 Wiki 的知识发布草稿协议（兼容 <code>quote</code> / <code>quote_start</code>+<code>quote_end</code> 与 <code>links</code> 字段），不用于约束研究报告或 PPTX 的中间格式。导入成功与结构校验通过，不等于事实正确。</span>
+            </div>
           </section>
-          <section id="review" class="manual-section">
-            <span class="chapter-kicker">03 / NATIVE WIKI</span>
-            <h2>审核与复核</h2>
-            <p>导入或手动编辑形成待审核草稿。用户核对正文与来源后发布；服务重新验证引用和版本，失败时保留现有正式知识。导入成功、结构通过不等于事实正确。</p><p>来源变化仍需复核，主题修订、发布历史、结构检查与历史内容体检继续可读。新的模型体检交给原生 dsh，不再提供服务端模型体检执行按钮。</p>
+
+          <!-- 03 -->
+          <section id="qa-lint" class="manual-section">
+            <span class="chapter-kicker">03 / QA, FILE-BACK &amp; HEALTH LINT</span>
+            <h2>可追溯问答、知识回流与健康体检</h2>
+
+            <h3>问答三段漏斗与一键知识回流（<code>skerry-knowledge</code>）</h3>
+            <p>围绕单书或多书提问时，<code>skerry-knowledge</code> 先将问题分流为 <strong>Fast QA</strong>（概念定义、单点事实）与 <strong>Deep QA</strong>（跨章节对比、机制推导、方案权衡），严格按三段漏斗检索而非盲目撒网：</p>
+            <ol class="manual-steps">
+              <li><span>1</span><div><strong>Index-First（目录与概览优先）</strong><p>已知 <code>knowledge_base_id</code> 时直接调 <code>knowledge_get_context</code>，读取全书 <code>overview</code> 与已编译主题目录，快速定位最相关的已沉淀主题页。</p></div></li>
+              <li><span>2</span><div><strong>Graph-Hop（沿主题图谱跳转）</strong><p>利用 <code>outgoing_links</code> 与 <code>knowledge_get_page</code> 追踪关联主题与对比页，再用精度优先的 <code>knowledge_search</code>（<code>kinds</code> / <code>path_prefix</code> 过滤）补齐细粒度命中。</p></div></li>
+              <li><span>3</span><div><strong>Source-Verify（12k 原文核验与回流）</strong><p>对所有关键数据、公式与边界条件调用 <code>knowledge_read_source</code> 核对一手原文，回复中附带可点击的 <code>[S1]</code> 与行号坐标。高价值综合回答可在工作台点击<strong>一键沉淀（File-Back）</strong>，整理为待审核 Wiki 草稿反哺知识库。</p></div></li>
+            </ol>
+
+            <h3>Karpathy 风格健康体检（<code>skerry-lint</code>）</h3>
+            <p>知识库随着反复编辑和原书更新会自然退化。在「书籍知识库」或「主题 Wiki」点击体检入口即可在原生 <code>dsh</code> 启动 <code>skerry-lint</code>（默认<strong>只读诊断</strong>，绝不私自改库）：先导出只读快照至 <code>lint-work/&lt;base_id&gt;/</code>，运行确定性脚本 <code>scripts/lint_wiki.py</code> 零遗漏检出陈旧 <code>version_id</code>、无来源页、断链、零入链孤立页、疑似重复标题、未覆盖原文以及过长（&gt;8,000 字）/过薄（&lt;250 字）页面，再对照 <code>references/lint-rubric.md</code> 执行六维语义审校：</p>
+
+            <div class="lint-dim-grid">
+              <article><strong>1. 跨页矛盾</strong><p>识别互斥定义、参数或机制表述，排除前提差异后并列双方证据坐标。</p></article>
+              <article><strong>2. 证据与论断失配</strong><p>抽查高影响量化结论与普遍断言，核对原文防止数字、单位或否定词失真。</p></article>
+              <article><strong>3. 陈旧论断复核</strong><p>对标红的 <code>stale_pages</code> 读取新版原文，区分“仅更新坐标”还是“必须重写”。</p></article>
+              <article><strong>4. 重复与身份混乱</strong><p>发现同义概念分裂在多个孤立页，或单页吞并两个独立概念。</p></article>
+              <article><strong>5. 概念缺失与补链</strong><p>定位多页高频依赖却无独立解释页的核心概念，以及缺互链的强相关主题。</p></article>
+              <article><strong>6. 覆盖盲区</strong><p>对照 <code>uncovered_sources</code> 识别重要但尚未编译进 Wiki 的章节与附录。</p></article>
+            </div>
+            <p>最终输出按高/中/低风险分级的 <code>lint-report.md</code>；仅当用户明确要求修复时，再复用 <code>skerry-ingest</code> 打包待审核修复草稿。</p>
           </section>
-          <section id="workspace" class="manual-section">
-            <span class="chapter-kicker">04 / NATIVE WIKI</span>
-            <h2>持久的原生工作台</h2>
-            <p>正式地址为 <code>/knowledge/agent</code>，<code>/wiki/agent</code> 是别名；旧 <code>/knowledge/chat</code> 跳转。稳定的 <code>/dsh/</code> 代理入口连接完整官方 Web Host。Skerry 负责输入、消息、引用与成果阅读；官方客户端负责原生会话同步与恢复。</p><p>首次进入只加载界面，不自动调用 session.create。页面切换保留会话界面和草稿，参考资料变化不创建替代会话；刷新不重放输入。待回应或有未提交输入时会提示离开，强制刷新可能结束阻塞式提问。工作区、会话导航、并发写锁和恢复语义由 dsh 自己管理。</p><p>保存实例地址只配置连接，不提交任务。默认连接已有 dsh，启动按钮只启动常驻 Host，遵守既有 DSH_HOME。当前锁定发布版为 <code>0.2.2-rc.5</code>，不自动追随 alpha；不按研究阶段生成临时用户目录或替换工具权限。</p>
+
+          <!-- 04 -->
+          <section id="research" class="manual-section">
+            <span class="chapter-kicker">04 / DEEP RESEARCH · SKERRY-RESEARCH</span>
+            <h2>STORM 深度研究工作流</h2>
+            <p>单一线程线性检索写长报告极易陷入确认偏误和上下文腐烂。<code>skerry-research</code> 在用户选定工作区建立可落盘、可中断续跑的四阶段目录 <code>research/&lt;topic-slug&gt;/</code>，用<strong>多视角并行子代理取证压缩 + 写前矩阵锁大纲 + 脚本与独立 Critic 审校</strong>保证论证严密。</p>
+
+            <figure class="diagram">
+              <svg class="dg" role="img" aria-label="skerry-research 四阶段 STORM 并行研究流水线" viewBox="0 0 960 180">
+                <rect class="box" x="16" y="34" width="196" height="104" rx="12"/>
+                <text class="acc" x="114" y="58" text-anchor="middle">PHASE 0</text>
+                <text class="t" x="114" y="82" text-anchor="middle">研究简报对齐</text>
+                <text class="s" x="114" y="106" text-anchor="middle">00-brief.md</text>
+                <text class="s" x="114" y="124" text-anchor="middle">目标 · 读者 · 边界</text>
+
+                <line class="flow" x1="218" y1="86" x2="250" y2="86"/>
+                <rect class="accent" x="256" y="34" width="212" height="104" rx="12"/>
+                <text class="acc" x="362" y="58" text-anchor="middle">PHASE 1 · STORM</text>
+                <text class="t" x="362" y="82" text-anchor="middle">多视角并行子代理</text>
+                <text class="s" x="362" y="106" text-anchor="middle">01-plan.md + evidence/</text>
+                <text class="s" x="362" y="124" text-anchor="middle">原理 · 代价 · 反例 · 对比</text>
+
+                <line class="flow" x1="474" y1="86" x2="506" y2="86"/>
+                <rect class="box" x="512" y="34" width="204" height="104" rx="12"/>
+                <text class="acc" x="614" y="58" text-anchor="middle">PHASE 2</text>
+                <text class="t" x="614" y="82" text-anchor="middle">证据矩阵与锁大纲</text>
+                <text class="s" x="614" y="106" text-anchor="middle">02-matrix.md</text>
+                <text class="s" x="614" y="124" text-anchor="middle">强度分级 · 冲突显式保留</text>
+
+                <line class="flow" x1="722" y1="86" x2="754" y2="86"/>
+                <rect class="box" x="760" y="34" width="184" height="104" rx="12"/>
+                <text class="acc" x="852" y="58" text-anchor="middle">PHASE 3</text>
+                <text class="t" x="852" y="82" text-anchor="middle">成稿与双审校</text>
+                <text class="s" x="852" y="106" text-anchor="middle">report.md + audit.md</text>
+                <text class="s" x="852" y="124" text-anchor="middle">audit_report.py + Critic</text>
+              </svg>
+              <figcaption>主代理不直接吞咽全部原始长章节，仅消化并行子代理压缩后的原子证据包</figcaption>
+            </figure>
+
+            <div class="phase-grid">
+              <article class="phase-card">
+                <div class="phase-card-head"><span class="phase-tag">STORM AXES</span><span class="phase-file">evidence/axis-*.md</span></div>
+                <h3>正交与对抗视角隔离取证</h3>
+                <p>围绕「核心原理机制」「工程代价与定量边界」「反例、失效模式与对立观点」「跨书/外部方案对比」拆出 3–4 条研究轴，每条轴派发独立 <code>dsh</code> 子代理在隔离上下文检索并落盘原子证据包。</p>
+              </article>
+              <article class="phase-card">
+                <div class="phase-card-head"><span class="phase-tag">CRITIC &amp; AUDIT</span><span class="phase-file">audit_report.py</span></div>
+                <h3>脚本校验 + 独立对抗审校</h3>
+                <p>成稿后先跑 <code>scripts/audit_report.py</code> 排查未定义引用、缺定位坐标或无证据量化断言，再由独立 Critic 核查结论是否越过证据强度、反例是否真正影响最终建议；交付末尾推荐 1–3 个可 File-Back 回流的新主题。</p>
+              </article>
+            </div>
+            <p>所有新研究文件保存在你选定的工作区；「历史成果」只读保留旧研究任务、报告、引用与文件下载，不再创建、重试或恢复旧研究队列。</p>
           </section>
-          <section id="qa" class="manual-section">
-            <span class="chapter-kicker">05 / NATIVE WIKI</span>
-            <h2>原生会话与工具执行</h2>
-            <p>在原生会话中提出需求，由 dsh 安排模型请求、上下文、知识 MCP 与其他工具。多轮追问、历史、审批、用户提问、模型切换和文件预览遵守当前原生版本与个人配置。</p><p>Skerry 不双写聊天、Prompt 或工具轨迹，不建立书籍到会话映射。两个会话检索不同书籍时，各自请求显式范围，不依赖浏览器当前选书。</p><p>浏览器嵌入、原生审批、工具和文件产出需要在目标环境验收。同一数据目录并不允许两个进程同时抢占会话写锁。</p>
+
+          <!-- 05 -->
+          <section id="presentation" class="manual-section">
+            <span class="chapter-kicker">05 / NATIVE PPTX ENGINE · SKERRY-PRESENTATION</span>
+            <h2>原生可编辑 PPTX 引擎：故事板、OOXML 编译与视觉 QA</h2>
+            <p>为了彻底告别“满屏要点列表”“AI 紫蓝渐变千篇一律”“中文换行越界重叠”的劣质幻灯片，<code>skerry-presentation</code> 建立了<strong>四阶段故事板优先 + 声明式 JSON 规格 + 零依赖纯 Python OOXML 编译器 + 几何与视觉接触表闭环 QA</strong> 体系，稳定输出 100% 原生可编辑的 <code>.pptx</code>。</p>
+
+            <ol class="manual-steps">
+              <li><span>0</span><div><strong>受众与视觉基调对齐（<code>00-brief.md</code>）</strong><p>明确目标受众、沟通目的、讲述/阅读场景，并按内容气质选定 4 套精调设计主题之一。</p></div></li>
+              <li><span>1</span><div><strong>核实一手证据与锁定金字塔故事板（<code>01-storyboard.md</code>）</strong><p>遵循 SCQA + Assertion-Evidence 原则，强制每页使用<strong>结论式标题（Action Title）</strong>（禁用“概述/分析/总结”等空洞标签），严格控制上屏密度（≤ 90–140 等效中文字），完整推导与引用坐标进入 <code>speaker_notes</code>。</p></div></li>
+              <li><span>2</span><div><strong>声明式规格编译原生 OOXML（<code>02-deck-spec.json</code> → <code>build_deck.py</code>）</strong><p>调用内置零依赖纯 Python 编译器 <code>scripts/build_deck.py</code>：显式声明中英双字体（<code>&lt;a:ea&gt;</code> / <code>&lt;a:latin&gt;</code>）、安全字号拟合、原生可编辑表格与图表、演讲者备注，以及 300 DPI <code>matplotlib</code> 定量图等比嵌入。后续改单页或换主题只需增量编辑 JSON 重编。</p></div></li>
+              <li><span>3</span><div><strong>确定性几何 + 视觉接触表闭环 QA（<code>audit_deck.py --strict</code>）</strong><p>强制审计 OOXML 断链、画布越界、前景碰撞、中文纵向溢出风险、空洞标题与连续重复版式，并生成整套缩略图 <code>contact-sheet.png</code> 与 <code>audit-report.md</code>，Error 归零后再交付并在工作台原位翻页预览。</p></div></li>
+            </ol>
+
+            <h3>4 套内置设计主题与 14 种内容版式原型</h3>
+            <div class="theme-swatch-grid">
+              <div class="theme-swatch">
+                <div class="theme-swatch-bar swatch-editorial"></div>
+                <code>editorial_light</code>
+                <span>书籍综览、学术与研究汇报</span>
+              </div>
+              <div class="theme-swatch">
+                <div class="theme-swatch-bar swatch-executive"></div>
+                <code>executive_slate</code>
+                <span>架构评审、技术选型与决策对比</span>
+              </div>
+              <div class="theme-swatch">
+                <div class="theme-swatch-bar swatch-studio"></div>
+                <code>studio_dark</code>
+                <span>技术深潜、系统演讲与高对比展示</span>
+              </div>
+              <div class="theme-swatch">
+                <div class="theme-swatch-bar swatch-warm"></div>
+                <code>warm_paper</code>
+                <span>人文随笔、读书笔记与轻量讲述</span>
+              </div>
+            </div>
+
+            <div class="wiki-pill-row" aria-label="14 种内置版式原型">
+              <span class="wiki-pill accent">14 版式（相邻内容页不重复）</span>
+              <span class="wiki-pill">cover</span>
+              <span class="wiki-pill">section</span>
+              <span class="wiki-pill">statement</span>
+              <span class="wiki-pill">metric</span>
+              <span class="wiki-pill">split</span>
+              <span class="wiki-pill">grid</span>
+              <span class="wiki-pill">process</span>
+              <span class="wiki-pill">state_change</span>
+              <span class="wiki-pill">chart</span>
+              <span class="wiki-pill">table</span>
+              <span class="wiki-pill">timeline</span>
+              <span class="wiki-pill">figure</span>
+              <span class="wiki-pill">quote</span>
+              <span class="wiki-pill">summary</span>
+            </div>
           </section>
-          <section id="budgets" class="manual-section">
-            <span class="chapter-kicker">06 / NATIVE WIKI</span>
-            <h2>独立 MCP 与资源边界</h2>
-            <p>稳定入口为 <code>/v1/mcp/knowledge</code>，使用 Streamable HTTP。连接授权持续有效、可撤销且不绑定 Agent Run。不打开 Skerry 工作台，外部原生 dsh 也能使用知识服务。</p><table class="info-table"><thead><tr><th>工具</th><th>用途</th></tr></thead><tbody><tr><td>knowledge_list_bases</td><td>列出允许访问的知识库</td></tr><tr><td>knowledge_get_context</td><td>读取说明、结构与目录</td></tr><tr><td>knowledge_search</td><td>在显式范围检索知识和原文预览</td></tr><tr><td>knowledge_get_page</td><td>分页读取正文、引用与关系</td></tr><tr><td>knowledge_list_sources</td><td>列出资料与段落标识</td></tr><tr><td>knowledge_read_source</td><td>读取指定版本的范围及相邻定位</td></tr></tbody></table><figure class="diagram"><svg class="dg" role="img" aria-label="授权、范围与版本共同约束知识读取" viewBox="0 0 960 150"><rect class="box" x="20" y="35" width="250" height="70" rx="12"/><text class="t" x="145" y="76" text-anchor="middle">持续知识范围授权</text><line class="flow" x1="280" y1="70" x2="345" y2="70"/><rect class="accent" x="355" y="35" width="250" height="70" rx="12"/><text class="t" x="480" y="76" text-anchor="middle">显式知识库请求范围</text><line class="flow" x1="615" y1="70" x2="680" y2="70"/><rect class="box" x="690" y="35" width="250" height="70" rx="12"/><text class="t" x="815" y="76" text-anchor="middle">版本与分页校验</text></svg><figcaption>授权、范围与版本共同约束知识读取</figcaption></figure><p>鉴权、越权、版本失效和服务故障显式报错，不伪装为空结果。搜索候选是定位预览，不是全文。保留分页、单次响应大小与普通资源保护，移除阶段预算、证据覆盖上报与预算扩容工具。</p>
+
+          <!-- 06 -->
+          <section id="workbench" class="manual-section">
+            <span class="chapter-kicker">06 / NATIVE WORKBENCH &amp; FILE-BASED SKILLS</span>
+            <h2>持久原生工作台与 5 大文件式 Skills</h2>
+            <p>工作台正式路由为 <code>/knowledge/agent</code>（<code>/wiki/agent</code> 为别名，旧 <code>/knowledge/chat</code> 自动跳转），通过同源 <code>/dsh/</code> 代理连接锁定发布版 <code>0.2.2-rc.5</code> 的完整官方 <code>dsh</code> Web Host（遵守既有 <code>DSH_HOME</code>）。首次进入只加载界面，<strong>不自动调用 <code>session.create</code></strong>；页面切换保留会话与草稿，<strong>刷新不重放输入</strong>，Skerry 也不再双写聊天记录或维护书籍到会话的私有映射。</p>
+            <p>模型供应商与本地文件凭据统一在 <code>dsh</code> 原生设置中管理。Skerry 受管 Skill 目录（默认 <code>~/.skerry/skills/&lt;slug&gt;/</code>）是真实文件系统目录，包含 <code>SKILL.md</code>、<code>references/</code>、<code>scripts/</code>（自动赋予 <code>0o700</code> 可执行权限）、<code>templates/</code> 与 <code>assets/</code>，支持完整文件包 ZIP 导入/导出、在线编辑与版本回滚（导入不执行脚本，保留路径穿越与覆盖保护）；内置包未修改时可随 Skerry 安全升级，已修改包保留用户内容与回滚快照。</p>
+
+            <div class="skill-grid">
+              <article class="skill-card">
+                <div class="skill-card-head"><code>skerry-ingest</code><span>知识编译</span></div>
+                <p>自动分层（单代理 / Map-Reduce 并行）将原书编译为带双向链接与版本化引用的主题草稿包，输出可直接批量导入的 JSON。</p>
+                <div class="skill-scripts"><code>scripts/check_coverage.py</code><code>scripts/pack_drafts.py</code><code>templates/topic-draft.md</code></div>
+              </article>
+              <article class="skill-card">
+                <div class="skill-card-head"><code>skerry-knowledge</code><span>问答与回流</span></div>
+                <p>Fast / Deep 问题分流，沿「目录优先 → 关系跳转 → 原文核验」漏斗作答，配合工作台一键 File-Back 反哺 Wiki。</p>
+                <div class="skill-scripts"><code>references/citations.md</code></div>
+              </article>
+              <article class="skill-card">
+                <div class="skill-card-head"><code>skerry-research</code><span>深度研究</span></div>
+                <p>四阶段 STORM 多视角并行子代理取证、主张-证据-冲突矩阵锁定大纲、分节成稿与独立 Critic 对抗审校。</p>
+                <div class="skill-scripts"><code>scripts/audit_report.py</code><code>references/report-review.md</code><code>templates/evidence-packet.md</code></div>
+              </article>
+              <article class="skill-card">
+                <div class="skill-card-head"><code>skerry-lint</code><span>健康体检</span></div>
+                <p>只读快照体检：脚本零遗漏扫出陈旧版本、断链、孤立页与覆盖盲区，叠加六维语义审校并按风险分级报告。</p>
+                <div class="skill-scripts"><code>scripts/lint_wiki.py</code><code>references/lint-rubric.md</code></div>
+              </article>
+              <article class="skill-card">
+                <div class="skill-card-head"><code>skerry-presentation</code><span>原生 PPTX</span></div>
+                <p>金字塔故事板 + 零依赖纯 Python OOXML 编译器（14 版式 × 4 主题）+ 几何溢出审计与视觉接触表闭环 QA。</p>
+                <div class="skill-scripts"><code>scripts/build_deck.py</code><code>scripts/audit_deck.py</code><code>templates/deck-spec.json</code></div>
+              </article>
+            </div>
+            <p>所有内置 Skills 均通过 <code>dsh</code> 有效预设的文件发现插件注册目录，保留用户既有 Skills、默认根、预设与工具；它们是可编辑、可替换的方法包，而非服务端硬编码的封闭循环。</p>
           </section>
-          <section id="tasks" class="manual-section">
-            <span class="chapter-kicker">07 / NATIVE WIKI</span>
-            <h2>报告、PPT 与历史成果</h2>
-            <p>研究、报告与 PPT 在原生会话中完成，使用用户的模型、工作区、原生工具和所选 Skills。dsh 决定怎样规划、取证、修改与交付，Skerry 不强制阶段 JSON、逐章审稿或固定 PPT 故事板。</p><p>文件位于所选工作区，生成结果与错误以原生会话为准。「历史成果」只读保留旧研究任务、报告、引用与文件下载，不再创建、重试或恢复旧研究队列。</p>
-          </section>
-          <section id="config" class="manual-section">
-            <span class="chapter-kicker">08 / NATIVE WIKI</span>
-            <h2>连接与文件式 Skills</h2>
-            <p>模型供应商和本地文件凭据由 dsh 原生设置管理。Skerry 配置保留 Host 连接、MCP 接入与受管 Skill 目录，退出旧 Runtime、模型密钥和 Token 统计面板。</p><p>Skill 当前事实来源是真实目录，默认位于 <code>~/.skerry/skills/&lt;slug&gt;/SKILL.md</code> 及 references、scripts、assets，实际目录以连接配置为准。导入、导出、编辑与版本回滚操作完整文件包，二进制资源随包保留。导入不执行脚本，路径穿越和覆盖保护仍生效。</p><p>skerry-knowledge、skerry-ingest、skerry-research 和 skerry-presentation 提供可选方法。通过有效预设的文件发现插件注册目录，保留原有 Skills、默认根、预设与工具；目录更新按原生版本的发现规则刷新。</p>
-          </section>
-          <section id="security" class="manual-section">
-            <span class="chapter-kicker">09 / NATIVE WIKI</span>
-            <h2>权限、凭据与存储</h2>
-            <p>知识 MCP 限制的是知识访问范围。完整 dsh 的文件、Shell、Web 和其他工具权限仍由用户的原生配置与审批控制，不能宣传为整个 Agent 的隔离保证。</p><p>原生登录令牌不回显到状态。显示 MCP 配置是显式本地操作，配置可能包含连接凭据。模型凭据由 dsh 的本地文件提供者保存，遵守不使用钥匙串的要求。不要公开登录链接或密钥。</p><table class="info-table"><thead><tr><th>数据</th><th>事实来源</th></tr></thead><tbody><tr><td>会话、消息、历史与模型配置</td><td>dsh 自身目录</td></tr><tr><td>知识、来源、索引、引用、版本与审核</td><td>Skerry SQLite 与已有领域存储</td></tr><tr><td>Skill 当前文件及版本归档</td><td>Skerry 受管 Skill 目录</td></tr><tr><td>报告、PPTX、中间笔记</td><td>用户所选工作区</td></tr></tbody></table><p>SQLite 快照不包含 PPTX、照片、附件和 Skill 文件。完整备份需同时覆盖相关目录及 dsh 历史和本地凭据。切换架构不自动删除旧数据，不编辑私有日志伪造原生会话。</p>
-          </section>
-          <section id="limits" class="manual-section">
-            <span class="chapter-kicker">10 / NATIVE WIKI</span>
-            <h2>验证与能力边界</h2>
-            <p>接口与代码检查能验证旧执行入口退役、知识发布版本校验及连接不自动创建会话，但不能代替真实模型与浏览器验收。</p><ul class="manual-list"><li>需在目标环境验证同实例连续会话、历史、审批、原生工具、Skill 刷新与文件产出。</li><li>需验证 Host 重启、登录失效、会话写锁、MCP 断线与文件写入失败显示真实错误，不自动替用户重做任务。</li><li>对比独立和内嵌 dsh 时使用同模型、预设、工作区、Skills 和权限；不要求随机文字逐字相同。</li><li>不存在普遍答案或 PPT 质量保证。引用可定位、结构通过、模型自报一致不等于每句话正确。</li></ul><p>依据见<a href="https://github.com/TiercelChow/Skerry/blob/main/docs/development/2026-12-11-dsh-native-wiki-integration.md">原生集成设计</a>；安装与操作见<a href="../manual/#wiki">使用手册</a>。</p>
+
+          <!-- 07 -->
+          <section id="boundaries" class="manual-section">
+            <span class="chapter-kicker">07 / STORAGE, SECURITY &amp; LIMITS</span>
+            <h2>存储事实来源、安全边界与诚实限制</h2>
+            <p><strong>权限边界清晰：</strong>知识 MCP 限制的是知识访问范围与只读属性；完整 <code>dsh</code> 的文件、Shell、Web 和其他工具权限由用户自身的原生配置与审批控制，不将 MCP 宣传为整个 Agent 的隔离保证。原生登录令牌不回显到状态，模型凭据由 <code>dsh</code> 本地文件提供者管理（不使用系统钥匙串）。</p>
+
+            <table class="info-table">
+              <thead><tr><th>数据类型</th><th>事实来源与备份注意</th></tr></thead>
+              <tbody>
+                <tr><td>主题 Wiki、图谱链接、来源索引、引用与修订历史</td><td><code>~/.skerry/skerry.db</code>（SQLite）</td></tr>
+                <tr><td>文件式 Skills 及历史版本回滚归档</td><td><code>~/.skerry/skills/</code> 受管目录</td></tr>
+                <tr><td>会话、消息历史、模型预设与本地凭据</td><td><code>dsh</code> 自身用户目录（<code>DSH_HOME</code>）</td></tr>
+                <tr><td>研究报告、证据包、PPTX、视觉接触表与草稿包</td><td>用户所选本地工作区目录</td></tr>
+              </tbody>
+            </table>
+
+            <p>SQLite 单文件快照不包含 PPTX、照片、附件、Skill 文件以及 <code>dsh</code> 历史与本地凭据；完整备份需先停止服务并同时覆盖上述目录。</p>
+            <ul class="manual-list">
+              <li>接口与确定性脚本可以验证引用坐标、版本一致性、链接完整性与 PPTX 几何防重叠，但不能代替真实模型与浏览器环境下的端到端验收。</li>
+              <li>需在目标环境验证同实例连续会话、审批交互、原生工具权限、Skill 刷新与工作区文件产出，并确认 Host 重启、写锁冲突或 MCP 断线时真实暴露错误而不静默重试。</li>
+              <li><strong>不存在普遍的答案或 PPT 质量保证：</strong>引用可定位、脚本全绿、结构校验通过不等于每句话都事实正确，关键结论仍须人工结合原文核验。</li>
+            </ul>
+            <p>详细集成设计见<a href="https://github.com/TiercelChow/Skerry/blob/main/docs/development/2026-12-11-dsh-native-wiki-integration.md">原生集成设计文档</a>；具体安装与上手操作请查阅<a href="../manual/#wiki">书籍 Wiki 使用手册</a>。</p>
           </section>
         </div>
       </div>
     </main>
-    <footer class="site-footer"><div class="section-shell docs-footer"><a class="brand" href="../"><img class="brand-mark small" src="../skerry-icon-64.png" alt="" width="24" height="24" />Skerry</a><span>Your private sanctuary of clarity.</span><a href="https://github.com/TiercelChow/Skerry" target="_blank" rel="noreferrer">GitHub ↗</a></div></footer>
+
+    <footer class="site-footer">
+      <div class="section-shell docs-footer">
+        <a class="brand" href="../"><img class="brand-mark small" src="../skerry-icon-64.png" alt="" width="24" height="24" /><span>Skerry</span></a>
+        <span>Your private sanctuary of clarity.</span>
+        <a href="https://github.com/TiercelChow/Skerry" target="_blank" rel="noreferrer">GitHub ↗</a>
+      </div>
+    </footer>
+
     <script type="module" src="../src/main.js"></script>
     <script type="module" src="../src/manual.js"></script>
     <script type="module" src="../src/llm-wiki.js"></script>

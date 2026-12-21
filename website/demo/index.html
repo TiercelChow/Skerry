@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="apple-touch-icon" sizes="180x180" href="../skerry-icon-180.png" />
+    <link rel="manifest" href="../site.webmanifest" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#e5eaf3" />
+    <meta name="description" content="Skerry 在线交互沙盒：内置示例数据，零后端直接体验阅境轩、时光机、任务中枢、书籍知识库、主题 Wiki 审核、原生 dsh 工作台与原生 PPTX 预览。" />
+    <link rel="canonical" href="https://tiercelchow.github.io/Skerry/demo/" />
+    <link rel="icon" href="../skerry-icon-64.png" type="image/png" />
+    <title>交互沙盒 · Skerry</title>
+  </head>
+  <body class="demo-app-body">
+    <a class="skip-link" href="#demo-main">跳到工作区</a>
+
+    <svg class="svg-defs" aria-hidden="true">
+      <symbol id="icon-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1v-9.5Z" /></symbol>
+      <symbol id="icon-book" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4H6.5A2.5 2.5 0 0 0 4 6.5v13Z" /><path d="M8 7h8M8 10h6" /></symbol>
+      <symbol id="icon-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></symbol>
+      <symbol id="icon-task" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="m7 9 2 2 4-4M14 10h3M7 15h10" /></symbol>
+      <symbol id="icon-code" viewBox="0 0 24 24"><path d="m8 9-4 3 4 3m8-6 4 3-4 3m-3-9-2 12" /></symbol>
+      <symbol id="icon-wiki" viewBox="0 0 24 24"><path d="M4 5.5A3.5 3.5 0 0 1 7.5 2H12v18H7.5A3.5 3.5 0 0 0 4 23V5.5ZM20 5.5A3.5 3.5 0 0 0 16.5 2H12v18h4.5A3.5 3.5 0 0 1 20 23V5.5Z" /></symbol>
+      <symbol id="icon-spark" viewBox="0 0 24 24"><path d="m12 3 1.3 4.2L17 9l-3.7 1.8L12 15l-1.3-4.2L7 9l3.7-1.8L12 3ZM19 15l.7 2.3L22 18l-2.3.7L19 21l-.7-2.3L16 18l2.3-.7L19 15ZM5 13l.8 2.2L8 16l-2.2.8L5 19l-.8-2.2L2 16l2.2-.8L5 13Z" /></symbol>
+      <symbol id="icon-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" /></symbol>
+      <symbol id="icon-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></symbol>
+      <symbol id="icon-collapse" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></symbol>
+      <symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-5-5 5 5-5 5" /></symbol>
+      <symbol id="icon-bookmark" viewBox="0 0 24 24"><path d="M6 4h12v17l-6-4-6 4V4Z" /></symbol>
+      <symbol id="icon-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6" /></symbol>
+      <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
+      <symbol id="icon-reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5" /></symbol>
+      <symbol id="icon-shield" viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.8 3.2 8.2 7.5 9.5 4.3-1.3 7.5-4.7 7.5-9.5V6L12 3Z" /><path d="m9 12 2 2 4-5" /></symbol>
+      <symbol id="icon-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></symbol>
+    </svg>
+
+    <div class="demo-app-shell" id="demo-shell">
+      <!-- Real Skerry Desktop Sidebar -->
+      <aside class="app-sidebar" data-glass="structural" aria-label="主导航">
+        <div class="sidebar-logo">
+          <img src="../skerry-icon-64.png" width="32" height="32" alt="" />
+          <div class="sidebar-brand">
+            <strong>Skerry</strong>
+            <span>Your private sanctuary of clarity.</span>
+          </div>
+        </div>
+
+        <nav class="sidebar-nav" id="sidebar-nav">
+          <div class="nav-group">
+            <span class="nav-group-label">日常</span>
+            <a id="home" href="#home" class="nav-item" data-route="home"><svg aria-hidden="true"><use href="#icon-home" /></svg><span>首页</span></a>
+            <a id="reader" href="#reader" class="nav-item" data-route="reader"><svg aria-hidden="true"><use href="#icon-book" /></svg><span>阅境轩</span></a>
+            <a id="timeline" href="#timeline" class="nav-item" data-route="timeline"><svg aria-hidden="true"><use href="#icon-clock" /></svg><span>时光机</span></a>
+            <a id="tasks" href="#tasks" class="nav-item" data-route="tasks"><svg aria-hidden="true"><use href="#icon-task" /></svg><span>任务中枢</span></a>
+            <a id="code-repo" href="#code-repo" class="nav-item" data-route="code-repo"><svg aria-hidden="true"><use href="#icon-code" /></svg><span>代码仓</span></a>
+          </div>
+          <div class="nav-group">
+            <span class="nav-group-label">知识</span>
+            <a id="knowledge" href="#knowledge" class="nav-item" data-route="knowledge"><svg aria-hidden="true"><use href="#icon-wiki" /></svg><span>书籍知识库</span><em class="nav-badge" id="nav-draft-badge">1</em></a>
+            <a id="agent" href="#agent" class="nav-item" data-route="agent"><svg aria-hidden="true"><use href="#icon-spark" /></svg><span>工作台</span></a>
+            <a id="settings" href="#settings" class="nav-item" data-route="settings"><svg aria-hidden="true"><use href="#icon-settings" /></svg><span>Wiki 配置</span></a>
+          </div>
+        </nav>
+
+        <div class="sidebar-footer">
+          <button type="button" class="sidebar-btn" data-demo-theme>
+            <svg aria-hidden="true"><use href="#icon-theme" /></svg>
+            <span data-demo-theme-label>外观 · 浅色</span>
+          </button>
+          <button type="button" class="sidebar-btn" data-demo-collapse>
+            <svg aria-hidden="true"><use href="#icon-collapse" /></svg>
+            <span>收起侧栏</span>
+          </button>
+          <a class="sidebar-btn sidebar-exit" href="../">
+            <svg aria-hidden="true"><use href="#icon-arrow" /></svg>
+            <span>返回官网</span>
+          </a>
+        </div>
+      </aside>
+
+      <!-- Main Workspace -->
+      <div class="app-main-wrap">
+        <header class="sandbox-topbar" data-glass="floating">
+          <div class="sandbox-title-group">
+            <span class="sandbox-pill"><i aria-hidden="true"></i>交互沙盒</span>
+            <h1 id="view-title">首页</h1>
+            <small class="sandbox-hint">内置示例数据 · 离线静态运行，不连接本机文件或模型</small>
+          </div>
+          <div class="sandbox-actions">
+            <button type="button" class="sb-btn" data-demo-reset title="重置所有演示修改">
+              <svg aria-hidden="true"><use href="#icon-reset" /></svg>
+              <span>重置数据</span>
+            </button>
+            <button type="button" class="sb-btn mobile-only" data-demo-theme aria-label="切换主题">
+              <svg aria-hidden="true"><use href="#icon-theme" /></svg>
+            </button>
+            <a class="sb-btn sb-btn-primary" href="../manual/#start">安装本地版</a>
+          </div>
+        </header>
+
+        <main id="demo-main" class="app-main" tabindex="-1"></main>
+      </div>
+
+      <!-- Mobile 5-Tab Bottom Dock (matches real Skerry mobile navigation) -->
+      <nav class="mobile-dock" data-glass="floating" aria-label="移动主导航">
+        <a href="#home" data-route="home"><svg aria-hidden="true"><use href="#icon-home" /></svg><span>首页</span></a>
+        <a href="#reader" data-route="reader"><svg aria-hidden="true"><use href="#icon-book" /></svg><span>阅境轩</span></a>
+        <a href="#timeline" data-route="timeline"><svg aria-hidden="true"><use href="#icon-clock" /></svg><span>时光机</span></a>
+        <a href="#tasks" data-route="tasks"><svg aria-hidden="true"><use href="#icon-task" /></svg><span>任务中枢</span></a>
+        <a href="#knowledge" data-route="knowledge"><svg aria-hidden="true"><use href="#icon-wiki" /></svg><span>Wiki</span></a>
+      </nav>
+    </div>
+
+    <!-- Frosted Glass Source Evidence Drawer -->
+    <aside id="evidence-drawer" class="evidence-drawer" data-glass="panel" hidden aria-label="原文来源溯源预览">
+      <div class="evidence-head">
+        <div>
+          <span class="evidence-kicker" id="ev-tag">[S1] · 原文核验</span>
+          <strong id="ev-path">02-eviction-policies.md</strong>
+        </div>
+        <button type="button" class="icon-btn" id="ev-close" aria-label="关闭来源预览"><svg aria-hidden="true"><use href="#icon-close" /></svg></button>
+      </div>
+      <div class="evidence-meta" id="ev-meta">第 12–24 行 · 版本已核验</div>
+      <blockquote class="evidence-quote" id="ev-quote"></blockquote>
+      <div class="evidence-foot">
+        <span class="evidence-shield"><svg aria-hidden="true"><use href="#icon-shield" /></svg>来源版本与偏移定位已核验</span>
+        <button type="button" class="sb-btn" id="ev-open-reader">在阅境轩查看原文 →</button>
+      </div>
+    </aside>
+
+    <!-- Toast Notification -->
+    <div id="demo-toast" class="demo-toast" role="status" aria-live="polite" hidden></div>
+
+    <script type="module" src="../src/demoApp.js"></script>
+  </body>
+</html>

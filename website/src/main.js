@@ -131,13 +131,13 @@ document.querySelectorAll('[data-copy]').forEach((button) => {
 document.querySelectorAll('[data-reveal-group]').forEach((group) => {
   const items = [...group.children].filter((item) => item.matches('[data-reveal]'))
   items.forEach((item, index) => {
-    item.style.setProperty('--reveal-delay', `${Math.min(index * 75, 300)}ms`)
+    item.style.setProperty('--reveal-delay', `${Math.min(index * 45, 135)}ms`)
   })
 })
 
 document.querySelectorAll('[data-reveal-sequence]').forEach((sequence) => {
   Array.from(sequence.children).forEach((item, index) => {
-    item.style.setProperty('--sequence-delay', `${60 + Math.min(index * 78, 390)}ms`)
+    item.style.setProperty('--sequence-delay', `${30 + Math.min(index * 45, 180)}ms`)
   })
 })
 

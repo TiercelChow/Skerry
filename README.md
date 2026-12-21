@@ -1,84 +1,114 @@
+<div align="center">
+
+<img src="frontend/public/skerry-icon-512.png" alt="Skerry" width="96" height="96" />
+
 # Skerry
 
-<img src="frontend/public/skerry-icon-192.png" alt="Skerry 礁石图标" width="96" height="96" />
+**Your private sanctuary of clarity.**
 
-> Your private sanctuary of clarity.
+面向个人深度思考与知识沉淀的本地优先工作台。  
+一个单二进制 Rust 服务，把 **阅境轩（Markdown / PDF / EPUB）**、**时光机**、**任务中枢**、**代码仓** 与 **每书独立 LLM Wiki（原生 `dsh` + 只读知识 MCP + 5 大文件式 Skills）** 融为一体。
 
-本地优先的 Rust 知识引擎与个人工作台，把 Markdown/PDF/EPUB 阅读、时光机小记、个人任务和按书维护的 LLM Wiki 放在同一个空间，并通过 Tool API / MCP 向外提供能力。
+[产品官网](https://tiercelchow.github.io/Skerry/) · [使用手册](https://tiercelchow.github.io/Skerry/manual/) · [LLM Wiki 架构](https://tiercelchow.github.io/Skerry/llm-wiki/) · [问题反馈](https://github.com/TiercelChow/Skerry/issues)
 
-**[访问产品官网与完整使用指南](https://tiercelchow.github.io/Skerry/)**
+</div>
 
-## 功能
+---
 
-### 阅境轩（本地书籍阅读器）
+## 为什么做 Skerry
 
-- Markdown、PDF、EPUB 统一书架；EPUB 按章节加载，支持目录、三主题、阅读进度和章节书签（不支持 DRM，暂不支持 EPUB 离线快照及 Wiki 编译）
-- 浏览本地任意文件夹，递归文件树导航
-- Markdown 全格式渲染 + 语法高亮 + 行号
-- Mermaid 图表渲染，点击全屏缩放/拖拽
-- LaTeX 数学公式（KaTeX）
-- 文档内链接跳转（相对路径解析、代码文件预览弹窗、锚点滚动）
-- 全屏沉浸阅读（H1 毛玻璃固定 + 文字穿过效果）
-- 翻页切换动画（方向跟随文件顺序）
-- 历史记录（服务端共享、命名、置顶、删除）
+大多数知识工具要么强绑定云端账号，要么要求你把原始文档迁进私有格式；而很多 AI 知识助手又在服务端硬编码黑盒 Agent 循环，导致问答难以核对、知识库日渐漂移。
 
-### 时光机
-- 类似朋友圈的碎片想法记录，支持 Markdown + 图片
-- 关键词搜索 + 时间筛选 + 标签
-- SQLite 独立保存小记，支持编辑正文、标签、附件和删除；保留记录时间，版本冲突不覆盖
-- 原图保存在应用数据目录；删除或移除附件会清理无引用原图和缩略图，共享图片保留
-- 缩略图默认 256 MiB 的字节容量上限，超限按 LRU 淘汰，支持调整上限和清空缓存
-- 旧图片只复制迁入、不改动旧库；缺图保留小记并提供重试入口，不再依赖 Obsidian 或插件
+Skerry 选择更清晰的分工与本地边界：
 
-### 阅境轩·书籍知识库（Book Wiki）
-- 为 Markdown 文集建立知识库，保留来源版本、章节定位、知识正文、引用和审核历史；原书只读
-- 通过独立标准 MCP 向原生 dsh 提供知识检索、正文和原文读取，不依赖聊天页面或 Agent Run
-- 工作台采用 Skerry 专属界面，复用官方 dsh 客户端；连续会话、模型、工具、审批、子代理和历史均由 dsh 管理
-- Skills 管理完整文件包，支持指令、参考资料、脚本、资源、ZIP 导入导出与版本回滚；Skerry 导入包时不执行脚本
-- 编译由原生 dsh Skill 生成草稿，用户显式导入后审核发布；Skerry 只做版本、结构和引用校验
-- 研究、报告与 PPT 在原生会话中完成；旧研究成果只读保留，不再启动旧研究队列
+- **基础能力独立、零模型依赖**：阅境轩、时光机、任务中枢、代码仓全部离线本地运行，不需要 Obsidian，不需要配置任何 API Key。
+- **原文只读，数据归己**：书籍原文保留在你电脑上的原始路径，不被迁移或改写；结构化知识、阅读进度、书签、小记与任务保存在本机 SQLite（默认 `~/.skerry/skerry.db`）。
+- **原生执行 + 显式审核**：书籍知识工作流采用 **原生 `dsh` Web Host + 独立只读知识 MCP + 文件式 Skills** 架构——对话、模型配置、子代理与工具执行留在原生 `dsh`，Skerry 专注知识资产、版本化引用、批量草稿校验与人工审核发布。
 
-### 任务中枢
-- 短期待办记录标题、描述、日期和重要程度
-- 长期任务支持多级子任务、进展记录、状态审计和归档
-- 任务、子任务与每条进展支持附件上传、下载和移除；每文件最多 50 MB，每区最多 20 个，附件合计最多 1 GB
-- 任务视图与月历视图适配桌面和手机端
-- 任务数据以本地 SQLite 为唯一事实来源
+---
 
-桌面根任务的信息和附件分别与下方拆解、进展两列对齐；手机详情和桌面子任务弹窗依次显示任务信息和附件。点击附件区的回形针上传，文件行点击下载。记录进展时可直接选取多个附件，与文字一起提交，无需保存后再补传。上传失败留在同一表单重试，已保存的文字和成功上传的文件不会重复创建；也可点击已有进展补充附件。文件保存在数据库同级 `tasks/attachments/`，编辑或归档任务不删除附件。完整备份需同时保留数据库和附件目录，单独的数据库快照不包含文件。
+## 核心功能
 
-### 其他
-- 代码仓（「日常」下：注册、详情、VS Code 打开）
-- 首页个人工作台（今日任务与逾期提醒、最近阅读、Wiki 编译/研究/审核动态、最近小记及系统存储概况；卡片可直接定位到对应内容）
+### 1. 阅境轩（Reader）
+- **多格式本地书架**：直接登记本地 **Markdown 文件夹**、单个 **PDF** 或 **EPUB**，无需迁移原文。
+- **富文本与技术阅读**：支持 CommonMark / GFM、表格、代码高亮、行内与块级 KaTeX 数学公式、含公式的 Mermaid 图表（支持放大拖拽查看）、Obsidian 风格链接与 Callout、H1–H6 实时目录。
+- **进度同步与书签笔记**：按文件分别记录 Markdown 滚动位置、PDF 页码与 EPUB 阅读进度，同步至服务端 SQLite（浏览器 `localStorage` 作为即时缓存）；支持在 Markdown / PDF / EPUB 中添加书签与阅读笔记并一键定位。
+- **沉浸与多端体验**：支持沉浸全屏、目录内文件名快速搜索，以及桌面与手机响应式阅读界面。
 
-导航统一为「日常」和「知识」，不再提供「管理」分组。已移除的模块不再出现在页面或工具列表中，已有本地记录和迁移历史保留，不自动清理用户数据。
+### 2. 书籍知识库 & 原生 `dsh` 工作台（LLM Wiki）
+为阅境轩中的 Markdown 文件夹建立 **每书独立知识库**，将阅读转化为可浏览、可溯源、可维护的主题 Wiki 与研究交付：
+
+- **独立只读知识 MCP（`/v1/mcp/knowledge`）**：基于 Streamable HTTP，持久授权、不绑定单次 Run，支持 Skerry 工作台或外部 `dsh` 直接接入，提供 6 个显式范围与版本校验工具：
+  - `knowledge_list_bases`：列出已授权知识库。
+  - `knowledge_get_context`：读取知识库 `overview` 概览、配置文档、主题目录与双向关系（`outgoing_links` / `incoming_link_count`）。
+  - `knowledge_search`：精度优先的 SQLite FTS5 检索（`AND` 优先 + 标题加权 + `OR` 回填），支持按 `kinds`、`document_id`、`path_prefix` 过滤。
+  - `knowledge_get_page`：分页读取主题正文、版本化引用与关联页面。
+  - `knowledge_list_sources`：列出原书文档、分段标识与可选大纲（`include_outline=true` 返回字符统计与标题骨架）。
+  - `knowledge_read_source`：支持单次最高 `12,000` 字符窗口读取指定版本原文与相邻片段。
+- **5 大内置文件式 Native Skills（`~/.skerry/skills/`）**：真实目录管理，支持 ZIP 导入/导出、在线编辑与版本回滚，配套确定性 Python 工具脚本：
+  - **`skerry-ingest`（知识编译）**：按语料规模自动分级（`≤ 50k` 字符单代理顺序编译；`> 50k` 字符自动调度多子代理 Map-Reduce 并行编译），配套 `scripts/check_coverage.py`（覆盖率核验）与 `scripts/pack_drafts.py`（从缓存原文自动计算 Unicode `offset`/`length`、校验引用与链接并打包批量导入 JSON）。
+  - **`skerry-knowledge`（知识问答）**：Fast / Deep 问答分流，遵循「目录优先 → 关系跳转 → 原文核验」三段检索漏斗；工作台支持将经核验的高价值问答结论一键 **沉淀回 Wiki 草稿（File-Back）**。
+  - **`skerry-research`（深度研究）**：四阶段工作区协议（`00-brief.md` → STORM 多视角并行取证 `evidence/` → 论点-证据矩阵与大纲锁定 `02-matrix.md` → 分节撰写 `report.md` 与 Critic 审校），配套 `scripts/audit_report.py` 自动化核查引用与结构。
+  - **`skerry-lint`（知识库体检）**：借鉴 Karpathy LLM Wiki 理念，通过 `scripts/lint_wiki.py` 与评分标准排查孤岛页面、失效链接、过期来源与覆盖盲区。
+  - **`skerry-presentation`（原生 PPTX 生成）**：四阶段故事板优先协议，内置零依赖纯 Python OOXML 编译器 `scripts/build_deck.py`（14 种专业版式原型、4 套主题、中英文双字体排印、原生表格/图表/演讲者备注/图片嵌入）与几何/溢出自检脚本 `scripts/audit_deck.py`，输出真正可编辑的高质量 `.pptx`。
+- **显式草稿导入与人工审核闸门**：支持单页导入（`POST /v1/knowledge/bases/:base_id/topics/import`）与批量导入（`POST /v1/knowledge/bases/:base_id/topics/import-batch`，单批最多 60 页并可同步更新 `overview.md`），支持 `quote` / `quote_start`+`quote_end` 服务端原文锚定解析、单页最多 24 条来源引用、结构化主题链接持久化，以及批量审核发布（`POST /v1/knowledge/bases/:base_id/topics/publish-drafts`）。
+- **历史成果只读归档**：完整保留历史研究报告、引用与文件下载。
+
+### 3. 时光机（Timeline）
+- **轻量图文流**：按时间倒序记录灵感与碎片笔记，支持 Markdown 正文、标签与单条最多 9 张图片（支持剪贴板直接粘贴，单图最大 20 MB，支持 PNG / JPEG / GIF / WebP）。
+- **检索与维护**：支持关键词防抖检索、标签与日期范围筛选、版本冲突保护下的编辑与删除。
+- **独立图片存储与有界缓存**：SQLite 为唯一事实来源；原图保存在应用数据目录 `timeline/images/`；缩略图保存在 `timeline/cache/`，默认上限 256 MB 并按 LRU 自动淘汰（可配 0–4096 MB）。支持手动单次复制迁移旧目录图片，不修改旧库文件。
+
+### 4. 任务中枢（Tasks）
+- **双尺度管理**：区分 **短期待办** 与 **长期任务**，支持紧迫度分组、状态与类型筛选、逾期/今日/受阻快捷视图。
+- **多级拆解与附件**：支持多级子任务树（支持拖拽或编辑调整层级并防止循环）、节点级进展记录与明确完成度、任务附件管理、关闭说明与归档历史。
+- **月历视图**：按月呈现顶层任务起止日程，点击日期展开当日有效子任务，电脑端支持双击日期快速建单。
+
+### 5. 首页工作台与代码仓（Home & Code Repo）
+- **首页聚合概览**：一站式查看待办聚焦、最近阅读、最新小记、书籍 Wiki 状态与存储信息，点击条目直达目标视图。
+- **本地代码仓（桌面端）**：登记本机 Git 仓库路径，快速查看当前分支、未提交变更、语言占比与最近提交，支持一键在 VSCode 打开。
+
+---
+
+## 技术架构
+
+| 层级 | 技术栈 |
+|------|--------|
+| 后端引擎 | Rust (Edition 2021)、Axum、Tokio、SQLite（`rusqlite` + FTS5）、`rust-embed` |
+| 前端界面 | Vue 3、TypeScript、Vite、Pinia、Element Plus、KaTeX、Mermaid、PDF.js、EPUB.js |
+| 智能执行层 | 原生 `dsh` Web Host（锁定 `0.2.2-rc.5`，`/dsh/` 同源代理）+ 独立只读知识 MCP（Streamable HTTP）+ 文件式 Native Skills |
+| 交付编译 | 零依赖纯 Python OOXML PPTX 编译器与几何审计器 + 研究/编译/体检确定性脚本 |
+| 官网与手册 | 独立静态多页站点（`website/`，Vite 构建，发布至 GitHub Pages） |
+
+- **严格本地边界**：仅连接本机数据库与本地文件系统，不依赖 Obsidian 或系统钥匙串；模型配置与本地文件凭据由原生 `dsh` 自行管理；Skerry 不双写聊天会话、不在服务端运行隐藏 Agent Loop。
+
+---
 
 ## 快速开始
 
-当前仓库尚未提供预编译 Release，需要在目标电脑上从源码构建。支持情况如下：
+### 环境要求
 
-| 系统 | 架构 | 构建方式 |
-|---|---|---|
-| macOS | Apple Silicon（arm64） | 在 Apple Silicon Mac 上原生构建 |
-| macOS | Intel（x86_64） | 在 Intel Mac 上原生构建 |
-| Windows 10 / 11 | x86_64 | 使用 MSVC 工具链原生构建 |
+- **Rust**：最新稳定版 toolchain（`rustup`）
+- **Node.js**：22.18+ 与 npm（仅构建前端与需要由 Skerry 启动原生 `dsh Web` 时需要）
+- **Python 3**：运行内置 Skills 配套的编译、研究审计、体检与 PPTX 脚本时使用
 
-Windows ARM64 当前未经验证。macOS 会按当前终端架构生成二进制；Apple Silicon 用户可通过 `uname -m` 确认终端没有运行在 Rosetta 的 x86_64 模式下。
-
-### 从源码构建
-
-macOS 需要 Git、Node.js 18+、Rust 1.75+ 和 Xcode Command Line Tools：
+### macOS（Apple Silicon / Intel）
 
 ```bash
 git clone https://github.com/TiercelChow/Skerry.git
-cd Skerry
-make build          # 构建前端 + 后端（release 模式）
-make install        # 安装到 ~/.local/bin/
+cd Skerry/frontend
+npm ci
+cd ..
+make install
 ```
 
-构建产物是单个二进制文件 `backend/target/release/skerry`，前端已嵌入其中（`rust-embed`）。阅境轩、时光机和任务中枢运行时不需要 Node.js；若启用默认的 DeepSeek Harness 知识问答/研究任务，系统中仍需有可用的 `npm` / `npx`。
+- `make install` 会构建前端并嵌入 Rust release 二进制，安装到 `~/.local/bin/skerry`（无需 `sudo`）。
+- 仅构建不安装可运行 `make build`。
+- 若提示找不到命令，请将 `export PATH="$HOME/.local/bin:$PATH"` 加入 `~/.zshrc`。
 
-Windows x86_64 需要另外安装 Visual Studio Build Tools 的“使用 C++ 的桌面开发”工作负载，然后在 PowerShell 中执行：
+### Windows 10 / 11（x86_64 MSVC）
+
+先安装 Git、Node.js 22.18+、Rustup（默认 `x86_64-pc-windows-msvc`）以及 Visual Studio Build Tools（「使用 C++ 的桌面开发」工作负载），在 PowerShell 中执行：
 
 ```powershell
 git clone https://github.com/TiercelChow/Skerry.git
@@ -90,258 +120,117 @@ Set-Location ..\backend
 cargo build --release
 ```
 
-产物位于 `backend\target\release\skerry.exe`。将它复制到固定目录并把该目录加入当前用户的 `Path`。
+将生成的 `backend\target\release\skerry.exe` 复制到固定目录（如 `%LOCALAPPDATA%\Skerry\bin\`）并加入用户环境变量 `Path`。
 
-### 拿到二进制后怎么用
-
-如果你拿到了编译好的 `skerry` 二进制（无需从源码构建），直接放到 PATH 里即可：
+### 启动与常用命令
 
 ```bash
-# 方式 1：手动复制
-cp skerry /usr/local/bin/
-
-# 方式 2：放到用户目录
-mkdir -p ~/.local/bin
-cp skerry ~/.local/bin/
-export PATH="$HOME/.local/bin:$PATH"  # 加到 ~/.zshrc 或 ~/.bashrc
+skerry start               # 后台启动服务（默认 http://localhost:9876）
+skerry status              # 查看运行状态
+skerry stop                # 停止服务
+skerry restart             # 重启服务
+skerry start --foreground  # 前台运行（便于查看日志排错）
+skerry version             # 查看版本信息
 ```
 
-然后验证安装：
+启动后在浏览器访问 `http://localhost:9876` 即可开始使用阅境轩、时光机与任务中枢。  
+若需启用书籍 Wiki 的智能工作流，在「Wiki 配置 → 连接与 Skills」中连接已有 `dsh` 实例或启动常驻 `dsh Web`，并在原生设置中配置模型供应商与本地知识 MCP。
+
+---
+
+## 配置与数据目录
+
+### 默认目录结构（`~/.skerry/`）
+
+```text
+~/.skerry/
+├── skerry.db          # SQLite 数据库（书架、进度、书签、小记、任务、Wiki、索引）
+├── timeline/
+│   ├── images/        # 时光机受管原图
+│   └── cache/         # 可重建 LRU 缩略图缓存（默认上限 256 MB）
+├── attachments/       # 任务与历史受管附件
+├── skills/            # 文件式 Native Skills（<slug>/SKILL.md + references/ + scripts/ + assets/）
+├── skerry.pid         # 后台进程 PID
+└── logs/              # 运行日志
+```
+
+### 环境变量与配置优先级
+
+配置加载顺序（后者覆盖前者）：
+
+1. 仓库默认配置 `backend/config/default.toml`
+2. 自定义配置文件：`skerry --config /path/to/config.toml start`
+3. 环境变量（`SKERRY__` 前缀，`__` 分隔嵌套层级，如 `SKERRY__SERVER__PORT=9876`）
+
+使用独立数据目录（便于隔离测试或多环境运行）：
 
 ```bash
-skerry version
-# 输出：
-# skerry 0.1.0
-# Data directory: /Users/yourname/.skerry
+SKERRY_DATA_DIR=/path/to/data skerry start --foreground
 ```
-
-### CLI 命令
-
-```bash
-# 启动（后台守护进程模式，默认绑定 0.0.0.0:9876）
-skerry start
-
-# 前台运行（调试用，日志直接输出到终端）
-skerry start --foreground
-
-# 指定绑定地址和端口
-skerry start --host 127.0.0.1 --port 8080
-
-# 停止
-skerry stop
-
-# 查看运行状态（PID、运行时间、工具数、数据库路径）
-skerry status
-
-# 查看版本
-skerry version
-```
-
-启动后浏览器访问 `http://localhost:9876`（本机）或 `http://<你的IP>:9876`（局域网）。
-
-### 开发模式
-
-```bash
-# 终端 1：后端（前台运行）
-cd backend && cargo run
-
-# 终端 2：前端（HMR 热更新）
-cd frontend && npm run dev
-```
-
-访问 `http://localhost:5173`（Vite dev server，自动代理 `/v1` 到后端）。
-
-需要使用隔离数据库进行预览或手工测试时，环境变量前缀后也要保留双下划线：
-
-```bash
-cd backend
-SKERRY__SERVER__PORT=9988 \
-SKERRY__STORAGE__DB_PATH=/tmp/skerry-preview.db \
-cargo run -- start --foreground
-```
-
-也可以设置 `SKERRY_DATA_DIR=/tmp/skerry-preview`，一次隔离数据库、日志和时光机图片。图片跟随配置后的数据库目录保存。不要使用少一个下划线的 `SKERRY_STORAGE__DB_PATH`，它不会覆盖正式数据库路径。
-
-### 产品官网
-
-产品介绍与使用指南位于独立的 `website/` 静态站中，不连接本地 `/v1` API：
-
-```bash
-cd website
-npm install
-npm run dev
-```
-
-官网由 `.github/workflows/deploy-pages.yml` 自动构建并发布到 GitHub Pages。首次发布前需在仓库的 **Settings → Pages** 中将 Source 设置为 **GitHub Actions**。
-
-### 启用书籍知识库与原生 dsh
-
-1. 将 Markdown 文件夹加入阅境轩书架，在“书籍知识库”初始化并同步来源。
-2. 打开“Wiki 配置”，粘贴现有 dsh Web 的本机地址或登录链接；也可启动一个常驻原生实例。应用锁定 `@deepseek-ai/dsh@0.2.2-rc.5`，启动需要 Node.js 与 `npx`。
-3. 在“工作台”选择模型、参考知识库和 Skill，发送后在同一原生会话中继续。新会话固定使用数据目录下的 `workspaces/Skerry`，可在“Wiki 配置”查看路径。页内会话栏只显示新版 Skerry 创建的会话，其他会话和旧记录仍可在 dsh 查看。原生历史只保存在 dsh；Skerry 不重复保存聊天、Prompt 或工具轨迹。页面切换保留输入，刷新不重放消息。待回应或有未发送草稿时会提示离开；强制刷新可能结束 dsh 的阻塞式提问。
-4. 对独立运行的 dsh，在 Wiki 配置中显式展开“知识 MCP 配置”，复制生成的连接与 Skills 配置。连接入口为 `http://127.0.0.1:9876/v1/mcp/knowledge`，需要本地连接凭据。自建连接可限定知识库范围并撤销或轮换。
-5. 在原生会话中使用 `skerry-*` Skills 检索、研究、写作或生成演示。用户自己的 Skills 和原生工具继续有效，审批由 dsh 处理。
-6. 如需发布知识，把 dsh 生成的草稿导入 Wiki 工作台，检查引用和来源版本，再审核发布。历史研究页只用于读取已有报告和成果文件。
-
-独立启动 dsh Web 的例子：
-
-```bash
-npx -y @deepseek-ai/dsh@0.2.2-rc.5 --profile web --no-open
-```
-
-使用生成的配置补丁时，启动器参数 `--patch` 必须位于 Web 参数 `--no-open` 等之前。模型供应商与本地密钥以 dsh 原生设置为准，不使用钥匙串；已有 Skerry 配置在首次协助启动原生实例时进行一次性导入，保留原生已有路由和密钥。
-
-知识 MCP 只提供读取能力；知识发布是单独的显式领域操作，不会因为一次聊天完成而自动写入。MCP 的知识范围不改变用户给 dsh 的原生文件和其他工具权限。
-
-
-## 配置
-
-### 配置优先级
-
-从低到高：
-
-1. **代码默认值** — 内置在二进制中
-2. **`config/default.toml`** — 开发时从 `backend/config/` 读取（安装后的二进制不依赖此文件）
-3. **环境变量** — `SKERRY__SERVER__HOST`、`SKERRY__SERVER__PORT` 等（`__` 分隔层级）
-4. **数据库配置** — 通过 `skerry config set` 设置，持久化到 `~/.skerry/skerry.db`；首页仅展示状态，功能配置在对应模块管理
-5. **CLI 参数** — `--host`、`--port`（仅当次启动有效，优先级最高）
-
-### 可配置项
-
-| 配置项 | CLI 设置命令 | 说明 | 默认值 |
-|---|---|---|---|
-| `server.host` | `config set server.host "0.0.0.0"` | 绑定地址。`0.0.0.0` 允许局域网访问，`127.0.0.1` 仅本机 | `0.0.0.0` |
-| `server.port` | `config set server.port 9876` | 服务端口 | `9876` |
-| `storage.db_path` | `config set storage.db_path "/path/to/skerry.db"` | SQLite 数据库路径 | `~/.skerry/skerry.db` |
-
-### 配置命令
-
-```bash
-# 查看所有已保存的配置
-skerry config show
-
-# 获取单个配置项
-skerry config get server.port
-
-# 设置配置项（持久化到数据库，重启后生效）
-skerry config set server.host "0.0.0.0"
-skerry config set server.port 9876
-```
-
-时光机「图片存储」可查看原图目录、缓存用量、缺图和清理状态；保存缓存上限立即生效（0–4096 MiB，0 表示不缓存）。模型供应商和密钥统一在原生 dsh 设置中管理；原有 Skerry 配置只作为首次启动时的一次性导入来源。
 
 ### 局域网访问
 
-默认绑定 `0.0.0.0`，局域网内其他设备可直接访问 `http://<你的IP>:9876`。
+默认仅监听 `127.0.0.1:9876`。如需在同一受信任局域网的手机或平板访问，可将 `server.host` 设为 `0.0.0.0`（或设置 `SKERRY__SERVER__HOST=0.0.0.0`），在设备浏览器打开 `http://<电脑局域网IP>:9876`。请勿将服务端口直接暴露至公网。
 
-如果无法访问：
-1. 确认配置：`skerry config get server.host` 应为 `0.0.0.0`
-2. 检查 macOS 防火墙：系统设置 → 网络 → 防火墙 → 允许 `skerry` 入站连接
-3. 确认 IP 地址：`ifconfig | grep inet` 获取局域网 IP
+### 从旧版本升级与备份
 
-如需仅本机访问：`skerry config set server.host "127.0.0.1"`，然后重启。
+- **自动升级**：先停止旧版服务，安装新版后执行 `skerry start`，首次启动会自动迁移默认目录下的书架、进度、小记、任务、Wiki、图片、附件与本地凭据文件，并将旧数据归档保留为同级 `skerry-upgrade-backup-*` 目录。自定义旧目录可使用 `skerry migrate-data --source /path/to/old-data`。
+- **完整备份**：SQLite 单文件快照不包含时光机原图、附件、Skills 目录以及 `dsh` 原生会话历史与凭据。完整备份请先执行 `skerry stop`，再复制整个 `~/.skerry/` 目录与 `DSH_HOME` 目录。
 
-### 时光机旧图片迁移与数据完整性
+---
 
-系统不再调用 Obsidian Local REST API，也不再从月份 Markdown 文件同步增删小记。已有 SQLite 小记的 ID、时间、内容、标签和图片引用保持不变。
+## 开发与测试
 
-时光机不会在启动时自动扫描 Obsidian 旧库或搬运外部照片。只需在时光机「图片存储」输入含 `Timeline/` 的旧库根目录，点击「复制旧图片」，一次性复制小记已引用的图片到本地原图目录。迁移可重复执行，旧库的 Markdown 和原图不会被修改、删除。缺失或不支持的图片会被报告，不会丢弃小记。
-
-也可使用一次性命令 `skerry migrate-timeline-images --database <已有数据库路径> --source <旧库根目录>`。它不启动服务、不连接 Obsidian，先创建包含 WAL 的一致数据库快照，保留已有备份，再复制图片；返回目标目录、快照路径与 copied/missing 结果。正式迁移前确认两个路径指向自己的数据。
-
-支持 PNG、JPEG、GIF、WebP，每条最多 9 张、每张最多 20 MiB，并验证真实格式与解码尺寸。删除小记或移除图片时，事务先更新记录与持久化清理队列，再删除无引用原图和缓存；失败每 5 分钟及下次启动重试。取消编辑会释放新增暂存图片；异常中断的未引用暂存图片 24 小时后回收。
-
-**完整备份应在退出应用后复制整个系统数据目录。** 数据库同级的 `timeline/images/` 和 `artifacts/` 分别保存原图与研究交付物，不能只复制数据库；缓存可重建，无需备份。Wiki 配置不再提供手动快照和恢复入口，迁移、删库等高风险操作前的自动数据库安全备份仍保留。数据库快照不包含照片，恢复数据库也不会恢复已经物理删除的原图；旧库照片需保留至确认迁移完成。
-
-## 技术栈
-
-| 层 | 技术 |
-|---|---|
-| 后端 | Rust + Axum + Tokio + rusqlite (bundled) |
-| 前端 | Vue 3 + Element Plus + Pinia + Vite |
-| Markdown | unified + remark/rehype + highlight.js + Mermaid + KaTeX |
-| 交互 | panzoom（图表缩放）、Fullscreen API |
-| Agent Runtime | DeepSeek Harness + Agent Client Protocol（ACP） |
-| 打包 | rust-embed（前端嵌入单二进制）+ clap（CLI） |
-
-## 架构
-
-```
-Skerry/
-├── backend/
-│   ├── src/
-│   │   ├── main.rs              # CLI 入口（start/stop/status/config/version）
-│   │   ├── daemon.rs           # 后台进程管理（fork/setsid/PID/日志）
-│   │   ├── paths.rs            # 数据目录解析（~/.skerry/）
-│   │   ├── frontend_assets.rs  # rust-embed 嵌入前端
-│   │   ├── api/                # HTTP 路由 + 工具调用
-│   │   ├── core/               # 业务逻辑（Book Wiki, timeline, tasks, reader...）
-│   │   ├── infra/              # SQLite、本地图片/LRU 缓存、来源与知识索引
-│   │   └── tools/              # Tool 注册 + 各模块 handler
-│   ├── migrations/             # SQLite schema（编译时嵌入）
-│   └── config/                 # 应用默认配置
-├── frontend/
-│   ├── src/
-│   │   ├── views/              # 页面与知识工作台
-│   │   ├── components/reader/  # 阅境轩组件（FileTree, MermaidViewer, PathPreviewModal）
-│   │   ├── markdown/           # unified 语法树、Obsidian 扩展、公式与安全 HTML
-│   │   ├── workers/            # Markdown 后台解析 Worker
-│   │   ├── composables/        # useMarkdownRender（异步渲染与懒增强管线）
-│   │   └── stores/             # Pinia（主题、滚动状态）
-│   ├── dist/                   # 前端构建产物（rust-embed 编译时嵌入）
-│   └── vite.config.ts
-├── Makefile                    # build / install / clean
-└── docs/                       # 设计文档
-```
-
-## 开发设计
-
-- [三端完整离线与双向同步](docs/development/2026-12-11-local-first-bidirectional-sync.md)：阅境轩选定书籍、时光机与任务中枢的本机优先架构、协议、冲突处理和分批验收；当前同步基础开发中，业务尚未接入。
-
-## 从旧版本升级
-
-安装新版本后，先退出旧版后台服务，再执行 `skerry start`。使用默认目录的安装会在首次启动时自动迁移书架、阅读进度、小记、任务、Wiki、原图、附件和本地文件式模型凭据，完成后使用 `~/.skerry/skerry.db`。原数据归档到原目录同级的 `skerry-upgrade-backup-*`，不会直接删除。
-
-迁移先生成包含 WAL 的 SQLite 一致快照并校验文件，再切换目录。中途退出后可重新启动重试或恢复；旧服务存活、目标已有数据库/文件或校验失败时会明确停止，不会用空库继续运行。即使已有新库看起来为空，也不会自动覆盖。
-
-旧目录自定义，或希望手动执行时：
+### 本地热重载开发
 
 ```bash
-skerry migrate-data --source /path/to/old-data
-# 指定新位置后，启动时使用同一目录
-skerry migrate-data --source /path/to/old-data --target /path/to/skerry-data
-SKERRY_DATA_DIR=/path/to/skerry-data skerry start
+# 终端 1：启动 Rust 后端（默认端口 9876）
+cd backend && cargo run
+
+# 终端 2：启动 Vue 前端开发服务器
+cd frontend && npm run dev
 ```
 
-该命令要求旧目录包含 `brain.db`；其他自定义数据库文件名需先人工确认。显式指定新数据目录或数据库时，不会自动扫描其他位置。迁移不访问钥匙串，旧版仅存于钥匙串的密钥需在新版本重新填写。
+### 运行测试与检查
 
-## 数据目录
+```bash
+# 后端检查与测试
+cd backend && cargo fmt -- --check && cargo clippy --all-targets -- -D warnings && cargo test
 
-默认运行时数据位于 `~/.skerry/`；时光机图片跟随 `storage.db_path` 所在目录：
+# 前端类型检查、测试与构建
+cd frontend && npm test && npm run build
 
-运行时仅使用 `skerry` 命令、`SKERRY_DATA_DIR` 与 `SKERRY__…` 环境变量。默认数据位于 `~/.skerry/skerry.db`；不再读取旧名称的目录、环境变量或启动别名。
-
-默认 `skerry.db` 使用同级 `timeline/`。自定义数据库文件名使用同级 `timeline-<文件名哈希>/`，避免同目录内的不同数据库误清理对方图片；以时光机「图片存储」显示的实际原图目录为准。
-
-```
-~/.skerry/
-├── skerry.db              # SQLite（书架、Book Wiki、小记/附件元数据、个人任务、配置）
-├── backups/              # 受管 SQLite 一致快照
-├── exports/              # 单书 JSONL / Markdown Wiki 导出
-├── artifacts/            # PPTX 等研究成果
-├── timeline/
-│   ├── images/           # 时光机原图（不参与缓存淘汰）
-│   └── cache/            # 缩略图（默认 256 MiB，按 LRU 淘汰）
-├── skerry.pid    # PID 文件
-└── skerry.log    # 日志
+# 官网静态站点测试与构建
+cd website && npm test && npm run build
 ```
 
-## 项目结构
+### 官网与使用手册
 
-本项目采用前后端一体化架构：Rust 后端编译时将 Vue 前端嵌入二进制（`rust-embed`），核心工作台分发时只需一个可执行文件；协助启动原生 dsh Web 时额外依赖 Node.js / npx，连接已运行的实例无需 Skerry 按次启动进程。
+`website/` 目录包含独立静态产品官网（首页、使用手册、LLM Wiki 架构说明），通过 `.github/workflows/deploy-pages.yml` 自动部署到 GitHub Pages：
 
-业务页面通过 HTTP API 调用 Rust 后端；工作台使用 Skerry 自身 Vue 界面，通过 `/dsh/` 代理和官方无界面客户端连接 Web Host。dsh 自行执行模型与工具调用，通过独立知识 MCP 读取来源和 Wiki；Skerry 校验显式导入的草稿并保留审核发布流程。
+```bash
+cd website
+npm ci
+npm run dev    # 本地预览
+npm run build  # 生成 website/dist
+```
+
+---
+
+## 目录结构
+
+```text
+Skerry/
+├── backend/       # Rust 核心服务（Axum API、SQLite 存储、Knowledge MCP、Native Skills、dsh 代理）
+├── frontend/      # Vue 3 + TypeScript 前端应用（通过 rust-embed 嵌入二进制）
+├── website/       # 独立静态官网、使用手册与 LLM Wiki 架构文档
+├── docs/          # 顶层设计、需求设计与开发设计文档
+├── Makefile       # 一键构建、安装与开发脚本
+└── AGENTS.md      # 面向编码 Agent 的仓库协作规范
+```
+
+---
 
 ## License
 
-Private
+MIT

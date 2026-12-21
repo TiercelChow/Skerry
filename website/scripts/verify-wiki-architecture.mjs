@@ -52,8 +52,8 @@ try {
     })
     await page.goto(pageUrl, { waitUntil: 'networkidle' })
     await page.evaluate(() => document.fonts.ready)
-    assert.equal(await page.locator('.manual-section').count(), 11)
-    assert.equal(await page.locator('.diagram').count(), 3)
+    assert.equal(await page.locator('.manual-section').count(), 8)
+    assert.equal(await page.locator('.diagram').count(), 4)
     assert.equal(await page.locator('.site-nav a[aria-current="page"]').textContent(), 'LLM Wiki')
 
     for (const theme of ['light', 'dark', 'eye-care']) {
@@ -82,23 +82,23 @@ try {
 
     if (viewport.width <= 390) {
       await page.locator('.mobile-chapters summary').click()
-      await page.locator('.mobile-chapters a[href="#budgets"]').click()
-      await page.waitForFunction(() => location.hash === '#budgets')
+      await page.locator('.mobile-chapters a[href="#mcp"]').click()
+      await page.waitForFunction(() => location.hash === '#mcp')
       assert.equal(await page.locator('.mobile-chapters').getAttribute('open'), null)
       assert.match(await page.locator('[data-current-chapter]').textContent(), /MCP/)
-      const figure = page.locator('#budgets .diagram')
+      const figure = page.locator('#mcp .diagram')
       await figure.evaluate(element => { element.scrollLeft = element.scrollWidth })
       assert.ok(await figure.evaluate(element => element.scrollLeft > 0), 'wide diagrams can be read to the right')
       await figure.evaluate(element => { element.scrollLeft = 0 })
-      await page.screenshot({ path: join(output, `mobile-${viewport.width}-budgets.png`) })
+      await page.screenshot({ path: join(output, `mobile-${viewport.width}-mcp.png`) })
     } else {
-      await page.locator('.docs-sidebar a[href="#qa"]').click()
-      await page.waitForFunction(() => location.hash === '#qa')
-      assert.equal(await page.locator('.docs-sidebar a[href="#qa"]').getAttribute('aria-current'), 'location')
-      await page.screenshot({ path: join(output, `desktop-${viewport.width}-qa.png`) })
+      await page.locator('.docs-sidebar a[href="#research"]').click()
+      await page.waitForFunction(() => location.hash === '#research')
+      assert.equal(await page.locator('.docs-sidebar a[href="#research"]').getAttribute('aria-current'), 'location')
+      await page.screenshot({ path: join(output, `desktop-${viewport.width}-research.png`) })
     }
-    await page.goto(`${pageUrl}#tasks`, { waitUntil: 'networkidle' })
-    await page.screenshot({ path: join(output, `research-${viewport.width}.png`) })
+    await page.goto(`${pageUrl}#presentation`, { waitUntil: 'networkidle' })
+    await page.screenshot({ path: join(output, `presentation-${viewport.width}.png`) })
     console.log(`PASS ${viewport.width}×${viewport.height}: themes, anchors, diagrams, assets and overflow`)
     await context.close()
   }
