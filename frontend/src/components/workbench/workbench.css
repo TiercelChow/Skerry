@@ -82,11 +82,23 @@
 .workbench-send-surface.disabled .workbench-send .el-icon { color:var(--text-muted); }
 .workbench-stop .stop-square { display:block; width:11px; height:11px; border-radius:2px; background:currentColor; }
 .workbench-composer-hint { padding-top:8px; color:var(--text-muted); font-size:12px; text-align:center; }
-.workbench-attached-files { display:flex; gap:6px; flex-wrap:wrap; padding:8px 14px 0; }
-.workbench-attached-file { display:flex; align-items:center; gap:6px; min-width:0; max-width:100%; padding:6px 8px; border:1px solid var(--border-subtle); border-radius:9px; font-size:12px; }
-.workbench-attached-file > span { max-width:240px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.workbench-attached-file small { color:var(--text-muted); font-size:10px; }
-.workbench-attached-file button { width:24px; height:24px; flex:none; color:var(--text-muted); cursor:pointer; }
+.workbench-attached-files { display:flex; gap:6px; flex-wrap:wrap; padding:10px 14px 2px; }
+.workbench-attached-file {
+  display:inline-flex; align-items:center; gap:5px; min-width:0; max-width:100%; height:28px;
+  padding:0 4px 0 10px; border:1px solid var(--border-subtle); border-radius:999px;
+  background:var(--surface-subtle); color:var(--text-secondary); font-size:12px; font-weight:500;
+}
+.workbench-attached-file.is-base {
+  background:var(--accent-light); border-color:var(--accent-border); color:var(--accent); font-weight:560;
+}
+.workbench-attached-file > .el-icon { flex:none; font-size:13px; }
+.workbench-attached-file > span { max-width:240px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; line-height:1; }
+.workbench-attached-file small { color:var(--text-muted); font-size:10.5px; }
+.workbench-attached-file button {
+  display:grid; place-items:center; width:20px; height:20px; border-radius:50% !important;
+  flex:none; color:currentColor; opacity:0.72; cursor:pointer;
+}
+.workbench-attached-file button:hover { opacity:1; }
 .workbench-queue { border:1px solid var(--border-subtle); border-radius:12px; padding:10px 12px; margin-bottom:10px; }
 .workbench-queue-heading { display:flex; flex-wrap:wrap; align-items:baseline; gap:12px; color:var(--text-muted); font-size:12px; }
 .workbench-queue-heading small { font-size:11px; }

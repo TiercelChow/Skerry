@@ -10,7 +10,7 @@
     <form class="workbench-composer knowledge-surface" data-glass="floating" data-glass-rim aria-label="会话输入" @submit.prevent="send">
       <input ref="fileInput" hidden type="file" multiple @change="selectFiles" />
       <div v-if="selectedBases.length" class="workbench-attached-files" aria-label="已选知识库">
-        <span v-for="id in selectedBases" :key="id" class="workbench-attached-file">
+        <span v-for="id in selectedBases" :key="id" class="workbench-attached-file is-base">
           <el-icon><Collection /></el-icon><span>{{ baseName(id) }}</span>
           <button type="button" data-icon-only :aria-label="'移除知识库 ' + baseName(id)" :disabled="state.sending" @click="toggleBase(id)"><el-icon><Close /></el-icon></button>
         </span>

@@ -447,10 +447,10 @@ onBeforeUnmount(() => {
   background:var(--surface-subtle); font-family:var(--font-mono); font-size:11px; color:var(--text-faint);
 }
 
-/* 1-Second Quick Capture Bar */
-.sanctuary-capture {
-  height:52px; min-height:52px; padding:0 10px 0 8px; margin-bottom:20px;
-  border-radius:16px !important; gap:10px;
+/* 1-Second Quick Capture Bar (concentric 4px inset: 11px inner + 4px = 15px outer) */
+.home-page .sanctuary-capture[data-glass="search"] {
+  height:46px; min-height:46px; padding:0 6px 0 4px; margin-bottom:20px;
+  border-radius:15px !important; gap:10px;
 }
 .capture-mode-switch {
   display:inline-flex; align-items:center; gap:2px; padding:3px; border-radius:11px; flex:none;
@@ -469,7 +469,7 @@ onBeforeUnmount(() => {
 .capture-input { flex:1; min-width:0; border:0; background:transparent; color:var(--text-primary); font-size:14px; }
 .capture-actions { display:flex; align-items:center; gap:6px; flex:none; }
 .capture-submit-btn {
-  height:32px; padding:0 14px; border-radius:10px; border:0;
+  height:34px; padding:0 14px; border-radius:11px; border:0;
   background:var(--accent); color:var(--accent-contrast); font-size:12.5px; font-weight:600; cursor:pointer;
   transition:opacity var(--motion-fast) var(--ease-emphasized), background-color var(--motion-fast) var(--ease-emphasized);
 }
@@ -624,7 +624,7 @@ onBeforeUnmount(() => {
 }
 @media (max-width: 768px) {
   .home-page { padding-bottom: var(--mobile-page-action-clearance); }
-  .sanctuary-capture { height:46px; min-height:46px; }
+  .home-page .sanctuary-capture[data-glass="search"] { height:44px; min-height:44px; padding:0 5px 0 4px; }
   .capture-ask-btn { display:none; }
   .now-focus { padding:16px; }
   .hero-book-cover { width:72px; height:102px; }

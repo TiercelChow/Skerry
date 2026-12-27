@@ -1509,7 +1509,12 @@ function positionDays() {
   }
   requestSpyUpdate()
 }
-watch(groupedMemos, observeDays, { flush: 'post' })
+watch([groupedMemos, timelineView, isMobile], ([, view]) => {
+  if (view === 'stream') {
+    observeDays()
+    requestAnimationFrame(() => positionDays())
+  }
+}, { flush: 'post' })
 
 function onMemoScroll(e: Event) {
   const el = e.target as HTMLElement
