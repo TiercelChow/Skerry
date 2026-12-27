@@ -1,9 +1,12 @@
+use std::net::IpAddr;
 use std::sync::Arc;
 
 use axum::extract::DefaultBodyLimit;
+use axum::http::header::HOST;
+use axum::http::{HeaderValue, Method};
 use axum::routing::{any, get, post};
 use axum::Router;
-use tower_http::cors::{Any, CorsLayer};
+use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 use tower_http::trace::TraceLayer;
 
 use crate::api::handlers::health::health_check;
@@ -19,12 +22,100 @@ use crate::api::handlers::{knowledge_mcp, native_dsh, native_skills};
 use crate::frontend_assets;
 use crate::AppContext;
 
+fn parse_extra_cors_origins(raw: Option<&str>) -> Vec<String> {
+    raw.unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .map(|item| item.trim_end_matches('/').to_ascii_lowercase())
+        .collect()
+}
+
+fn is_loopback_origin(origin: &reqwest::Url) -> bool {
+    match origin.host_str() {
+        Some("localhost") => true,
+        Some(host) => host
+            .trim_matches(['[', ']'])
+            .parse::<IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback()),
+        None => false,
+    }
+}
+
+fn is_same_origin_as_host(origin: &reqwest::Url, host_header: &str) -> bool {
+    let trimmed = host_header.trim();
+    if trimmed.is_empty() || trimmed.contains('/') || trimmed.contains('@') {
+        return false;
+    }
+    let Ok(host_url) = reqwest::Url::parse(&format!("{}://{trimmed}/", origin.scheme())) else {
+        return false;
+    };
+    if origin.host_str() != host_url.host_str() {
+        return false;
+    }
+    match host_url.port() {
+        Some(port) => origin.port_or_known_default() == Some(port),
+        None => origin.port().is_none(),
+    }
+}
+
+fn is_allowed_cors_origin(
+    origin_raw: &str,
+    host_header: Option<&str>,
+    extra_origins: &[String],
+) -> bool {
+    let Ok(origin) = reqwest::Url::parse(origin_raw.trim()) else {
+        return false;
+    };
+    if !matches!(origin.scheme(), "http" | "https")
+        || origin.path() != "/"
+        || origin.query().is_some()
+        || origin.fragment().is_some()
+        || !origin.username().is_empty()
+        || origin.password().is_some()
+    {
+        return false;
+    }
+    if is_loopback_origin(&origin) {
+        return true;
+    }
+    if let Some(host) = host_header {
+        if is_same_origin_as_host(&origin, host) {
+            return true;
+        }
+    }
+    let normalized = origin.origin().ascii_serialization().to_ascii_lowercase();
+    extra_origins.iter().any(|allowed| allowed == &normalized)
+}
+
 /// Create the application router with all routes, middleware, and fallbacks.
 pub fn create_router(ctx: Arc<AppContext>) -> Router {
-    // CORS — permissive for local development (allow all origins).
+    // Restrict CORS to loopback origins (dev servers), same-origin requests, and explicit
+    // SKERRY__SERVER__CORS_ORIGINS entries so untrusted web pages cannot read local files.
+    let extra_origins = Arc::new(parse_extra_cors_origins(
+        ctx.config.server.cors_origins.as_deref(),
+    ));
     let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods(Any)
+        .allow_origin(AllowOrigin::predicate(
+            move |origin: &HeaderValue, request_parts: &axum::http::request::Parts| {
+                let Ok(origin_str) = origin.to_str() else {
+                    return false;
+                };
+                let host_header = request_parts
+                    .headers
+                    .get(HOST)
+                    .and_then(|value| value.to_str().ok());
+                is_allowed_cors_origin(origin_str, host_header, &extra_origins)
+            },
+        ))
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
         .allow_headers(Any);
 
     // API routes under /v1 prefix.
@@ -169,4 +260,102 @@ async fn serve_frontend_asset(req: axum::extract::Request) -> axum::response::Re
     let path = req.uri().path().trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
     frontend_assets::serve_asset(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, ORIGIN};
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn test_cors_blocks_untrusted_external_origin() {
+        let (ctx, _dir, _vault) = crate::AppContext::for_test();
+        let app = create_router(ctx);
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/v1/health")
+                    .header(HOST, "127.0.0.1:9876")
+                    .header(ORIGIN, "https://evil.example")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(
+            response
+                .headers()
+                .get(ACCESS_CONTROL_ALLOW_ORIGIN)
+                .is_none(),
+            "untrusted external origin must not receive ACAO header"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_cors_allows_loopback_dev_origin() {
+        let (ctx, _dir, _vault) = crate::AppContext::for_test();
+        let app = create_router(ctx);
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/v1/health")
+                    .header(HOST, "127.0.0.1:9876")
+                    .header(ORIGIN, "http://localhost:5173")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers().get(ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(),
+            "http://localhost:5173"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_cors_allows_same_origin_lan_and_blocks_cross_origin_lan() {
+        let (ctx, _dir, _vault) = crate::AppContext::for_test();
+        let app = create_router(ctx);
+
+        let same_origin = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/v1/health")
+                    .header(HOST, "192.168.1.20:9876")
+                    .header(ORIGIN, "http://192.168.1.20:9876")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            same_origin
+                .headers()
+                .get(ACCESS_CONTROL_ALLOW_ORIGIN)
+                .unwrap(),
+            "http://192.168.1.20:9876"
+        );
+
+        let cross_origin = app
+            .oneshot(
+                Request::builder()
+                    .uri("/v1/health")
+                    .header(HOST, "192.168.1.20:9876")
+                    .header(ORIGIN, "http://192.168.1.99:8080")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(cross_origin
+            .headers()
+            .get(ACCESS_CONTROL_ALLOW_ORIGIN)
+            .is_none());
+    }
 }

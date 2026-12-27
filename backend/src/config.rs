@@ -1,6 +1,6 @@
 use config::{Config, Environment, File};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::error::SkerryError;
 
@@ -29,10 +29,19 @@ pub struct AppConfig {
 
 impl AppConfig {
     pub fn load() -> Result<Self, SkerryError> {
-        let builder = Config::builder()
+        Self::load_with_path(None)
+    }
+
+    pub fn load_with_path(config_path: Option<&Path>) -> Result<Self, SkerryError> {
+        let mut builder = Config::builder()
             .add_source(File::with_name("config/default").required(false))
-            .add_source(File::with_name("config/local").required(false))
-            .add_source(configuration_environment());
+            .add_source(File::with_name("config/local").required(false));
+
+        if let Some(path) = config_path {
+            builder = builder.add_source(File::from(path).required(true));
+        }
+
+        let builder = builder.add_source(configuration_environment());
 
         let config = builder
             .build()
@@ -81,6 +90,9 @@ pub struct ServerConfig {
     pub port: u16,
     #[serde(default = "default_protocol")]
     pub protocol: String, // "mcp" | "http" | "both"
+    /// Optional comma-separated extra allowed CORS origins (e.g. "http://192.168.1.2:5173").
+    #[serde(default)]
+    pub cors_origins: Option<String>,
 }
 impl Default for ServerConfig {
     fn default() -> Self {
@@ -88,6 +100,7 @@ impl Default for ServerConfig {
             host: default_host(),
             port: default_port(),
             protocol: default_protocol(),
+            cors_origins: None,
         }
     }
 }
@@ -230,7 +243,7 @@ impl Default for LoggingConfig {
 // ── Default value functions ──
 
 fn default_host() -> String {
-    "0.0.0.0".to_string()
+    "127.0.0.1".to_string()
 }
 fn default_port() -> u16 {
     9876
@@ -294,7 +307,7 @@ mod tests {
     #[test]
     fn test_brand_environment_uses_only_skerry() {
         let mut variables = config::Map::new();
-        variables.insert("OBRAIN__SERVER__HOST".into(), "127.0.0.1".into());
+        variables.insert("OBRAIN__SERVER__HOST".into(), "0.0.0.0".into());
         variables.insert("OBRAIN__SERVER__PORT".into(), "9001".into());
         variables.insert("SKERRY__SERVER__PORT".into(), "9002".into());
         let parsed: AppConfig = Config::builder()
@@ -303,8 +316,25 @@ mod tests {
             .unwrap()
             .try_deserialize()
             .unwrap();
+        assert_eq!(parsed.server.host, "127.0.0.1");
         assert_eq!(parsed.server.host, default_host());
         assert_eq!(parsed.server.port, 9002);
+    }
+
+    #[test]
+    fn test_load_with_custom_config_file_overrides_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("custom.toml");
+        std::fs::write(&file, "[server]\nhost = \"0.0.0.0\"\nport = 19876\n").unwrap();
+        let loaded = AppConfig::load_with_path(Some(&file)).unwrap();
+        assert_eq!(loaded.server.host, "0.0.0.0");
+        assert_eq!(loaded.server.port, 19876);
+    }
+
+    #[test]
+    fn test_load_with_missing_config_file_errors() {
+        let missing = PathBuf::from("/nonexistent/skerry-missing-config.toml");
+        assert!(AppConfig::load_with_path(Some(&missing)).is_err());
     }
 
     #[test]
