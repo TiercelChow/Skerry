@@ -363,13 +363,26 @@ export function useMarkdownRender(
     }
 
     // Only overflowed tables join the keyboard tab order. Recalculate after
-    // layout and whenever sidebars, the preview modal, or the viewport resize.
+    // layout and whenever the article container resizes — observe the single
+    // container (debounced + rAF) instead of every KaTeX/table block to avoid
+    // O(N^2) layout thrashing on viewport resize.
+    let overflowResizeTimer: number | null = null
+    let overflowResizeFrame: number | null = null
+    const scheduleTableOverflow = () => {
+      if (overflowResizeTimer !== null) window.clearTimeout(overflowResizeTimer)
+      overflowResizeTimer = window.setTimeout(() => {
+        overflowResizeTimer = null
+        if (overflowResizeFrame !== null) cancelAnimationFrame(overflowResizeFrame)
+        overflowResizeFrame = requestAnimationFrame(() => {
+          overflowResizeFrame = null
+          updateTableOverflow()
+        })
+      }, 120)
+    }
     requestAnimationFrame(updateTableOverflow)
     if (typeof ResizeObserver !== 'undefined') {
-      tableResizeObserver = new ResizeObserver(updateTableOverflow)
-      container.querySelectorAll<HTMLElement>('.table-scroll, .code-content, .katex-display, .mermaid').forEach((wrapper) => {
-        tableResizeObserver?.observe(wrapper)
-      })
+      tableResizeObserver = new ResizeObserver(scheduleTableOverflow)
+      tableResizeObserver.observe(container)
     }
 
     // External link attributes are static; all click handling is delegated to

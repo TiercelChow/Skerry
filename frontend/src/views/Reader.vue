@@ -335,22 +335,25 @@
     </div>
 
     </Transition>
-    <transition name="selection-pop">
-      <div
-        v-if="selectionMenu.visible && fileKind === 'md'"
-        class="reader-selection-menu glass-surface"
-        :style="{ left: `${selectionMenu.left}px`, top: `${selectionMenu.top}px` }"
-        role="toolbar"
-        aria-label="选中文本操作"
-        @mousedown.prevent
-      >
-        <button type="button" @click="useSelection('ask')">问工作台</button>
-        <button type="button" @click="useSelection('explain')">解释</button>
-        <button type="button" @click="useSelection('memo')">摘录到时光机</button>
-        <button type="button" @click="useSelection('candidate')">加入知识</button>
-        <button type="button" @click="openBookmarks()">书签</button>
-      </div>
-    </transition>
+    <Teleport to="body">
+      <transition name="selection-pop">
+        <div
+          v-if="selectionMenu.visible && fileKind === 'md'"
+          class="reader-selection-menu glass-surface"
+          data-glass="panel"
+          :style="{ left: `${selectionMenu.left}px`, top: `${selectionMenu.top}px` }"
+          role="toolbar"
+          aria-label="选中文本操作"
+          @mousedown.prevent
+        >
+          <button type="button" @click="useSelection('ask')">问工作台</button>
+          <button type="button" @click="useSelection('explain')">解释</button>
+          <button type="button" @click="useSelection('memo')">摘录到时光机</button>
+          <button type="button" @click="useSelection('candidate')">加入知识</button>
+          <button type="button" @click="openBookmarks()">书签</button>
+        </div>
+      </transition>
+    </Teleport>
 
     <div
       v-if="viewMode === 'read' && mobileToolbarState.rendered"
@@ -584,12 +587,21 @@ function captureMarkdownSelection() {
       return
     }
     const rect = range.getBoundingClientRect()
-    const menuWidth = Math.min(430, window.innerWidth - 20)
+    if (rect.width === 0 && rect.height === 0) {
+      selectionMenu.value.visible = false
+      return
+    }
+    const menuWidth = Math.min(392, window.innerWidth - 24)
+    const menuHeight = 46
+    const preferTop = rect.top - menuHeight - 10
+    const rawTop = preferTop >= 12 ? preferTop : rect.bottom + 10
+    const clampedTop = Math.max(12, Math.min(window.innerHeight - menuHeight - 12, rawTop))
+    const clampedLeft = Math.max(12, Math.min(window.innerWidth - menuWidth - 12, rect.left + rect.width / 2 - menuWidth / 2))
     selectionMenu.value = {
       visible: true,
       text,
-      left: Math.max(10, Math.min(window.innerWidth - menuWidth - 10, rect.left + rect.width / 2 - menuWidth / 2)),
-      top: Math.max(10, rect.top - 54),
+      left: Math.round(clampedLeft),
+      top: Math.round(clampedTop),
     }
   }, 0)
 }
@@ -1138,7 +1150,7 @@ const mobileDocumentLabel = computed(() => (
   localPathName(displayedFile.value) || (rootPath.value ? '选择文章' : '阅读工具')
 ))
 const pdfViewerRef = ref<{
-  scrollToPage: (n: number) => void
+  scrollToPage: (n: number, instant?: boolean) => void
   setZoom: (m: 'fit' | number) => void
   setZoomRatio: (ratio: number) => void
 } | null>(null)
@@ -1469,16 +1481,19 @@ function onPdfPageCount(count: number, source: string) {
   if (id && displayedFile.value && count > 0 && viewMode.value === 'read') shelf.openFile(id, displayedFile.value, 'pdf')
   if (pendingBookmarkJump?.file_path===source) { void nextTick().then(() => {if (source===displayedFile.value) applyBookmarkJump()}); return }
   // Book-open restore (FR-14): page wraps mount with pageMetas as the pdf
-  // loads, so one rAF after the count arrives the target wrap is addressable.
+  // loads, so jump immediately (never smooth-scroll across hundreds of pages)
+  // and re-assert once after initial layout settles unless user interacts.
   if (pendingPdfPage !== null) {
     const target = clampPdfPage(pendingPdfPage, count)
     pendingPdfPage = target
     requestAnimationFrame(() => {
       if (source !== displayedFile.value || pendingPdfPage !== target) return
-      // Same programmatic-scroll family as TOC jumps — don't let the mobile
-      // header collapse mid-restore (see holdHeaderForJump).
       holdHeaderForJump()
-      pdfViewerRef.value?.scrollToPage(target)
+      pdfViewerRef.value?.scrollToPage(target, true)
+      window.setTimeout(() => {
+        if (source !== displayedFile.value || pendingPdfPage !== target) return
+        pdfViewerRef.value?.scrollToPage(target, true)
+      }, 160)
     })
   }
 }
@@ -1955,8 +1970,8 @@ onBeforeUnmount(()=>{bookmarkRequest++;stopBookmarkHold()})
 .reader-document-label > .el-icon { font-size:12px; vertical-align:-1px; }
 .reader-progress-notice { display:flex; align-items:center; justify-content:space-between; gap:12px; flex:none; margin:0; color:var(--text-secondary); font-size:12px; line-height:1.5; }
 .reader-progress-notice button { flex:none; min-height:44px; padding:0 8px; border:0; background:none; color:inherit; font:inherit; cursor:pointer; }
-.reader-selection-menu { position: fixed; z-index: 2600; display: flex; gap: 3px; padding: 5px; border-radius: 13px; box-shadow: var(--shadow-lg); transform-origin: center bottom; }
-.reader-selection-menu button { min-height: 34px; padding: 0 10px; border: 0; border-radius: 9px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 11px; cursor: pointer; }
+.reader-selection-menu { position: fixed !important; z-index: 2600; width: max-content; max-width: calc(100vw - 24px); display: flex; align-items: center; gap: 3px; padding: 5px; border-radius: 13px; box-shadow: var(--shadow-lg); transform-origin: center bottom; }
+.reader-selection-menu button { min-height: 34px; padding: 0 11px; border: 0; border-radius: 9px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 12px; font-weight: 550; white-space: nowrap; cursor: pointer; }
 .reader-selection-menu button:hover { background: var(--accent-light); color: var(--accent); }
 .selection-pop-enter-active, .selection-pop-leave-active { transition: opacity var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-spring-gentle); }
 .selection-pop-enter-from, .selection-pop-leave-to { opacity: 0; transform: translateY(6px) scale(.96); }

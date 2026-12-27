@@ -147,9 +147,53 @@ const inputRef = ref<HTMLInputElement | null>(null)
 const searching = ref(false)
 const quickSaving = ref(false)
 
-const remoteItems = ref<PaletteItem[]>([])
+const remoteMemoItems = ref<PaletteItem[]>([])
+const cachedTasks = ref<Array<{ id: string; root_id: string; title: string; kind: string; role: string; progress_percent: number; end_date: string }>>([])
+const cachedBases = ref<Array<{ id: string; name: string; category: string; entryCount: number }>>([])
+const cachedRepos = ref<Array<{ name: string; current_branch: string; path: string }>>([])
 let searchTimer: number | null = null
 let searchGen = 0
+let cacheWarming = false
+
+async function warmPaletteData() {
+  if (cacheWarming) return
+  cacheWarming = true
+  try {
+    const [, tasksRes, basesRes, reposRes] = await Promise.allSettled([
+      shelf.ensureLoaded(),
+      listTasks({ include_subtasks: true, limit: 200 }),
+      listBookKnowledgeBases(),
+      listCodeRepos(),
+    ])
+    if (tasksRes.status === 'fulfilled' && Array.isArray(tasksRes.value.tasks)) {
+      cachedTasks.value = tasksRes.value.tasks.map(t => ({
+        id: t.id,
+        root_id: t.root_id || t.id,
+        title: t.title,
+        kind: t.kind,
+        role: t.role,
+        progress_percent: t.progress_percent,
+        end_date: t.end_date,
+      }))
+    }
+    if (basesRes.status === 'fulfilled' && basesRes.value.result?.items) {
+      cachedBases.value = basesRes.value.result.items
+        .filter(card => Boolean(card.knowledge_base))
+        .map(card => ({
+          id: card.knowledge_base!.id,
+          name: card.book.name,
+          category: card.book.category || '',
+          entryCount: card.knowledge_base!.entry_count,
+        }))
+    }
+    if (reposRes.status === 'fulfilled') {
+      const payload = reposRes.value as unknown as { result?: { repos?: Array<{ name: string; current_branch: string; path: string }> } }
+      cachedRepos.value = payload.result?.repos || []
+    }
+  } finally {
+    cacheWarming = false
+  }
+}
 
 const quickCommands = computed<PaletteItem[]>(() => {
   const themeNext = appStore.theme === 'light' ? '深色' : appStore.theme === 'dark' ? '护眼' : '浅色'
@@ -254,6 +298,56 @@ const items = computed<PaletteItem[]>(() => {
   }
 
   const lower = q.toLowerCase()
+
+  const matchedBooks: PaletteItem[] = shelf.books.value
+    .filter(b => `${b.name} ${b.category || ''} ${b.description || ''} ${b.path || ''}`.toLowerCase().includes(lower))
+    .slice(0, 6)
+    .map(b => ({
+      id: `book-${b.id}`,
+      group: '阅境轩',
+      title: b.name,
+      subtitle: [b.kind === 'pdf' ? 'PDF' : b.kind === 'epub' ? 'EPUB' : '文集', b.category].filter(Boolean).join(' · '),
+      tone: 'is-accent',
+      icon: markRaw(b.kind === 'pdf' ? Document : Reading),
+      action: () => { void router.push({ path: '/reader', query: { book: b.id } }) },
+    }))
+
+  const matchedTasks: PaletteItem[] = cachedTasks.value
+    .filter(t => t.title.toLowerCase().includes(lower))
+    .slice(0, 6)
+    .map(t => ({
+      id: `task-${t.id}`,
+      group: '任务中枢',
+      title: t.title,
+      subtitle: `${t.role === 'subtask' ? '子任务' : t.kind === 'long' ? `长期 · ${t.progress_percent}%` : '待办'} · ${t.end_date} 截止`,
+      icon: markRaw(Finished),
+      action: () => { void router.push({ path: '/tasks', query: { view: 'tasks', task: t.root_id } }) },
+    }))
+
+  const matchedBases: PaletteItem[] = cachedBases.value
+    .filter(base => `${base.name} ${base.category}`.toLowerCase().includes(lower))
+    .slice(0, 4)
+    .map(base => ({
+      id: `wiki-${base.id}`,
+      group: '书籍知识库',
+      title: base.name,
+      subtitle: `${base.entryCount} 章节已索引`,
+      icon: markRaw(Notebook),
+      action: () => { void router.push({ path: `/knowledge/wiki/${base.id}` }) },
+    }))
+
+  const matchedRepos: PaletteItem[] = cachedRepos.value
+    .filter(repo => `${repo.name} ${repo.current_branch}`.toLowerCase().includes(lower))
+    .slice(0, 4)
+    .map(repo => ({
+      id: `repo-${repo.name}`,
+      group: '代码仓',
+      title: repo.name,
+      subtitle: `${repo.current_branch} · ${repo.path}`,
+      icon: markRaw(FolderOpened),
+      action: () => { void router.push({ path: '/code-repo', query: { repo: repo.name } }) },
+    }))
+
   const matchedCommands = quickCommands.value.filter(
     item => item.title.toLowerCase().includes(lower) || (item.subtitle || '').toLowerCase().includes(lower),
   )
@@ -283,7 +377,7 @@ const items = computed<PaletteItem[]>(() => {
       }]
     : []
 
-  return [...remoteItems.value, ...matchedCommands, ...quickCapture]
+  return [...matchedBooks, ...matchedTasks, ...remoteMemoItems.value, ...matchedBases, ...matchedRepos, ...matchedCommands, ...quickCapture]
 })
 
 const groupedItems = computed(() => {
@@ -304,90 +398,27 @@ const groupedItems = computed(() => {
 async function runSearch(keyword: string) {
   const gen = ++searchGen
   searching.value = true
-  const lower = keyword.toLowerCase()
   try {
-    const matchedBooks: PaletteItem[] = shelf.books.value
-      .filter(b => `${b.name} ${b.category} ${b.description}`.toLowerCase().includes(lower))
-      .slice(0, 5)
-      .map(b => ({
-        id: `book-${b.id}`,
-        group: '阅境轩',
-        title: b.name,
-        subtitle: [b.kind === 'pdf' ? 'PDF' : b.kind === 'epub' ? 'EPUB' : '文集', b.category].filter(Boolean).join(' · '),
-        tone: 'is-accent',
-        icon: markRaw(b.kind === 'pdf' ? Document : Reading),
-        action: () => { void router.push({ path: '/reader', query: { book: b.id } }) },
-      }))
-
-    const [tasksRes, memosRes, basesRes, reposRes] = await Promise.allSettled([
-      listTasks({ query: keyword, limit: 5 }),
-      searchMemos(keyword, undefined, undefined, undefined, 5, 0),
-      listBookKnowledgeBases(),
-      listCodeRepos(),
-    ])
+    if (!shelf.loaded.value) await warmPaletteData()
+    const memosRes = await searchMemos(keyword, undefined, undefined, undefined, 5, 0)
     if (gen !== searchGen) return
 
-    const results: PaletteItem[] = [...matchedBooks]
-
-    if (tasksRes.status === 'fulfilled' && tasksRes.value.tasks) {
-      for (const task of tasksRes.value.tasks.slice(0, 5)) {
-        results.push({
-          id: `task-${task.id}`,
-          group: '任务中枢',
-          title: task.title,
-          subtitle: `${task.kind === 'long' ? `长期 · ${task.progress_percent}%` : '待办'} · ${task.end_date} 截止`,
-          icon: markRaw(Finished),
-          action: () => { void router.push({ path: '/tasks', query: { view: 'tasks', task: task.id } }) },
-        })
-      }
+    const results: PaletteItem[] = []
+    const payload = memosRes as unknown as { result?: { memos?: Array<{ id: string; content: string; timestamp: string }> } }
+    for (const memo of (payload.result?.memos || []).slice(0, 5)) {
+      const excerpt = plainExcerpt(memo.content) || '一段影像记录'
+      results.push({
+        id: `memo-${memo.id}`,
+        group: '时光机',
+        title: excerpt.length > 48 ? `${excerpt.slice(0, 48)}…` : excerpt,
+        subtitle: new Date(memo.timestamp).toLocaleDateString('zh-CN'),
+        icon: markRaw(EditPen),
+        action: () => { void router.push({ path: '/timeline', query: { memo: memo.id } }) },
+      })
     }
-
-    if (memosRes.status === 'fulfilled') {
-      const payload = memosRes.value as unknown as { result?: { memos?: Array<{ id: string; content: string; timestamp: string }> } }
-      for (const memo of (payload.result?.memos || []).slice(0, 5)) {
-        const excerpt = plainExcerpt(memo.content) || '一段影像记录'
-        results.push({
-          id: `memo-${memo.id}`,
-          group: '时光机',
-          title: excerpt.length > 48 ? `${excerpt.slice(0, 48)}…` : excerpt,
-          subtitle: new Date(memo.timestamp).toLocaleDateString('zh-CN'),
-          icon: markRaw(EditPen),
-          action: () => { void router.push({ path: '/timeline', query: { memo: memo.id } }) },
-        })
-      }
-    }
-
-    if (basesRes.status === 'fulfilled' && basesRes.value.result?.items) {
-      for (const card of basesRes.value.result.items) {
-        if (!card.knowledge_base) continue
-        if (!`${card.book.name} ${card.book.category}`.toLowerCase().includes(lower)) continue
-        results.push({
-          id: `wiki-${card.knowledge_base.id}`,
-          group: '书籍知识库',
-          title: card.book.name,
-          subtitle: `${card.knowledge_base.entry_count} 章节已索引`,
-          icon: markRaw(Notebook),
-          action: () => { void router.push({ path: `/knowledge/wiki/${card.knowledge_base!.id}` }) },
-        })
-      }
-    }
-
-    if (reposRes.status === 'fulfilled') {
-      const payload = reposRes.value as unknown as { result?: { repos?: Array<{ name: string; current_branch: string; path: string }> } }
-      for (const repo of (payload.result?.repos || [])) {
-        if (!`${repo.name} ${repo.current_branch}`.toLowerCase().includes(lower)) continue
-        results.push({
-          id: `repo-${repo.name}`,
-          group: '代码仓',
-          title: repo.name,
-          subtitle: `${repo.current_branch} · ${repo.path}`,
-          icon: markRaw(FolderOpened),
-          action: () => { void router.push({ path: '/code-repo', query: { repo: repo.name } }) },
-        })
-      }
-    }
-
-    remoteItems.value = results
+    remoteMemoItems.value = results
+  } catch {
+    if (gen === searchGen) remoteMemoItems.value = []
   } finally {
     if (gen === searchGen) searching.value = false
   }
@@ -400,17 +431,18 @@ watch(query, val => {
   if (!trimmed || trimmed.startsWith('>')) {
     ++searchGen
     searching.value = false
-    remoteItems.value = []
+    remoteMemoItems.value = []
     return
   }
-  searchTimer = window.setTimeout(() => { void runSearch(trimmed) }, 180)
+  searchTimer = window.setTimeout(() => { void runSearch(trimmed) }, 160)
 })
 
 watch(open, async isOpen => {
   if (isOpen) {
     query.value = ''
-    remoteItems.value = []
+    remoteMemoItems.value = []
     activeIndex.value = 0
+    void warmPaletteData()
     await nextTick()
     inputRef.value?.focus()
   }

@@ -12,9 +12,11 @@
         :data-page-num="p.num"
         :style="spread ? { width: p.width + 'px', height: p.height + 'px' } : { width: p.width + 'px', height: p.height + 'px', marginLeft: Math.max(0, (fitViewportWidth - p.width) / 2) + 'px' }"
       >
-        <canvas :ref="(el) => setCanvasRef(p.num, el as HTMLCanvasElement | null)" class="pdf-canvas"></canvas>
-        <canvas :ref="(el) => setDetailRef(p.num, el as HTMLCanvasElement | null)" class="pdf-canvas pdf-detail-canvas" aria-hidden="true"></canvas>
-        <div :ref="(el) => setTextRef(p.num, el as HTMLDivElement | null)" class="pdf-text-layer"></div>
+        <template v-if="mountedPages[p.num]">
+          <canvas :ref="(el) => setCanvasRef(p.num, el as HTMLCanvasElement | null)" class="pdf-canvas"></canvas>
+          <canvas :ref="(el) => setDetailRef(p.num, el as HTMLCanvasElement | null)" class="pdf-canvas pdf-detail-canvas" aria-hidden="true"></canvas>
+          <div :ref="(el) => setTextRef(p.num, el as HTMLDivElement | null)" class="pdf-text-layer"></div>
+        </template>
       </div>
     </div>
   </div>
@@ -76,6 +78,7 @@ const pagesRef = ref<HTMLElement | null>(null)
 const loading = ref(true)
 const error = ref('')
 const pageMetas = ref<PageMeta[]>([])
+const mountedPages = ref<Record<number, boolean>>({})
 const canvasRefs: Record<number, HTMLCanvasElement | null> = {}
 const textRefs: Record<number, HTMLDivElement | null> = {}
 const detailRefs: Record<number, HTMLCanvasElement | null> = {}
@@ -181,6 +184,20 @@ function cancelDetail() {
   detailTask?.cancel()
 }
 
+function mountPage(num: number) {
+  if (!mountedPages.value[num]) {
+    mountedPages.value = { ...mountedPages.value, [num]: true }
+  }
+}
+
+function unmountPage(num: number) {
+  if (mountedPages.value[num]) {
+    const next = { ...mountedPages.value }
+    delete next[num]
+    mountedPages.value = next
+  }
+}
+
 function releasePage(num: number) {
   const work = pageWork.get(num)
   if (work) {
@@ -191,10 +208,12 @@ function releasePage(num: number) {
     pageWork.delete(num)
   }
   releaseCanvas(num)
+  unmountPage(num)
 }
 
 function releaseAllPages() {
   for (const num of [...pageWork.keys()]) releasePage(num)
+  mountedPages.value = {}
   renderQueue = []
   nearbyPages.clear()
   visiblePages.clear()
@@ -228,6 +247,15 @@ function invalidateAllPages() {
 
 function queuePage(num: number, priority = false) {
   if (!pdfDoc || pageWork.has(num) || !nearbyPages.has(num)) return
+  if (!mountedPages.value[num] || !canvasRefs[num]) {
+    mountPage(num)
+    void nextTick(() => {
+      if (pdfDoc && nearbyPages.has(num) && !pageWork.has(num) && canvasRefs[num]) {
+        queuePage(num, priority)
+      }
+    })
+    return
+  }
   pageWork.set(num, {
     generation: loadGeneration,
     status: 'queued',
@@ -595,6 +623,7 @@ async function load() {
   loading.value = true
   error.value = ''
   pageMetas.value = []
+  mountedPages.value = {}
   zoomRatio.value = 1
   emit('zoomchange', 1)
   try {
@@ -816,11 +845,24 @@ function setZoomRatio(ratio: number, anchor = captureZoomAnchor()) {
   void rerenderAll(anchor)
 }
 
-function scrollToPage(num: number) {
+function scrollToPage(num: number, instant = false) {
   const el = pageElement(num)
   const root = scrollRoot()
   if (!el || !root) return
-  root.scrollTo({ top: root.scrollTop + el.getBoundingClientRect().top - root.getBoundingClientRect().top - root.clientTop, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+  const targetTop = Math.max(0, root.scrollTop + el.getBoundingClientRect().top - root.getBoundingClientRect().top - root.clientTop)
+  const useInstant = instant || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (useInstant) {
+    root.scrollTop = targetTop
+  } else {
+    root.scrollTo({ top: targetTop, behavior: 'smooth' })
+  }
+  const total = pageMetas.value.length
+  const windowPages = [num, num + 1, num - 1, num + 2].filter(p => p >= 1 && p <= total)
+  for (const p of windowPages) {
+    nearbyPages.add(p)
+    mountPage(p)
+    queuePage(p, p === num || p === num + 1)
+  }
 }
 
 defineExpose({ scrollToPage, setZoom, setZoomRatio })
