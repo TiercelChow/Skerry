@@ -7,6 +7,7 @@
 //! notification area (bottom-right).
 
 use std::fs::OpenOptions;
+use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream, UdpSocket};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -20,7 +21,9 @@ use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuId, MenuItem, Predefin
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 use skerry::config::AppConfig;
-use skerry::{daemon, paths, startup_migration};
+use skerry::{paths, startup_migration};
+
+const MANUAL_URL: &str = "https://tiercelchow.github.io/Skerry/manual/";
 
 #[cfg(target_os = "macos")]
 const TRAY_TEMPLATE_PNG_BYTES: &[u8] = include_bytes!("../../../packaging/tray-template.png");
@@ -80,9 +83,8 @@ impl ServerController {
             let rt = match tokio::runtime::Runtime::new() {
                 Ok(rt) => rt,
                 Err(err) => {
-                    let _ = proxy_err.send_event(UserEvent::ServerError(format!(
-                        "运行时初始化失败: {err}"
-                    )));
+                    let _ = proxy_err
+                        .send_event(UserEvent::ServerError(format!("运行时初始化失败: {err}")));
                     return;
                 }
             };
@@ -117,6 +119,7 @@ fn init_file_logging() {
     let dir = paths::data_dir();
     let _ = std::fs::create_dir_all(&dir);
     let log_path = paths::log_file();
+    skerry::rotate_log_if_needed(&log_path, skerry::DEFAULT_MAX_LOG_BYTES);
     if let Ok(file) = OpenOptions::new().create(true).append(true).open(&log_path) {
         let _ = tracing_subscriber::registry()
             .with(
@@ -141,12 +144,47 @@ fn detect_lan_ipv4() -> Option<String> {
     }
 }
 
-fn is_port_listening(port: u16) -> bool {
-    TcpStream::connect_timeout(
-        &SocketAddr::from(([127, 0, 0, 1], port)),
-        Duration::from_millis(250),
-    )
-    .is_ok()
+/// Probe `127.0.0.1:<port>/v1/health` to verify an active Skerry instance (and avoid
+/// confusing another unrelated service listening on the same port for Skerry).
+fn is_skerry_responding(port: u16) -> bool {
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(300)) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
+    let req =
+        format!("GET /v1/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+    if stream.write_all(req.as_bytes()).is_err() {
+        return false;
+    }
+    let mut buf = [0u8; 2048];
+    let Ok(n) = stream.read(&mut buf) else {
+        return false;
+    };
+    let body = String::from_utf8_lossy(&buf[..n]);
+    body.contains("\"status\":\"ok\"") && body.contains("\"tools_count\"")
+}
+
+fn summarize_server_error(err: &str, port: u16) -> String {
+    let lower = err.to_ascii_lowercase();
+    if lower.contains("address already in use")
+        || lower.contains("绑定地址")
+        || lower.contains("10048")
+    {
+        return format!("✕ 端口 {port} 已被占用（请查看日志）");
+    }
+    "✕ 启动失败（请查看运行日志）".to_string()
+}
+
+fn format_lan_menu_label(lan_enabled: bool, lan_ip: Option<&str>, port: u16) -> String {
+    if !lan_enabled {
+        return "复制局域网地址（需先开启局域网访问）".to_string();
+    }
+    match lan_ip {
+        Some(ip) => format!("复制局域网地址 ({ip}:{port})"),
+        None => format!("复制局域网地址 (未检测到局域网 IP · :{port})"),
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -248,6 +286,7 @@ mod autostart {
   <key>ProgramArguments</key>
   <array>
     <string>{escaped}</string>
+    <string>--background</string>
   </array>
   <key>RunAtLoad</key>
   <true/>
@@ -285,9 +324,11 @@ mod autostart {
             return Ok(());
         }
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let quoted = format!("\"{}\"", exe.display());
+        let quoted = format!("\"{}\" --background", exe.display());
         let output = Command::new("reg")
-            .args(["add", RUN_KEY, "/v", VALUE_NAME, "/t", "REG_SZ", "/d", &quoted, "/f"])
+            .args([
+                "add", RUN_KEY, "/v", VALUE_NAME, "/t", "REG_SZ", "/d", &quoted, "/f",
+            ])
             .creation_flags(CREATE_NO_WINDOW)
             .output()
             .map_err(|e| e.to_string())?;
@@ -328,7 +369,7 @@ mod autostart {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         let content = format!(
-            "[Desktop Entry]\nType=Application\nName=Skerry\nExec=\"{}\"\nX-GNOME-Autostart-enabled=true\n",
+            "[Desktop Entry]\nType=Application\nName=Skerry\nExec=\"{}\" --background\nX-GNOME-Autostart-enabled=true\n",
             exe.display()
         );
         std::fs::write(&path, content).map_err(|e| e.to_string())
@@ -340,6 +381,9 @@ mod autostart {
 fn main() {
     init_file_logging();
 
+    let start_in_background =
+        std::env::args().any(|arg| arg == "--background" || arg == "--autostart");
+
     // Prepare/migrate data directory once before boot.
     if let Err(err) = AppConfig::load().and_then(|c| startup_migration::prepare_startup(&c)) {
         tracing::error!("启动准备失败: {err}");
@@ -349,12 +393,16 @@ fn main() {
 
     // Single-instance behavior: if Skerry is already serving on the configured port,
     // double-clicking the app icon simply opens Skerry in the default browser.
-    if daemon::is_running() || is_port_listening(initial_port) {
+    if is_skerry_responding(initial_port) {
         let url = format!("http://127.0.0.1:{initial_port}");
         tracing::info!("检测到 Skerry 已在运行，直接打开 {url}");
-        let _ = open::that(&url);
+        if !start_in_background {
+            let _ = open::that(&url);
+        }
         return;
     }
+
+    let initial_lan = skerry::is_lan_enabled_host(&skerry::resolve_configured_host());
 
     #[cfg(target_os = "macos")]
     let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
@@ -387,14 +435,19 @@ fn main() {
         None,
     );
     let lan_ip = detect_lan_ipv4();
-    let copy_lan_item = lan_ip.as_ref().map(|ip| {
-        MenuItem::with_id(
-            MenuId::new("copy_lan"),
-            format!("复制局域网地址 ({ip}:{initial_port})"),
-            true,
-            None,
-        )
-    });
+    let copy_lan_item = MenuItem::with_id(
+        MenuId::new("copy_lan"),
+        format_lan_menu_label(initial_lan, lan_ip.as_deref(), initial_port),
+        initial_lan && lan_ip.is_some(),
+        None,
+    );
+    let lan_access_item = CheckMenuItem::with_id(
+        MenuId::new("lan_access"),
+        "允许局域网访问（手机/平板）",
+        true,
+        initial_lan,
+        None,
+    );
     let restart_item = MenuItem::with_id(MenuId::new("restart"), "重启服务", true, None);
     let autostart_item = CheckMenuItem::with_id(
         MenuId::new("autostart"),
@@ -405,6 +458,7 @@ fn main() {
     );
     let open_data_item = MenuItem::with_id(MenuId::new("open_data"), "打开数据目录", true, None);
     let open_log_item = MenuItem::with_id(MenuId::new("open_log"), "查看运行日志", true, None);
+    let manual_item = MenuItem::with_id(MenuId::new("manual"), "使用手册", true, None);
     let about_item = MenuItem::with_id(
         MenuId::new("about"),
         format!("关于 Skerry (v{})", env!("CARGO_PKG_VERSION")),
@@ -418,21 +472,22 @@ fn main() {
     let _ = menu.append(&PredefinedMenuItem::separator());
     let _ = menu.append(&open_item);
     let _ = menu.append(&copy_local_item);
-    if let Some(ref lan_item) = copy_lan_item {
-        let _ = menu.append(lan_item);
-    }
+    let _ = menu.append(&copy_lan_item);
     let _ = menu.append(&PredefinedMenuItem::separator());
+    let _ = menu.append(&lan_access_item);
     let _ = menu.append(&restart_item);
     let _ = menu.append(&autostart_item);
     let _ = menu.append(&open_data_item);
     let _ = menu.append(&open_log_item);
     let _ = menu.append(&PredefinedMenuItem::separator());
+    let _ = menu.append(&manual_item);
     let _ = menu.append(&about_item);
     let _ = menu.append(&quit_item);
 
     let mut tray_icon: Option<TrayIcon> = None;
     let controller = Arc::new(ServerController::new(event_loop.create_proxy()));
     let active_port = Arc::new(Mutex::new(initial_port));
+    let mut opened_on_first_ready = start_in_background;
 
     // Launch embedded server immediately.
     controller.start();
@@ -452,8 +507,7 @@ fn main() {
                 {
                     builder = builder.with_icon_as_template(true);
                 }
-                match builder.build()
-                {
+                match builder.build() {
                     Ok(tray) => {
                         tray_icon = Some(tray);
                     }
@@ -464,21 +518,37 @@ fn main() {
             }
             Event::UserEvent(UserEvent::ServerReady(addr)) => {
                 let port = addr.port();
+                let lan_active = addr.ip().is_unspecified() || !addr.ip().is_loopback();
                 if let Ok(mut p) = active_port.lock() {
                     *p = port;
                 }
-                status_item.set_text(format!("● 运行中 · 127.0.0.1:{port}"));
+                let current_lan_ip = detect_lan_ipv4().or_else(|| lan_ip.clone());
+                status_item.set_text(if lan_active {
+                    format!("● 运行中 · 局域网 :{port}")
+                } else {
+                    format!("● 运行中 · 仅本机 127.0.0.1:{port}")
+                });
                 copy_local_item.set_text(format!("复制本地地址 (127.0.0.1:{port})"));
-                if let (Some(ref item), Some(ref ip)) = (&copy_lan_item, &lan_ip) {
-                    item.set_text(format!("复制局域网地址 ({ip}:{port})"));
-                }
+                copy_lan_item.set_text(format_lan_menu_label(
+                    lan_active,
+                    current_lan_ip.as_deref(),
+                    port,
+                ));
+                copy_lan_item.set_enabled(lan_active && current_lan_ip.is_some());
+                lan_access_item.set_checked(lan_active);
                 if let Some(ref tray) = tray_icon {
-                    let _ = tray.set_tooltip(Some(format!("Skerry 运行中 · http://127.0.0.1:{port}")));
+                    let _ =
+                        tray.set_tooltip(Some(format!("Skerry 运行中 · http://127.0.0.1:{port}")));
+                }
+                if !opened_on_first_ready {
+                    opened_on_first_ready = true;
+                    let _ = open::that(format!("http://127.0.0.1:{port}"));
                 }
             }
             Event::UserEvent(UserEvent::ServerError(err)) => {
+                let port = *active_port.lock().unwrap_or_else(|e| e.into_inner());
                 tracing::error!("服务异常: {err}");
-                status_item.set_text("✕ 启动失败（请查看运行日志）");
+                status_item.set_text(summarize_server_error(&err, port));
                 if let Some(ref tray) = tray_icon {
                     let _ = tray.set_tooltip(Some("Skerry 启动失败"));
                 }
@@ -496,6 +566,24 @@ fn main() {
                     "copy_lan" => {
                         if let Some(ip) = detect_lan_ipv4().or_else(|| lan_ip.clone()) {
                             copy_to_clipboard(&format!("http://{ip}:{port}"));
+                        }
+                    }
+                    "lan_access" => {
+                        let desired = lan_access_item.is_checked();
+                        let target_host = if desired { "0.0.0.0" } else { "127.0.0.1" };
+                        match skerry::set_configured_host(target_host) {
+                            Ok(()) => {
+                                status_item.set_text(if desired {
+                                    "○ 正在切换为局域网可访问…"
+                                } else {
+                                    "○ 正在切换为仅本机访问…"
+                                });
+                                controller.start();
+                            }
+                            Err(err) => {
+                                tracing::error!("切换局域网访问配置失败: {err}");
+                                lan_access_item.set_checked(!desired);
+                            }
                         }
                     }
                     "restart" => {
@@ -520,6 +608,9 @@ fn main() {
                             let _ = OpenOptions::new().create(true).append(true).open(&log);
                         }
                         open_path(&log);
+                    }
+                    "manual" => {
+                        let _ = open::that(MANUAL_URL);
                     }
                     "about" => {
                         let _ = open::that(format!("http://127.0.0.1:{port}/?about=1"));

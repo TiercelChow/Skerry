@@ -4,7 +4,7 @@
 !include "MUI2.nsh"
 
 !ifndef VERSION
-  !define VERSION "0.1.0"
+  !define VERSION "1.0.0"
 !endif
 !ifndef BINARY_PATH
   !define BINARY_PATH "..\..\backend\target\x86_64-pc-windows-gnu\release\skerry-desktop.exe"
@@ -62,7 +62,9 @@ Section "Skerry" SecMain
   WriteRegStr HKCU "Software\Skerry" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Skerry" "DisplayName" "Skerry"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Skerry" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Skerry" "Publisher" "Skerry"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Skerry" "Publisher" "TiercelChow"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Skerry" "URLInfoAbout" "https://tiercelchow.github.io/Skerry/"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Skerry" "HelpLink" "https://tiercelchow.github.io/Skerry/manual/"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Skerry" "DisplayIcon" "$INSTDIR\Skerry.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Skerry" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Skerry" "NoModify" 1

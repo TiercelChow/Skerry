@@ -11,9 +11,22 @@ if [[ ! -f "$SRC_PNG" ]]; then
   exit 1
 fi
 
+# Resolve a working Python 3 interpreter across macOS, Linux, and Windows Git Bash.
+PYTHON_BIN=""
+for candidate in python3 python; do
+  if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys; assert sys.version_info[0] >= 3' >/dev/null 2>&1; then
+    PYTHON_BIN="$candidate"
+    break
+  fi
+done
+if [[ -z "$PYTHON_BIN" ]]; then
+  echo "Python 3 is required to generate desktop icons." >&2
+  exit 1
+fi
+
 # Generate squircle-masked 1024x1024 master icon & multi-resolution Windows .ico via Python
-# (uses Pillow if available; otherwise falls back to sips + pure-Python PNG-in-ICO packer).
-python3 - "$SRC_PNG" "$ASSETS_DIR" <<'PYEOF'
+# (uses Pillow if available; otherwise falls back to pure-Python PNG-in-ICO packer).
+"$PYTHON_BIN" - "$SRC_PNG" "$ASSETS_DIR" <<'PYEOF'
 import io
 import os
 import struct

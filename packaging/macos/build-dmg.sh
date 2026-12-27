@@ -67,6 +67,8 @@ cat > "$APP_DIR/Contents/Info.plist" <<EOF
   <true/>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>NSHumanReadableCopyright</key>
+  <string>Copyright © 2026 TiercelChow. MIT License.</string>
 </dict>
 </plist>
 EOF

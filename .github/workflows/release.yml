@@ -26,26 +26,37 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
+      - name: Install Pillow for icon generation
+        run: python3 -m pip install --quiet pillow numpy || true
       - name: Build frontend
         working-directory: frontend
         run: npm ci && npm run build
       - name: Generate icons
         run: chmod +x packaging/generate-icons.sh packaging/macos/build-dmg.sh && ./packaging/generate-icons.sh
-      - name: Build desktop tray binary
+      - name: Build macOS desktop and CLI binaries
         working-directory: backend
-        run: cargo build --release --features desktop --bin skerry-desktop --target ${{ matrix.target }}
-      - name: Package macOS DMG
+        run: |
+          cargo build --release --features desktop --bin skerry-desktop --target ${{ matrix.target }}
+          cargo build --release --bin skerry --target ${{ matrix.target }}
+      - name: Package macOS DMG and CLI archive
         env:
           SKERRY_DESKTOP_BIN: ${{ github.workspace }}/backend/target/${{ matrix.target }}/release/skerry-desktop
-        run: ./packaging/macos/build-dmg.sh ${{ matrix.arch }}
+        run: |
+          ./packaging/macos/build-dmg.sh ${{ matrix.arch }}
+          VERSION="$(awk -F'"' '/^version =/{print $2; exit}' backend/Cargo.toml)"
+          ARCH_LABEL="${{ matrix.arch }}"
+          if [[ "$ARCH_LABEL" == "x86_64" ]]; then ARCH_LABEL="x64"; fi
+          tar -C "backend/target/${{ matrix.target }}/release" -czf "dist/Skerry-${VERSION}-cli-macos-${ARCH_LABEL}.tar.gz" skerry
       - uses: actions/upload-artifact@v4
         with:
           name: skerry-macos-${{ matrix.arch }}
-          path: dist/*.dmg
+          path: |
+            dist/*.dmg
+            dist/*-cli-*.tar.gz
 
   build-windows:
     runs-on: windows-latest
@@ -53,7 +64,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Pillow for Windows ICO generation
+        run: python -m pip install --quiet pillow || true
       - uses: dtolnay/rust-toolchain@stable
       - name: Build frontend
         working-directory: frontend
@@ -61,22 +77,26 @@ jobs:
       - name: Generate Windows icon
         shell: bash
         run: ./packaging/generate-icons.sh
-      - name: Build Windows desktop tray binary
+      - name: Build Windows desktop and CLI binaries
         working-directory: backend
-        run: cargo build --release --features desktop --bin skerry-desktop
-      - name: Package Windows NSIS installer and portable ZIP
+        run: |
+          cargo build --release --features desktop --bin skerry-desktop
+          cargo build --release --bin skerry
+      - name: Package Windows NSIS installer, portable ZIP, and CLI archive
         shell: bash
-        env:
-          SKERRY_WIN_BIN: ${{ github.workspace }}/backend/target/release/skerry-desktop.exe
         run: |
           export PATH="/c/Program Files (x86)/NSIS:$PATH"
+          export SKERRY_WIN_BIN="$(pwd)/backend/target/release/skerry-desktop.exe"
           ./packaging/windows/build-windows-pkg.sh
+          VERSION="$(awk -F'"' '/^version =/{print $2; exit}' backend/Cargo.toml)"
+          python -c "import os, sys, zipfile; z=zipfile.ZipFile(sys.argv[2],'w',zipfile.ZIP_DEFLATED); z.write(sys.argv[1], os.path.basename(sys.argv[1])); z.close()" "backend/target/release/skerry.exe" "dist/Skerry-${VERSION}-cli-windows-x64.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: skerry-windows-x64
           path: |
             dist/*-windows-x64-setup.exe
             dist/*-windows-x64.zip
+            dist/*-cli-windows-x64.zip
 
   build-linux:
     runs-on: ubuntu-22.04
@@ -84,7 +104,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - uses: dtolnay/rust-toolchain@stable
       - name: Install Linux tray build libraries
         run: |
@@ -93,11 +113,17 @@ jobs:
       - name: Build frontend
         working-directory: frontend
         run: npm ci && npm run build
-      - name: Build Linux desktop tray binary
+      - name: Build Linux desktop and CLI binaries
         working-directory: backend
-        run: cargo build --release --features desktop --bin skerry-desktop
-      - name: Package Linux deb and tarball
-        run: chmod +x packaging/linux/build-deb.sh && ./packaging/linux/build-deb.sh amd64
+        run: |
+          cargo build --release --features desktop --bin skerry-desktop
+          cargo build --release --bin skerry
+      - name: Package Linux deb, desktop tarball, and standalone CLI tarball
+        run: |
+          chmod +x packaging/linux/build-deb.sh
+          ./packaging/linux/build-deb.sh amd64
+          VERSION="$(awk -F'"' '/^version =/{print $2; exit}' backend/Cargo.toml)"
+          tar -C backend/target/release -czf "dist/Skerry-${VERSION}-cli-linux-amd64.tar.gz" skerry
       - uses: actions/upload-artifact@v4
         with:
           name: skerry-linux-amd64
@@ -110,10 +136,16 @@ jobs:
     needs: [build-macos, build-windows, build-linux]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
           merge-multiple: true
+      - name: Generate SHA-256 checksums
+        run: |
+          cd artifacts
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
           files: artifacts/*
