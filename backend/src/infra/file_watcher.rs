@@ -67,7 +67,9 @@ impl FileWatcher {
                 let mut to_flush = Vec::new();
 
                 {
-                    let mut map = pending_clone.lock().unwrap();
+                    let mut map = pending_clone
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
                     map.retain(|path, event| {
                         if now.duration_since(event.last_seen) >= debounce_dur {
                             to_flush.push(FileChangeEvent {
@@ -115,7 +117,9 @@ impl FileWatcher {
                         _ => continue,
                     };
 
-                    let mut map = pending_cb.lock().unwrap();
+                    let mut map = pending_cb
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
                     let now = Instant::now();
                     map.entry(path.clone())
                         .and_modify(|e| {
@@ -147,7 +151,10 @@ impl FileWatcher {
 
     /// Take the receiver out (can only be called once).
     pub fn take_receiver(&self) -> Option<mpsc::Receiver<FileChangeEvent>> {
-        self.rx.lock().unwrap().take()
+        self.rx
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take()
     }
 }
 

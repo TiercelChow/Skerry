@@ -36,6 +36,37 @@ use crate::tools::registry::ToolRegistry;
 
 pub const BRAND_SLOGAN: &str = "Your private sanctuary of clarity.";
 
+/// Default maximum log size (10 MB) before rotating `skerry.log` -> `skerry.log.1`.
+pub const DEFAULT_MAX_LOG_BYTES: u64 = 10 * 1024 * 1024;
+
+/// Rotate `log_path` to `<name>.1` when its size reaches `max_bytes`.
+pub fn rotate_log_if_needed(log_path: &std::path::Path, max_bytes: u64) {
+    if max_bytes == 0 {
+        return;
+    }
+    let Ok(meta) = std::fs::metadata(log_path) else {
+        return;
+    };
+    if meta.len() < max_bytes {
+        return;
+    }
+    let Some(file_name) = log_path.file_name().and_then(|n| n.to_str()) else {
+        return;
+    };
+    let backup = log_path.with_file_name(format!("{file_name}.1"));
+    let _ = std::fs::remove_file(&backup);
+    let _ = std::fs::rename(log_path, &backup);
+}
+
+/// Whether a configured bind host exposes Skerry beyond the local loopback interface.
+pub fn is_lan_enabled_host(host: &str) -> bool {
+    let trimmed = host.trim();
+    match trimmed.parse::<std::net::IpAddr>() {
+        Ok(ip) => ip.is_unspecified() || !ip.is_loopback(),
+        Err(_) => !trimmed.eq_ignore_ascii_case("localhost"),
+    }
+}
+
 /// Application shared context — injected into all handlers.
 pub struct AppContext {
     pub config: Arc<AppConfig>,
@@ -89,7 +120,12 @@ pub struct ComponentStatus {
 
 /// Resolve the configured server port (including DB saved override).
 pub fn resolve_configured_port() -> u16 {
-    let mut config = AppConfig::load().unwrap_or_default();
+    resolve_configured_port_with_config(None)
+}
+
+/// Resolve the configured server port from optional config file + env + DB override.
+pub fn resolve_configured_port_with_config(config_path: Option<&std::path::Path>) -> u16 {
+    let mut config = AppConfig::load_with_path(config_path).unwrap_or_default();
     if let Ok(db) = SqliteStore::new(&config.storage.db_path) {
         if let Ok(Some(saved_json)) = db.get_state("system_config") {
             if let Ok(saved) = serde_json::from_str::<serde_json::Value>(&saved_json) {
@@ -106,6 +142,48 @@ pub fn resolve_configured_port() -> u16 {
     config.server.port
 }
 
+/// Resolve the configured bind host (including DB saved override).
+pub fn resolve_configured_host() -> String {
+    let mut config = AppConfig::load().unwrap_or_default();
+    if let Ok(db) = SqliteStore::new(&config.storage.db_path) {
+        if let Ok(Some(saved_json)) = db.get_state("system_config") {
+            if let Ok(saved) = serde_json::from_str::<serde_json::Value>(&saved_json) {
+                if let Some(h) = saved
+                    .get("server")
+                    .and_then(|s| s.get("host"))
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                {
+                    config.server.host = h.to_string();
+                }
+            }
+        }
+    }
+    config.server.host
+}
+
+/// Persist the server bind host (e.g. `127.0.0.1` or `0.0.0.0`) into `system_config`.
+pub fn set_configured_host(host: &str) -> Result<(), error::SkerryError> {
+    let config = AppConfig::load().unwrap_or_default();
+    let db = SqliteStore::new(&config.storage.db_path)?;
+    set_configured_host_in_db(&db, host)
+}
+
+fn set_configured_host_in_db(db: &SqliteStore, host: &str) -> Result<(), error::SkerryError> {
+    let mut saved: serde_json::Value = db
+        .get_state("system_config")?
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    if !saved.is_object() {
+        saved = serde_json::json!({});
+    }
+    if !saved["server"].is_object() {
+        saved["server"] = serde_json::json!({});
+    }
+    saved["server"]["host"] = serde_json::Value::String(host.to_string());
+    db.set_state("system_config", &saved.to_string())
+}
+
 /// Run the full Skerry HTTP server with optional lifecycle channels.
 ///
 /// - `ready_tx`: fired immediately after TCP bind succeeds with the bound `SocketAddr`.
@@ -116,14 +194,29 @@ pub async fn run_server_managed(
     ready_tx: Option<oneshot::Sender<SocketAddr>>,
     shutdown_rx: Option<oneshot::Receiver<()>>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    run_server_with_config(None, host_override, port_override, ready_tx, shutdown_rx).await
+}
+
+/// Run the full Skerry HTTP server with an optional explicit TOML config file path.
+pub async fn run_server_with_config(
+    config_path: Option<std::path::PathBuf>,
+    host_override: Option<String>,
+    port_override: Option<u16>,
+    ready_tx: Option<oneshot::Sender<SocketAddr>>,
+    shutdown_rx: Option<oneshot::Receiver<()>>,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     tracing::info!("Skerry 启动中... ({})", BRAND_SLOGAN);
 
     let start_time = chrono::Utc::now();
 
-    let mut config = AppConfig::load().unwrap_or_else(|e| {
-        tracing::warn!("配置加载失败: {e}，使用默认配置");
-        AppConfig::default()
-    });
+    let mut config = if let Some(path) = config_path.as_deref() {
+        AppConfig::load_with_path(Some(path))?
+    } else {
+        AppConfig::load().unwrap_or_else(|e| {
+            tracing::warn!("配置加载失败: {e}，使用默认配置");
+            AppConfig::default()
+        })
+    };
 
     let mut components = ComponentStatus {
         server: "ok".to_string(),
@@ -431,5 +524,45 @@ mod test_helpers {
 
             (ctx, dir, vault_path)
         }
+    }
+
+    #[test]
+    fn test_rotate_log_if_needed_rotates_oversized_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("skerry.log");
+        std::fs::write(&log, b"0123456789abcdef").unwrap();
+        rotate_log_if_needed(&log, 100);
+        assert!(log.exists());
+        assert!(!dir.path().join("skerry.log.1").exists());
+
+        rotate_log_if_needed(&log, 10);
+        assert!(!log.exists());
+        assert_eq!(
+            std::fs::read(dir.path().join("skerry.log.1")).unwrap(),
+            b"0123456789abcdef"
+        );
+    }
+
+    #[test]
+    fn test_is_lan_enabled_host_distinguishes_loopback_and_lan() {
+        assert!(!is_lan_enabled_host("127.0.0.1"));
+        assert!(!is_lan_enabled_host("::1"));
+        assert!(!is_lan_enabled_host("localhost"));
+        assert!(is_lan_enabled_host("0.0.0.0"));
+        assert!(is_lan_enabled_host("::"));
+        assert!(is_lan_enabled_host("192.168.1.50"));
+    }
+
+    #[test]
+    fn test_set_configured_host_in_db_preserves_other_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = SqliteStore::new(&dir.path().join("test.db")).unwrap();
+        db.set_state("system_config", r#"{"server":{"port":9900}}"#)
+            .unwrap();
+        set_configured_host_in_db(&db, "0.0.0.0").unwrap();
+        let raw = db.get_state("system_config").unwrap().unwrap();
+        let val: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(val["server"]["host"], "0.0.0.0");
+        assert_eq!(val["server"]["port"], 9900);
     }
 }

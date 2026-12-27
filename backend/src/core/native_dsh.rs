@@ -752,8 +752,7 @@ fn proxy_request_headers(
         let upstream_origin = base.origin().ascii_serialization();
         headers.insert(
             ORIGIN,
-            HeaderValue::from_str(&upstream_origin)
-                .map_err(|_| invalid("dsh 连接地址无效"))?,
+            HeaderValue::from_str(&upstream_origin).map_err(|_| invalid("dsh 连接地址无效"))?,
         );
     }
     let upstream_host = upstream_authority(base)?;

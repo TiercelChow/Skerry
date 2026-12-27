@@ -67,7 +67,7 @@ impl TimelineStore {
                 date: NaiveDate::parse_from_str(&date, "%Y-%m-%d")
                     .unwrap_or_else(|_| Utc::now().date_naive()),
                 timestamp: None,
-                event_type: EventType::from_str(&event_type),
+                event_type: EventType::parse(&event_type),
                 title,
                 summary,
                 tags,

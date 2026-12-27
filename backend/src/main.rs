@@ -21,6 +21,10 @@ struct Cli {
     #[command(subcommand)]
     cmd: Option<Command>,
 
+    /// Optional path to a custom TOML configuration file.
+    #[arg(long, global = true)]
+    config: Option<std::path::PathBuf>,
+
     /// Override the bind host (used when no subcommand is given).
     #[arg(long, global = true)]
     host: Option<String>,
@@ -39,6 +43,16 @@ enum Command {
         #[arg(long)]
         port: Option<u16>,
         /// Run in the foreground (don't daemonize).
+        #[arg(long)]
+        foreground: bool,
+    },
+    /// Restart the running server.
+    Restart {
+        #[arg(long)]
+        host: Option<String>,
+        #[arg(long)]
+        port: Option<u16>,
+        /// Run in the foreground after stopping.
         #[arg(long)]
         foreground: bool,
     },
@@ -82,7 +96,9 @@ enum ConfigCmd {
 fn needs_startup_preparation(command: &Option<Command>) -> bool {
     matches!(
         command,
-        None | Some(Command::Start { .. }) | Some(Command::Config { .. })
+        None | Some(Command::Start { .. })
+            | Some(Command::Restart { .. })
+            | Some(Command::Config { .. })
     )
 }
 
@@ -90,8 +106,8 @@ fn main() {
     let cli = <Cli as clap::Parser>::parse();
 
     if needs_startup_preparation(&cli.cmd) {
-        let preparation =
-            AppConfig::load().and_then(|config| startup_migration::prepare_startup(&config));
+        let preparation = AppConfig::load_with_path(cli.config.as_deref())
+            .and_then(|config| startup_migration::prepare_startup(&config));
         match preparation {
             Ok(Some(report)) => eprintln!(
                 "数据已迁移至 {}（{} 个文件）；原数据归档于 {}",
@@ -109,43 +125,29 @@ fn main() {
     match cli.cmd {
         None => {
             init_logging();
-            run_server(cli.host, cli.port);
+            run_server(cli.config, cli.host, cli.port);
         }
         Some(Command::Start {
             host,
             port,
             foreground,
         }) => {
-            if foreground {
-                init_logging();
-                run_server(host, port);
-            } else {
-                if daemon::is_running() {
-                    eprintln!("Skerry is already running (PID: {:?})", daemon::read_pid());
+            start_command(cli.config, host, port, foreground);
+        }
+        Some(Command::Restart {
+            host,
+            port,
+            foreground,
+        }) => {
+            match daemon::stop() {
+                Ok(()) => println!("Stopped existing Skerry instance."),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    eprintln!("Failed to stop existing instance: {e}");
                     std::process::exit(1);
-                }
-                let bind_port = port
-                    .or_else(|| AppConfig::load().ok().map(|config| config.server.port))
-                    .unwrap_or_else(|| AppConfig::default().server.port);
-                if let Some(message) = daemon::port_conflict_message(bind_port) {
-                    eprintln!("{message}");
-                    std::process::exit(1);
-                }
-                match daemon::daemonize() {
-                    Ok(0) => {
-                        init_logging();
-                        run_server(host, port);
-                    }
-                    Ok(child_pid) => {
-                        println!("Skerry started (PID: {child_pid})");
-                        println!("Log: {}", paths::log_file().display());
-                    }
-                    Err(e) => {
-                        eprintln!("Failed to start daemon: {e}");
-                        std::process::exit(1);
-                    }
                 }
             }
+            start_command(cli.config, host, port, foreground);
         }
         Some(Command::Stop) => match daemon::stop() {
             Ok(()) => println!("Skerry stopped."),
@@ -158,10 +160,10 @@ fn main() {
             }
         },
         Some(Command::Status) => {
-            show_status();
+            show_status(cli.config.as_deref());
         }
         Some(Command::Config { action }) => {
-            config_command(action);
+            config_command(action, cli.config.as_deref());
         }
         Some(Command::Version) => {
             println!("skerry {} — {}", env!("CARGO_PKG_VERSION"), BRAND_SLOGAN);
@@ -200,6 +202,43 @@ fn main() {
     }
 }
 
+fn start_command(
+    config_path: Option<std::path::PathBuf>,
+    host: Option<String>,
+    port: Option<u16>,
+    foreground: bool,
+) {
+    if foreground {
+        init_logging();
+        run_server(config_path, host, port);
+        return;
+    }
+    if daemon::is_running() {
+        eprintln!("Skerry is already running (PID: {:?})", daemon::read_pid());
+        std::process::exit(1);
+    }
+    let bind_port =
+        port.unwrap_or_else(|| skerry::resolve_configured_port_with_config(config_path.as_deref()));
+    if let Some(message) = daemon::port_conflict_message(bind_port) {
+        eprintln!("{message}");
+        std::process::exit(1);
+    }
+    match daemon::daemonize() {
+        Ok(0) => {
+            init_logging();
+            run_server(config_path, host, port);
+        }
+        Ok(child_pid) => {
+            println!("Skerry started (PID: {child_pid})");
+            println!("Log: {}", paths::log_file().display());
+        }
+        Err(e) => {
+            eprintln!("Failed to start daemon: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
 fn init_logging() {
     tracing_subscriber::registry()
         .with(
@@ -210,10 +249,23 @@ fn init_logging() {
         .init();
 }
 
-fn run_server(host_override: Option<String>, port_override: Option<u16>) {
-    let rt = tokio::runtime::Runtime::new().expect("failed to create Tokio runtime");
+fn run_server(
+    config_path: Option<std::path::PathBuf>,
+    host_override: Option<String>,
+    port_override: Option<u16>,
+) {
+    let rt = match tokio::runtime::Runtime::new() {
+        Ok(rt) => rt,
+        Err(e) => {
+            eprintln!("Failed to create Tokio runtime: {e}");
+            std::process::exit(1);
+        }
+    };
     rt.block_on(async {
-        if let Err(e) = skerry::run_server_managed(host_override, port_override, None, None).await {
+        if let Err(e) =
+            skerry::run_server_with_config(config_path, host_override, port_override, None, None)
+                .await
+        {
             tracing::error!("Fatal error: {e}");
             daemon::remove_own_pid();
             std::process::exit(1);
@@ -223,18 +275,19 @@ fn run_server(host_override: Option<String>, port_override: Option<u16>) {
 
 // ── CLI subcommand implementations ────────────────────────────────────
 
-fn show_status() {
+fn show_status(config_path: Option<&std::path::Path>) {
     match daemon::read_pid() {
         Some(pid) if daemon::is_process_running(pid) => {
             println!("Skerry is running (PID: {pid})");
-            let port = skerry::resolve_configured_port();
+            let port = skerry::resolve_configured_port_with_config(config_path);
 
-            let rt = tokio::runtime::Runtime::new().expect("runtime");
-            let health = rt.block_on(async {
-                match reqwest::get(format!("http://127.0.0.1:{port}/v1/health")).await {
-                    Ok(r) => r.json::<serde_json::Value>().await.ok(),
-                    Err(_) => None,
-                }
+            let health = tokio::runtime::Runtime::new().ok().and_then(|rt| {
+                rt.block_on(async {
+                    match reqwest::get(format!("http://127.0.0.1:{port}/v1/health")).await {
+                        Ok(r) => r.json::<serde_json::Value>().await.ok(),
+                        Err(_) => None,
+                    }
+                })
             });
 
             if let Some(h) = &health {
@@ -267,8 +320,8 @@ fn show_status() {
     println!("  Data dir: {}", paths::data_dir().display());
 }
 
-fn config_command(action: ConfigCmd) {
-    let db_path = match AppConfig::load() {
+fn config_command(action: ConfigCmd, config_path: Option<&std::path::Path>) {
+    let db_path = match AppConfig::load_with_path(config_path) {
         Ok(config) => config.storage.db_path,
         Err(error) => {
             eprintln!("配置读取失败：{error}");
@@ -352,11 +405,34 @@ mod cli_tests {
             vec!["skerry"],
             vec!["skerry", "start"],
             vec!["skerry", "start", "--foreground"],
+            vec!["skerry", "restart"],
+            vec!["skerry", "--config", "/tmp/custom.toml", "start"],
             vec!["skerry", "config", "show"],
         ] {
             let cli = Cli::try_parse_from(args).unwrap();
             assert!(needs_startup_preparation(&cli.cmd));
         }
+        let custom_cli = Cli::try_parse_from([
+            "skerry",
+            "--config",
+            "/tmp/custom.toml",
+            "restart",
+            "--port",
+            "9988",
+        ])
+        .unwrap();
+        assert_eq!(
+            custom_cli.config.as_deref(),
+            Some(std::path::Path::new("/tmp/custom.toml"))
+        );
+        assert!(matches!(
+            custom_cli.cmd,
+            Some(Command::Restart {
+                port: Some(9988),
+                foreground: false,
+                ..
+            })
+        ));
         for args in [
             vec!["skerry", "version"],
             vec!["skerry", "status"],

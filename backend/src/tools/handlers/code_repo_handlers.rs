@@ -243,3 +243,84 @@ impl ToolHandler for OpenInVscodeHandler {
         }))
     }
 }
+
+/// 移除已注册的代码仓库（仅取消登记，不删除磁盘文件）
+pub struct RemoveCodeRepoHandler;
+
+#[async_trait]
+impl ToolHandler for RemoveCodeRepoHandler {
+    fn name(&self) -> &str {
+        "remove_code_repo"
+    }
+    fn description(&self) -> &str {
+        "从已注册列表移出代码仓库（不删除本地文件）"
+    }
+    fn input_schema(&self) -> Value {
+        definitions::remove_code_repo_schema()
+    }
+    fn module(&self) -> &str {
+        "code_repo"
+    }
+
+    async fn handle(&self, args: Value, ctx: &Arc<AppContext>) -> Result<Value, SkerryError> {
+        let name = args
+            .get("name")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| SkerryError::Internal("缺少必需参数 'name'".to_string()))?;
+
+        tracing::debug!(name = %name, "remove_code_repo 调用");
+        let removed = ctx.repo_manager.delete(name)?;
+        if !removed {
+            return Err(SkerryError::Internal(format!("仓库 '{}' 不存在", name)));
+        }
+        Ok(json!({
+            "name": name,
+            "removed": true
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn test_remove_code_repo_deletes_registered_entry_only() {
+        let (ctx, dir, _vault) = crate::AppContext::for_test();
+        let repo_dir = dir.path().join("sample-repo");
+        std::fs::create_dir_all(&repo_dir).unwrap();
+        let repo = git2::Repository::init(&repo_dir).unwrap();
+        std::fs::write(repo_dir.join("README.md"), "# sample\n").unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(std::path::Path::new("README.md")).unwrap();
+        let tree_id = index.write_tree().unwrap();
+        let tree = repo.find_tree(tree_id).unwrap();
+        let sig = git2::Signature::now("Test", "test@example.com").unwrap();
+        repo.commit(Some("HEAD"), &sig, &sig, "init", &tree, &[])
+            .unwrap();
+
+        let add = AddCodeRepoHandler;
+        add.handle(
+            json!({"path": repo_dir.to_string_lossy(), "name": "sample"}),
+            &ctx,
+        )
+        .await
+        .unwrap();
+
+        let remove = RemoveCodeRepoHandler;
+        let res = remove
+            .handle(json!({"name": "sample"}), &ctx)
+            .await
+            .unwrap();
+        assert_eq!(res["removed"], true);
+        assert!(
+            repo_dir.exists(),
+            "local repository directory must stay untouched"
+        );
+        assert!(remove
+            .handle(json!({"name": "sample"}), &ctx)
+            .await
+            .is_err());
+    }
+}

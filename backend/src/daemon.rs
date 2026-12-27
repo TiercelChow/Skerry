@@ -105,6 +105,7 @@ mod platform {
 
     pub fn daemonize() -> io::Result<i32> {
         let log_path = paths::log_file();
+        crate::rotate_log_if_needed(&log_path, crate::DEFAULT_MAX_LOG_BYTES);
         let _log_file = fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -191,10 +192,7 @@ mod platform {
     }
 
     pub fn stop() -> io::Result<()> {
-        let port = crate::config::AppConfig::load()
-            .unwrap_or_default()
-            .server
-            .port;
+        let port = crate::resolve_configured_port();
         let targets = stop_targets(read_pid(), port);
         if targets.is_empty() {
             remove_pid();
@@ -241,6 +239,7 @@ mod platform {
         // Windows: spawn a detached child process running `start --foreground`.
         let exe = std::env::current_exe()?;
         let log_path = paths::log_file();
+        crate::rotate_log_if_needed(&log_path, crate::DEFAULT_MAX_LOG_BYTES);
         let log_file = fs::OpenOptions::new()
             .create(true)
             .append(true)

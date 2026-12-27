@@ -40,6 +40,7 @@ pub async fn register_all_tools(registry: &ToolRegistry, _ctx: Arc<AppContext>) 
     registry.register(Arc::new(LinkNoteToRepoHandler)).await;
     registry.register(Arc::new(GetLinkedNotesHandler)).await;
     registry.register(Arc::new(OpenInVscodeHandler)).await;
+    registry.register(Arc::new(RemoveCodeRepoHandler)).await;
 
     // Timeline module
     registry.register(Arc::new(GetTimelineHandler)).await;

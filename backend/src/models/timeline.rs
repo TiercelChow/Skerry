@@ -29,7 +29,7 @@ impl EventType {
         }
     }
 
-    pub fn from_str(s: &str) -> Self {
+    pub fn parse(s: &str) -> Self {
         match s {
             "note_created" => EventType::NoteCreated,
             "note_modified" => EventType::NoteModified,
@@ -38,6 +38,14 @@ impl EventType {
             "memory_created" => EventType::MemoryCreated,
             _ => EventType::NoteModified,
         }
+    }
+}
+
+impl std::str::FromStr for EventType {
+    type Err = std::convert::Infallible;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(Self::parse(s))
     }
 }
 
@@ -184,8 +192,12 @@ mod tests {
 
     #[test]
     fn test_event_type_from_str() {
-        assert_eq!(EventType::from_str("note_created"), EventType::NoteCreated);
-        assert_eq!(EventType::from_str("unknown"), EventType::NoteModified);
+        assert_eq!(EventType::parse("note_created"), EventType::NoteCreated);
+        assert_eq!(EventType::parse("unknown"), EventType::NoteModified);
+        assert_eq!(
+            "repo_commit".parse::<EventType>().unwrap(),
+            EventType::RepoCommit
+        );
     }
 
     #[test]

@@ -8,7 +8,10 @@ use crate::AppContext;
 pub async fn health_check(State(ctx): State<Arc<AppContext>>) -> Json<Value> {
     // Collect component statuses then release the lock before any .await calls.
     let component_snapshot = {
-        let components = ctx.components.lock().unwrap();
+        let components = ctx
+            .components
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         (components.server.clone(), components.sqlite.clone())
     };
 

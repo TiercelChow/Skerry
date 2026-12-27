@@ -520,7 +520,10 @@ fn test_native_proxy_normalizes_same_origin_lan_headers_and_rejects_cross_origin
     // HTTPS default-port reverse proxy passes same-origin check.
     let mut https_host = HeaderMap::new();
     https_host.insert(HOST, HeaderValue::from_static("skerry.example.com"));
-    https_host.insert(ORIGIN, HeaderValue::from_static("https://skerry.example.com"));
+    https_host.insert(
+        ORIGIN,
+        HeaderValue::from_static("https://skerry.example.com"),
+    );
     let forwarded = proxy_request_headers(&https_host, &base, true)
         .unwrap()
         .unwrap();

@@ -276,6 +276,21 @@ pub fn open_in_vscode_schema() -> Value {
     })
 }
 
+/// Schema for `remove_code_repo` — unregister a code repository (never touches files on disk).
+pub fn remove_code_repo_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "name": {
+                "type": "string",
+                "description": "要移出的仓库名称"
+            }
+        },
+        "required": ["name"],
+        "additionalProperties": false
+    })
+}
+
 // ── Timeline Tools ──
 
 /// Schema for `get_timeline` — query timeline events.

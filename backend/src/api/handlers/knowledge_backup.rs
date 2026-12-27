@@ -21,7 +21,7 @@ pub async fn download_knowledge_backup(
     let file = tokio::fs::File::open(&path).await?;
     let size = file.metadata().await?.len();
     let disposition = format!(
-        "attachment; filename=\"brain-backup.sqlite3\"; filename*=UTF-8''{}",
+        "attachment; filename=\"skerry-backup.sqlite3\"; filename*=UTF-8''{}",
         urlencoding::encode(&filename)
     );
     let mut response = Body::from_stream(ReaderStream::new(file)).into_response();
