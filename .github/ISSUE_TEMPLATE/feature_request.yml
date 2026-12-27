@@ -1,0 +1,37 @@
+name: Feature Request
+description: 提出新功能建议或体验优化想法
+title: "[Feat]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景与痛点
+      description: 你在什么场景下遇到了什么不便？
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: 期望的方案
+      description: 你希望 Skerry 如何解决这个问题？
+    validations:
+      required: true
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: 涉及模块
+      options:
+        - 阅境轩（Reader）
+        - 时光机（Timeline）
+        - 任务中枢（Tasks）
+        - 书籍知识库 / LLM Wiki / Skills
+        - 代码仓（Code Repo）
+        - 桌面托盘与安装包（Desktop / CLI）
+        - 首页与全局交互（Home / Command Palette）
+        - 官网与文档
+        - 其他
+    validations:
+      required: true

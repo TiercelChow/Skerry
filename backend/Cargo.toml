@@ -1,8 +1,14 @@
 [package]
 name = "skerry"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 description = "Your private sanctuary of clarity. Local-first knowledge engine and personal workspace with LLM Tool API."
+license = "MIT"
+repository = "https://github.com/TiercelChow/Skerry"
+homepage = "https://tiercelchow.github.io/Skerry/"
+readme = "../README.md"
+keywords = ["knowledge-base", "markdown", "pdf", "mcp", "local-first"]
+categories = ["command-line-utilities", "web-programming"]
 
 [lib]
 name = "skerry"

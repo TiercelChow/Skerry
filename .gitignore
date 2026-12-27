@@ -47,3 +47,7 @@ Thumbs.db
 # Desktop installers and generated packaging assets
 dist/
 packaging/assets/
+
+# Python bytecode
+__pycache__/
+*.py[cod]

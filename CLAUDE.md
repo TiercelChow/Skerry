@@ -6,11 +6,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概况
 
-Skerry 是本地优先的 **Rust 知识引擎 + 个人工作台**：后端 Axum/Tokio，Vue 3 前端在**编译期嵌入**为单一二进制（rust-embed）。数据全部落在 `~/.skerry/`（SQLite `skerry.db` 为唯一事实来源）。
+Skerry 是本地优先的 **Rust 知识引擎 + 个人工作台**：后端 Axum/Tokio，Vue 3 前端在**编译期嵌入**为单一二进制（`rust-embed`），并提供跨平台系统托盘桌面宿主（`skerry-desktop`）。数据全部落在 `~/.skerry/`（SQLite `skerry.db` 为唯一事实来源）。
 
-对外以 **Tool API** 暴露 92 个工具，兼容 MCP 与 OpenAI function calling。主要产品面：阅境轩（Markdown/PDF 阅读器 + 每书隔离的 Book Wiki）、时光机与任务中枢、灵感熔炉与智识雷达。
+对外以 **Tool API** 与只读知识 **MCP（`/v1/mcp/knowledge`）** 提供标准能力。主要产品面：阅境轩（Markdown / PDF / EPUB 阅读器）、时光机、任务中枢、代码仓与每书独立 LLM Wiki（原生 `dsh` + 5 大文件式 Skills）。
 
-**权威文档**：`docs/top_design.md`（v1.3 总纲）、`docs/development/08-llm-wiki.md`（v3.14，按迁移编号记录 Book Wiki 实施状态，是理解旗舰特性最快的入口）。
+**权威文档**：`docs/top_design.md`、`docs/development/08-llm-wiki.md` 与 `AGENTS.md`。
 
 ---
 
@@ -18,20 +18,22 @@ Skerry 是本地优先的 **Rust 知识引擎 + 个人工作台**：后端 Axum/
 
 ```bash
 # ── 后端（在 backend/ 下）──
-cargo test                              # 当前基线：279 passed, 0 failed, 2 ignored
-cargo test semantic_compile             # 按名称过滤单个测试
-cargo fmt -- --check                    # 当前 clean
-cargo clippy --all-targets -- -D warnings   # 当前 clean
-cargo run -- start --foreground         # 前台运行；无子命令等价于前台启动
+cargo test                                        # 后端全部单元与集成测试
+cargo fmt -- --check                              # 格式检查
+cargo clippy --all-targets -- -D warnings         # 默认特性零 warning 检查
+cargo clippy --all-targets --features desktop -- -D warnings  # 桌面托盘特性检查
+cargo run -- start --foreground                   # 前台运行；无子命令等价于前台启动
 
 # ── 前端（在 frontend/ 下）──
-npm test                                # node --test，当前 194 passed
-npx vue-tsc -b                          # 类型检查
-npm run dev                             # Vite :5173，代理 /v1 → 127.0.0.1:9876
+npm test                                          # node --test 前端契约与逻辑测试
+npx vue-tsc -b                                    # 类型检查
+npm run build                                     # 类型检查并构建 frontend/dist
+npm run dev                                       # Vite :5173，代理 /v1 → 127.0.0.1:9876
 
-# ── 一体化构建（顺序很重要，见「易踩的坑 #3」）──
-make build                              # = frontend(dist_new) + backend(release)
-make install                            # → ~/.local/bin/（macOS 自动 codesign，无需 sudo）
+# ── 一体化构建与桌面打包 ──
+make build                                        # = frontend(dist) + backend(release)
+make install                                      # → ~/.local/bin/（macOS 自动 codesign，无需 sudo）
+make package-macos                                # 构建 macOS Skerry.app 与 DMG 到 dist/
 ```
 
 **隔离数据库做手工验证**（注意前缀后是**双**下划线）：
@@ -42,7 +44,7 @@ SKERRY_DATA_DIR=/tmp/ob-preview         # 一次性隔离 db/日志/缩略图
 # SKERRY_STORAGE__DB_PATH（少一个下划线）不会覆盖正式库，会静默写错地方
 ```
 
-服务默认监听 `0.0.0.0:9876`；`GET /v1/health` 返回组件状态与工具数。
+服务默认监听 `127.0.0.1:9876`（可在桌面托盘一键开启局域网访问或设置 `SKERRY__SERVER__HOST=0.0.0.0`）；`GET /v1/health` 返回版本、组件状态与工具数。
 
 ---
 

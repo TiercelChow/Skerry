@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使用手册与安装指南
+    url: https://tiercelchow.github.io/Skerry/manual/
+    about: 查阅安装配置、各模块操作说明与常见故障排查
+  - name: 在线交互沙盒
+    url: https://tiercelchow.github.io/Skerry/demo/
+    about: 零安装在线体验 Skerry 全部核心功能
+  - name: 安全漏洞私密上报
+    url: https://github.com/TiercelChow/Skerry/security/advisories/new
+    about: 如发现安全漏洞，请勿公开提交 Issue，请通过 Security Advisory 私密上报

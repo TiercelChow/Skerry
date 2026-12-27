@@ -1,0 +1,47 @@
+name: Bug Report
+description: 报告程序异常、界面错位、打包启动失败或数据问题
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈问题！请尽量填写以下信息以便快速复现和定位（可在应用内「关于 Skerry」点击「复制诊断信息」直接粘贴）。
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 清晰描述发生了什么，以及你期望的行为。
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开 ...
+        2. 点击 ...
+        3. 出现报错 / 异常 ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 环境与诊断信息
+      description: 版本号、操作系统、安装方式（DMG / Windows 安装器 / DEB / 源码），或直接粘贴「关于 Skerry」复制的诊断信息。
+      placeholder: |
+        - Skerry 版本: v1.0.0
+        - 操作系统: macOS 15 arm64 / Windows 11 x64 / Ubuntu 24.04
+        - 安装方式: 桌面安装包 / CLI
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志或截图（可选）
+      description: 可通过托盘「查看运行日志」打开 `~/.skerry/skerry.log` 截取报错片段（注意去除个人路径或隐私信息）。
+      render: text

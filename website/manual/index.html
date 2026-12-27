@@ -66,8 +66,8 @@
         </div>
         <p class="docs-lead">本手册涵盖安装配置、文档阅读、图文记录、个人任务与书籍 Wiki，提供完整操作路径和数据边界说明。</p>
         <div class="version-notice">
-          <span class="version-badge">当前版本</span>
-          <p><strong>按当前界面与接口更新（2026-12-21）</strong> · 功能部分介绍阅境轩、时光机、任务中枢和书籍 Wiki，另附 macOS 与 Windows 安装说明。</p>
+          <span class="version-badge">v1.0.0 正式版</span>
+          <p><strong>按 v1.0.0 正式版界面与接口更新（2026-12-28）</strong> · 功能部分介绍阅境轩、时光机、任务中枢和书籍 Wiki，提供 macOS / Windows / Linux 桌面安装包与源码构建说明。</p>
         </div>
       </header>
 
@@ -118,10 +118,10 @@
             </ol>
             <h3>按钮与手机导航怎么认</h3>
             <ul class="manual-points">
-              <li><strong>常用图标：</strong>「＋」用于新增；铅笔用于编辑；垃圾桶进入删除确认；放大镜用于搜索；「…」打开更多功能。电脑悬停可查看按钮名称，手机在操作抽屉中查看行名称。保存、取消、付费运行和破坏性确认仍保留文字。</li>
+              <li><strong>常用图标与快捷键：</strong>「＋」用于新增；铅笔用于编辑；垃圾桶进入删除确认；放大镜用于搜索；「…」打开更多功能；电脑端随时按 <code>⌘K</code> / <code>Ctrl+K</code> 唤起全局搜索与 <code>&gt;</code> 指令模式。电脑悬停可查看按钮名称，手机在操作抽屉中查看行名称。保存、取消、付费运行和破坏性确认仍保留文字。</li>
               <li><strong>手机五个主入口：</strong>底部 Dock 按「首页 → 阅境轩 → 时光机 → 任务中枢 → Wiki」排列。Wiki 各页面由上方子 Dock 切换；任务子 Dock 提供任务 / 日历、搜索、筛选。阅读或任务详情使用页内返回 / 书架入口离开。</li>
-              <li><strong>首页快捷进入：</strong>点击某项任务进入详情，点最近阅读继续阅读，点小记定位原记录，点 Wiki 动态进入历史成果或审核。不是只有统计数字。</li>
-              <li><strong>电脑端代码仓：</strong>在「日常 → 代码仓」点「＋」，登记 Git 仓库名称和路径。眼睛图标查看分支、最近提交和语言统计，打开图标在 VSCode 打开仓库；手机端不展示。</li>
+              <li><strong>首页快捷进入：</strong>点击某项任务进入详情，点最近阅读继续阅读，点小记定位原记录，点 Wiki 动态进入历史成果或审核，点击底部版本号可打开「关于 Skerry」。不是只有统计数字。</li>
+              <li><strong>电脑端代码仓：</strong>在「日常 → 代码仓」点「＋」，支持可视化选择本地 Git 文件夹并自动填入名称。眼睛图标查看分支、最近提交和语言统计，打开图标在 VSCode 打开仓库，垃圾桶图标可安全移出列表（不删磁盘文件）；手机端不展示。</li>
             </ul>
             <div class="callout subtle"><span class="callout-icon">ⓘ</span><span>「个人长期任务」是你手动推进的计划；新的研究在原生 dsh 会话中执行，旧「Wiki 研究任务」只读保留。它们不是同一个列表，小记也不会自动变成 Wiki 知识。当前没有个人任务提醒、重复规则或外部日历同步。</span></div>
           </section>
@@ -129,20 +129,27 @@
           <section id="install" class="manual-section">
             <span class="chapter-kicker">00 / INSTALL</span>
             <h2>安装与启动</h2>
-            <p>下面介绍在目标电脑上从源码构建的安装方式；若使用发布包，请以对应 <a href="https://github.com/tiercelchow/Skerry/releases" target="_blank" rel="noopener noreferrer">GitHub Release</a> 的安装说明为准。前端会嵌入最终的单个可执行文件，构建完成后基础功能不再需要 Node.js 或 Rust；若由 Skerry 启动 dsh Web，则需保留可用的 npm / npx；运行内置 Skills 配套脚本需 Python 3（零第三方依赖）。</p>
+            <p>推荐优先从 <a href="https://github.com/TiercelChow/Skerry/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases</a> 下载 v1.0.0 桌面安装包（开箱即用，零编译环境依赖）；下方同时提供从源码构建的安装方式。前端已嵌入单个可执行文件，基础功能不再需要 Node.js 或 Rust；若由 Skerry 启动 dsh Web，则需保留可用的 npm / npx；运行内置 Skills 配套脚本需 Python 3（零第三方依赖）。</p>
 
+            <h3 id="install-desktop">桌面一键安装包（推荐）</h3>
             <table class="info-table platform-table">
-              <thead><tr><th>系统</th><th>处理器</th><th>当前方式</th><th>最终文件</th></tr></thead>
+              <thead><tr><th>系统</th><th>处理器</th><th>桌面安装包 / 归档</th><th>说明</th></tr></thead>
               <tbody>
-                <tr><td>macOS</td><td>Apple Silicon（arm64）</td><td>在 Apple Silicon Mac 上原生构建</td><td><code>skerry</code></td></tr>
-                <tr><td>macOS</td><td>Intel（x86_64）</td><td>在 Intel Mac 上原生构建</td><td><code>skerry</code></td></tr>
-                <tr><td>Windows 10 / 11</td><td>x86_64</td><td>使用 MSVC 工具链原生构建</td><td><code>skerry.exe</code></td></tr>
+                <tr><td>macOS</td><td>Apple Silicon（arm64）</td><td><code>Skerry-1.0.0-macos-arm64.dmg</code></td><td>拖拽 <code>Skerry.app</code> 到应用程序；双击自动打开浏览器并驻留顶部菜单栏</td></tr>
+                <tr><td>macOS</td><td>Intel（x86_64）</td><td><code>Skerry-1.0.0-macos-x64.dmg</code></td><td>拖拽 <code>Skerry.app</code> 到应用程序；支持菜单栏一键控制</td></tr>
+                <tr><td>Windows 10 / 11</td><td>x86_64</td><td><code>Skerry-1.0.0-windows-x64-setup.exe</code></td><td>用户目录安装免管理员权限；另提供便携版 <code>.zip</code> 与 <code>skerry.exe</code> CLI</td></tr>
+                <tr><td>Linux</td><td>amd64（Debian / Ubuntu）</td><td><code>skerry_1.0.0_amd64.deb</code></td><td>同时安装 <code>skerry-desktop</code> 托盘与 <code>skerry</code> CLI；另提供 <code>.tar.gz</code></td></tr>
               </tbody>
             </table>
 
             <div class="callout subtle">
               <span class="callout-icon">ⓘ</span>
-              <span><strong>架构说明：</strong>macOS 会按当前终端的架构编译。在 Apple Silicon 上先运行 <code>uname -m</code>，结果应为 <code>arm64</code>；若显示 <code>x86_64</code>，说明终端可能正在 Rosetta 下运行。Windows ARM64 当前没有经过构建和运行验证，暂不列为支持平台。</span>
+              <span><strong>首次打开桌面包说明：</strong>macOS 若提示未签名开发者，请右键 <code>Skerry.app</code> 选择「打开」或在终端执行 <code>xattr -cr /Applications/Skerry.app</code>；Windows 若遇到 SmartScreen 提示，点「更多信息」→「仍要运行」即可。桌面托盘支持一键切换「允许局域网访问（手机/平板）」与开机静默自启动。</span>
+            </div>
+
+            <div class="callout subtle">
+              <span class="callout-icon">ⓘ</span>
+              <span><strong>源码架构说明：</strong>以下为从源码构建的安装方式。macOS 会按当前终端的架构编译：在 Apple Silicon 上先运行 <code>uname -m</code>，结果应为 <code>arm64</code>；若显示 <code>x86_64</code>，说明终端可能正在 Rosetta 下运行。Windows ARM64 当前没有经过构建和运行验证，暂不列为支持平台。</span>
             </div>
 
             <h3 id="install-macos">macOS：Apple Silicon 与 Intel</h3>
@@ -188,16 +195,16 @@ cargo build --release</code></pre>
             <pre class="command-block compact"><code>skerry start
 # 浏览器访问 http://localhost:9876</code></pre>
             <ul class="manual-points">
-              <li><strong>停止服务：</strong><code>skerry stop</code></li>
+              <li><strong>停止与重启服务：</strong><code>skerry stop</code> / <code>skerry restart</code></li>
               <li><strong>查看状态：</strong><code>skerry status</code></li>
-              <li><strong>前台排错：</strong><code>skerry start --foreground</code></li>
-              <li><strong>数据目录：</strong>默认使用用户主目录下的 <code>.skerry/</code>，数据库为 <code>skerry.db</code>。可通过 <code>SKERRY_DATA_DIR</code> 指定目录，环境配置统一使用 <code>SKERRY__…</code>。</li>
+              <li><strong>前台排错与自定义配置：</strong><code>skerry start --foreground</code> · <code>skerry --config /path/to/config.toml start</code></li>
+              <li><strong>数据目录：</strong>默认使用用户主目录下的 <code>.skerry/</code>，数据库为 <code>skerry.db</code>，日志为 <code>skerry.log</code>（超过 10 MB 启动时自动轮转）。可通过 <code>SKERRY_DATA_DIR</code> 指定目录，环境配置统一使用 <code>SKERRY__…</code>。</li>
               <li><strong>独立运行：</strong>不再需要 Obsidian 或 Local REST API 插件。小记和任务保存在本地 SQLite，时光机原图保存在数据库同级 <code>timeline/images/</code>；默认位于 <code>~/.skerry/</code>。</li>
             </ul>
 
             <h3 id="install-phone">手机怎么打开</h3>
-            <p>手机界面是访问电脑上的同一服务，不是独立手机安装包。电脑启动服务、允许受信任局域网访问后，手机连接同一网络，在浏览器打开 <code>http://电脑的局域网IP:9876</code>。手机选择的文件路径仍属于电脑，电脑关闭或服务停止后就不能访问。</p>
-            <div class="callout subtle"><span class="callout-icon">🔒</span><span><strong>局域网访问：</strong>绑定 <code>0.0.0.0</code> 会让其他设备也能访问；仅本机使用时设为 <code>127.0.0.1</code>。只在你信任的网络和设备间使用，不要将端口暴露到公网。</span></div>
+            <p>手机界面是访问电脑上的同一服务，不是独立手机安装包。默认仅本机可访问（<code>127.0.0.1</code>）；在电脑桌面托盘勾选「允许局域网访问（手机/平板）」（或配置 <code>server.host = 0.0.0.0</code>）后，手机连接同一受信任局域网，在浏览器打开 <code>http://电脑的局域网IP:9876</code> 即可。手机选择的文件路径仍属于电脑，电脑关闭或服务停止后就不能访问。</p>
+            <div class="callout subtle"><span class="callout-icon">🔒</span><span><strong>局域网访问：</strong>绑定 <code>0.0.0.0</code> 会让同网络其他设备也能访问；仅本机使用时保持默认 <code>127.0.0.1</code>。只在你信任的网络和设备间使用，不要在公共 Wi-Fi 开启，也不要将端口暴露到公网。</span></div>
           </section>
 
           <section id="reader" class="manual-section">
