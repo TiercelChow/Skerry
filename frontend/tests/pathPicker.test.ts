@@ -26,12 +26,12 @@ test('pathSegments returns root-only breadcrumb for "/"', () => {
 })
 
 test('pathSegments builds an increasing breadcrumb from root to path', () => {
-  const segs = pathSegments('/Users/tiercelchow/Documents')
+  const segs = pathSegments('/Users/alice/Documents')
   assert.deepEqual(segs, [
     { name: '/', path: '/' },
     { name: 'Users', path: '/Users' },
-    { name: 'tiercelchow', path: '/Users/tiercelchow' },
-    { name: 'Documents', path: '/Users/tiercelchow/Documents' },
+    { name: 'alice', path: '/Users/alice' },
+    { name: 'Documents', path: '/Users/alice/Documents' },
   ])
 })
 

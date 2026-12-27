@@ -47,6 +47,7 @@
         </div>
         <div class="repo-actions">
           <template v-if="!isMobile">
+            <UiAction :icon="Delete" label="移出列表" @click="confirmRemoveRepo(repo)" />
             <el-button size="small" @click="viewDetail(repo.name)">
               <el-icon><View /></el-icon><span>查看详情</span>
             </el-button>
@@ -57,6 +58,7 @@
           <template v-else>
             <UiAction :icon="View" label="查看仓库详情" @click="viewDetail(repo.name)" />
             <UiAction :icon="CopyDocument" label="复制仓库路径" @click="openRepo(repo)" />
+            <UiAction :icon="Delete" label="移出列表" @click="confirmRemoveRepo(repo)" />
           </template>
         </div>
       </div>
@@ -121,10 +123,13 @@
     </el-dialog>
 
     <!-- 注册仓库对话框 -->
-    <el-dialog v-model="showAddDialog" title="注册代码仓库" width="400px">
+    <el-dialog v-model="showAddDialog" title="注册代码仓库" width="440px">
       <el-form :model="addForm" label-position="top">
         <el-form-item label="仓库路径" required>
-          <el-input v-model="addForm.path" placeholder="/path/to/repo" />
+          <div class="repo-path-input-row">
+            <el-input v-model="addForm.path" placeholder="/path/to/repo" />
+            <UiAction :icon="FolderOpened" label="浏览本地文件夹" @click="showPathPicker = true" />
+          </div>
         </el-form-item>
         <el-form-item label="仓库名称" required>
           <el-input v-model="addForm.name" placeholder="my-project" />
@@ -135,17 +140,24 @@
         <el-button type="primary" @click="registerRepo" :loading="adding">注册</el-button>
       </template>
     </el-dialog>
+
+    <PathPickerModal
+      v-model="showPathPicker"
+      :initial-path="addForm.path"
+      @select="onPickedRepoPath"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { addCodeRepo, listCodeRepos, getRepoDetail, openInVscode } from '@/api'
-import { Refresh, Plus, Connection, View, Monitor, CopyDocument } from '@element-plus/icons-vue'
+import { addCodeRepo, listCodeRepos, getRepoDetail, openInVscode, removeCodeRepo } from '@/api'
+import { Refresh, Plus, Connection, View, Monitor, CopyDocument, Delete, FolderOpened } from '@element-plus/icons-vue'
 import { freezeCollectionLeave, resetCollectionEnter } from '@/utils/collectionMotion'
 import UiAction from '@/components/motion/UiAction'
-import { ElDescriptions, ElDescriptionsItem, ElMessage } from 'element-plus'
+import PathPickerModal from '@/components/reader/PathPickerModal.vue'
+import { ElDescriptions, ElDescriptionsItem, ElMessage, ElMessageBox } from 'element-plus'
 
 interface RepoInfo {
   name: string
@@ -168,6 +180,7 @@ interface RepoDetail extends RepoInfo {
 const repos = ref<RepoInfo[]>([])
 const loading = ref(false)
 const showAddDialog = ref(false)
+const showPathPicker = ref(false)
 const showDetailDialog = ref(false)
 const adding = ref(false)
 const selectedRepo = ref<RepoDetail | null>(null)
@@ -299,6 +312,38 @@ async function openVscode(name: string) {
   }
 }
 
+function onPickedRepoPath(pickedPath: string) {
+  addForm.value.path = pickedPath
+  if (!addForm.value.name.trim()) {
+    const cleaned = pickedPath.replace(/[\\/]+$/, '')
+    const base = cleaned.split(/[\\/]/).pop() || ''
+    if (base) addForm.value.name = base
+  }
+}
+
+async function confirmRemoveRepo(repo: RepoInfo) {
+  try {
+    await ElMessageBox.confirm(
+      `确定将「${repo.name}」移出代码仓列表吗？仅取消登记，不会删除磁盘上的本地文件。`,
+      '移出代码仓库',
+      { confirmButtonText: '移出', cancelButtonText: '取消', type: 'warning' },
+    )
+  } catch {
+    return
+  }
+  try {
+    await removeCodeRepo(repo.name)
+    ElMessage.success(`已移出「${repo.name}」`)
+    if (selectedRepo.value?.name === repo.name) {
+      showDetailDialog.value = false
+      selectedRepo.value = null
+    }
+    await loadRepos()
+  } catch (e) {
+    ElMessage.error('移出失败: ' + (e as Error).message)
+  }
+}
+
 async function openRepo(repo: RepoInfo) {
   if (!isMobile.value) {
     await openVscode(repo.name)
@@ -377,7 +422,9 @@ onUnmounted(() => window.removeEventListener('resize', onResize))
 .repo-meta { display: flex; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 0; }
 .lang-tag { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; overflow-wrap: anywhere; font-size: 11.5px; font-weight: 550; padding: 0; border-radius: 999px; background: transparent; color: var(--text-secondary); }
 .lang-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-.repo-actions { display: flex; gap: 8px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border-faint); justify-content: flex-end; }
+.repo-actions { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border-faint); justify-content: flex-end; }
+.repo-path-input-row { display: flex; align-items: center; gap: 8px; width: 100%; }
+.repo-path-input-row :deep(.el-input) { flex: 1; min-width: 0; }
 
 /* Target only this dialog: Element Plus overlays may render outside the page. */
 :global(:root[data-theme] .repo-detail-dialog) {
@@ -439,7 +486,7 @@ onUnmounted(() => window.removeEventListener('resize', onResize))
   :global(:root[data-theme] .repo-detail-dialog .el-dialog__body) { padding-bottom: calc(16px + var(--safe-bottom, 0px)) !important; }
   .repo-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .repo-card { padding: 14px; border-radius: 14px; }
-  .repo-actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .repo-actions { display: grid; grid-template-columns: repeat(3, 1fr); }
   .repo-actions :deep(.el-button) { width: 100%; margin: 0; }
   .commit-item { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 5px 8px; align-items: start; }
   .commit-author { grid-column: 2; }

@@ -94,6 +94,43 @@
       </div>
     </div>
 
+    <!-- First-Run Onboarding (shown only when workspace is completely empty and not dismissed) -->
+    <section v-if="showOnboarding" class="onboarding-card glass-surface" data-glass="card" aria-label="快速上手引导">
+      <div class="onboarding-head">
+        <div>
+          <span class="onboarding-eyebrow">WELCOME TO SKERRY</span>
+          <h2>三步开启你的本地知识工作台</h2>
+        </div>
+        <button type="button" class="onboarding-dismiss" aria-label="不再显示引导" @click="dismissOnboarding">暂不显示</button>
+      </div>
+      <div class="onboarding-steps">
+        <RouterLink class="onboarding-step" :to="{ path: '/reader', query: { view: 'shelf' } }">
+          <span class="onboarding-num">01</span>
+          <div class="onboarding-copy">
+            <strong>添加第一本书</strong>
+            <small>登记本机 Markdown 文件夹、PDF 或 EPUB，原文保持只读</small>
+          </div>
+          <el-icon class="entry-chevron"><ArrowRight /></el-icon>
+        </RouterLink>
+        <RouterLink class="onboarding-step" :to="{ path: '/tasks', query: { create: '1' } }">
+          <span class="onboarding-num">02</span>
+          <div class="onboarding-copy">
+            <strong>记录待办或闪念</strong>
+            <small>使用上方快捷栏记下第一条小记，或在任务中枢拆解计划</small>
+          </div>
+          <el-icon class="entry-chevron"><ArrowRight /></el-icon>
+        </RouterLink>
+        <RouterLink class="onboarding-step" :to="{ path: '/knowledge/settings', query: { section: 'connection' } }">
+          <span class="onboarding-num">03</span>
+          <div class="onboarding-copy">
+            <strong>按需接入 AI 书籍 Wiki</strong>
+            <small>基础阅读与记录零依赖；需要深度问答或 PPTX 时再配置工作台</small>
+          </div>
+          <el-icon class="entry-chevron"><ArrowRight /></el-icon>
+        </RouterLink>
+      </div>
+    </section>
+
     <!-- Now Focus Hero: Tactile Hardcover Continue-Reading Spotlight -->
     <section v-if="heroBook" class="now-focus glass-surface" data-glass="card" aria-label="此刻聚焦">
       <RouterLink class="now-focus-main" :to="{ path: '/reader', query: { book: heroBook.id } }">
@@ -204,11 +241,11 @@
     <!-- Compact Single-Row System Status Strip -->
     <section class="home-system glass-surface" data-glass="card" aria-label="系统概况">
       <div class="system-strip">
-        <span class="system-status-pill" :class="{ 'is-warning': systemProblem }">
+        <button type="button" class="system-status-pill" :class="{ 'is-warning': systemProblem }" aria-label="查看关于 Skerry 与系统状态" @click="appStore.openAbout()">
           <i class="status-dot" aria-hidden="true"></i>
           <span>{{ systemProblem ? '本地服务异常' : '本地服务运行正常' }}</span>
           <code v-if="overview">v{{ overview.system.version }}</code>
-        </span>
+        </button>
         <span v-if="overview" class="system-meta-item">持续运行 {{ formatUptime(overview.system.uptime_seconds) }}</span>
         <RouterLink v-if="overview?.storage.data" class="system-meta-link" :to="{ path: '/timeline', query: { storage: '1' } }">
           原图 {{ formatHomeBytes(overview.storage.data.originals_bytes) }} · 缓存 {{ formatHomeBytes(overview.storage.data.cache_bytes) }} / {{ formatHomeBytes(overview.storage.data.cache_limit_bytes) }}
@@ -279,6 +316,10 @@ const failedImages = reactive(new Set<string>())
 const quickDraft = ref('')
 const quickSaving = ref(false)
 const captureMode = ref<'memo' | 'ask'>('memo')
+const ONBOARDING_KEY = 'skerry.onboarding.dismissed'
+const onboardingDismissed = ref(
+  typeof localStorage !== 'undefined' && localStorage.getItem(ONBOARDING_KEY) === '1',
+)
 let controller: AbortController | null = null
 let active = true
 let request = 0
@@ -297,6 +338,23 @@ const shownTasks = computed(() => overview.value?.tasks.data?.items.slice(0, isM
 const heroBook = computed(() => overview.value?.reading.data?.[0] || null)
 const secondaryBooks = computed(() => overview.value?.reading.data?.slice(1, 4) || [])
 const systemProblem = computed(() => !!overview.value && Object.values(overview.value.system.components).some(status => status !== 'ok'))
+const showOnboarding = computed(() => {
+  if (onboardingDismissed.value || !overview.value) return false
+  const hasBooks = (overview.value.reading.data?.length ?? 0) > 0
+  const hasTasks = (overview.value.tasks.data?.active_count ?? 0) > 0 || (overview.value.tasks.data?.items.length ?? 0) > 0
+  const hasMemos = (overview.value.memos.data?.items.length ?? 0) > 0 || (overview.value.memos.data?.week_count ?? 0) > 0
+  const hasWiki = (overview.value.wiki.data?.items.length ?? 0) > 0
+  return !hasBooks && !hasTasks && !hasMemos && !hasWiki
+})
+
+function dismissOnboarding() {
+  onboardingDismissed.value = true
+  try {
+    localStorage.setItem(ONBOARDING_KEY, '1')
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 const heroBookCoverStyle = computed(() => {
   const book = heroBook.value
@@ -604,11 +662,27 @@ onBeforeUnmount(() => {
 .home-notice { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 16px; padding:10px 14px; border-radius:12px; border:1px solid color-mix(in srgb, var(--warning) 26%, transparent); background:color-mix(in srgb, var(--warning) 8%, var(--surface-card)); font-size:13px; color:var(--text-primary); min-height:44px; text-decoration:none; }
 .home-notice button { background:none; border:0; font:inherit; color:var(--accent); font-weight:600; min-height:36px; cursor:pointer; }
 
+/* First-Run Onboarding Card */
+.onboarding-card { margin-bottom:20px; padding:18px 20px; border:1px solid var(--border-faint); border-radius:var(--radius-panel); display:flex; flex-direction:column; gap:14px; }
+.onboarding-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.onboarding-eyebrow { display:block; font-size:10.5px; font-weight:700; letter-spacing:0.08em; color:var(--accent); margin-bottom:3px; }
+.onboarding-head h2 { margin:0; font-family:var(--font-display); font-size:17px; font-weight:700; color:var(--text-primary); letter-spacing:-0.02em; }
+.onboarding-dismiss { flex:none; min-height:30px; padding:0 10px; border:1px solid var(--border-subtle); border-radius:999px; background:var(--surface-subtle); color:var(--text-muted); font-size:12px; cursor:pointer; transition:color var(--motion-fast) ease, border-color var(--motion-fast) ease; }
+.onboarding-dismiss:hover { color:var(--text-primary); border-color:var(--border-strong); }
+.onboarding-steps { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10px; }
+.onboarding-step { display:flex; align-items:center; gap:11px; padding:12px 13px; border-radius:13px; border:1px solid var(--border-faint); background:var(--surface-subtle); color:inherit; text-decoration:none; transition:border-color var(--motion-fast) ease, background-color var(--motion-fast) ease; }
+.onboarding-step:hover { border-color:var(--accent-border); background:var(--bg-hover); }
+.onboarding-num { flex:none; width:28px; height:28px; border-radius:9px; display:grid; place-items:center; background:var(--accent-light); color:var(--accent); font-family:var(--font-mono); font-size:11.5px; font-weight:700; }
+.onboarding-copy { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+.onboarding-copy strong { font-size:13.5px; font-weight:620; color:var(--text-primary); }
+.onboarding-copy small { font-size:12px; line-height:1.45; color:var(--text-muted); }
+
 /* Compact Single-Row System Strip */
 .home-system { padding:12px 18px; border:1px solid var(--border-faint); border-radius:16px; }
 .system-strip { display:flex; align-items:center; flex-wrap:wrap; gap:10px 20px; font-size:12.5px; color:var(--text-muted); }
-.system-status-pill { display:inline-flex; align-items:center; gap:7px; font-weight:600; color:var(--text-primary); }
-.system-status-pill code { font-family:var(--font-mono); font-size:11px; padding:1px 7px; border-radius:999px; background:var(--surface-subtle); color:var(--text-muted); font-weight:500; }
+.system-status-pill { display:inline-flex; align-items:center; gap:7px; padding:0; border:0; background:transparent; font:inherit; font-weight:600; color:var(--text-primary); cursor:pointer; }
+.system-status-pill:hover code { color:var(--accent); border-color:var(--accent-border); }
+.system-status-pill code { font-family:var(--font-mono); font-size:11px; padding:1px 7px; border-radius:999px; border:1px solid transparent; background:var(--surface-subtle); color:var(--text-muted); font-weight:500; transition:color var(--motion-fast) ease, border-color var(--motion-fast) ease; }
 .status-dot { width:7px; height:7px; border-radius:50%; background:var(--success); }
 .system-status-pill.is-warning .status-dot { background:var(--warning); }
 .system-meta-item { font-variant-numeric:tabular-nums; }
@@ -618,6 +692,7 @@ onBeforeUnmount(() => {
 .home-brand-slogan { margin:18px 0 4px; text-align:center; font-size:11.5px; letter-spacing:0.02em; color:var(--text-faint); opacity:0.82; }
 
 @media(max-width:1080px) {
+  .onboarding-steps { grid-template-columns:1fr; }
   .now-focus { grid-template-columns:1fr; }
   .now-focus-side { padding-left:0; padding-top:14px; border-left:0; border-top:1px solid var(--border-faint); }
   .workbench-grid { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); }

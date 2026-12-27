@@ -113,19 +113,37 @@
                 </span>
                 <el-icon class="about-link-arrow"><TopRight /></el-icon>
               </a>
+              <a
+                class="about-link-row"
+                :href="MANUAL_URL"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span class="about-link-copy">
+                  <strong>产品官网与使用手册</strong>
+                  <small>{{ MANUAL_URL }}</small>
+                </span>
+                <el-icon class="about-link-arrow"><TopRight /></el-icon>
+              </a>
               <div class="about-quick-actions">
                 <button type="button" class="about-action-pill" @click="goToSettings">
                   <el-icon><Setting /></el-icon><span>打开 Wiki 配置</span>
                 </button>
-                <button type="button" class="about-action-pill" @click="copyValue(REPO_URL, '仓库地址已复制')">
-                  <el-icon><CopyDocument /></el-icon><span>复制仓库地址</span>
+                <button type="button" class="about-action-pill" @click="copyDiagnostics">
+                  <el-icon><CopyDocument /></el-icon><span>复制诊断信息</span>
                 </button>
+                <a class="about-action-pill" :href="RELEASES_URL" target="_blank" rel="noopener noreferrer">
+                  <span>更新日志</span><el-icon><TopRight /></el-icon>
+                </a>
+                <a class="about-action-pill" :href="ISSUES_URL" target="_blank" rel="noopener noreferrer">
+                  <span>反馈问题</span><el-icon><TopRight /></el-icon>
+                </a>
               </div>
             </section>
           </div>
 
           <footer class="about-footer">
-            <span>Skerry · Local-First Personal Sanctuary</span>
+            <span>Skerry · MIT License · Local-First Sanctuary</span>
             <kbd class="about-esc">ESC</kbd>
           </footer>
         </div>
@@ -142,6 +160,9 @@ import { Close, CopyDocument, Refresh, Setting, TopRight } from '@element-plus/i
 import { useAppStore } from '@/stores/app'
 
 const REPO_URL = 'https://github.com/TiercelChow/Skerry'
+const MANUAL_URL = 'https://tiercelchow.github.io/Skerry/manual/'
+const RELEASES_URL = 'https://github.com/TiercelChow/Skerry/releases'
+const ISSUES_URL = 'https://github.com/TiercelChow/Skerry/issues'
 
 const appStore = useAppStore()
 const router = useRouter()
@@ -152,7 +173,7 @@ const originUrl = typeof window !== 'undefined' ? window.location.origin : 'http
 
 const health = computed(() => appStore.healthStatus)
 const isOnline = computed(() => health.value?.status === 'ok')
-const versionLabel = computed(() => health.value?.version || '0.1.0')
+const versionLabel = computed(() => health.value?.version || '1.0.0')
 const dataPath = computed(() => health.value?.storage?.path || '')
 
 const uptimeLabel = computed(() => {
@@ -195,6 +216,19 @@ function close() {
 function goToSettings() {
   close()
   void router.push('/knowledge/settings')
+}
+
+async function copyDiagnostics() {
+  const lines = [
+    `Skerry Version: v${versionLabel.value}`,
+    `Status: ${isOnline.value ? 'ok' : 'offline'}`,
+    `Origin: ${originUrl}`,
+    `Components: ${componentsLabel.value}`,
+    `Uptime: ${uptimeLabel.value}`,
+    ...(dataPath.value ? [`Data Dir: ${dataPath.value}`] : []),
+    `User-Agent: ${typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown'}`,
+  ]
+  await copyValue(lines.join('\n'), '诊断信息已复制，可直接粘贴到 Issue')
 }
 
 async function copyValue(value: string, successText: string) {
@@ -493,6 +527,7 @@ onBeforeUnmount(() => {
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 560;
+  text-decoration: none;
   cursor: pointer;
   transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease, color var(--motion-fast) ease;
 }

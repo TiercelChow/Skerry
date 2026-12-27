@@ -89,4 +89,10 @@ if (import.meta.env.DEV) router.addRoute({
 
 router.beforeEach(to => getMobileRouteRedirect(to.path, window.innerWidth) ?? true)
 
+router.afterEach(to => {
+  if (typeof document === 'undefined') return
+  const pageTitle = typeof to.meta?.title === 'string' ? to.meta.title.trim() : ''
+  document.title = pageTitle && pageTitle !== '首页' ? `${pageTitle} · Skerry` : 'Skerry'
+})
+
 export default router

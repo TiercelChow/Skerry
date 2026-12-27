@@ -13,6 +13,7 @@ import {
   ElOption,
   ElSelect,
   ElTag,
+  ElMessage,
 } from 'element-plus'
 import './styles/element-base.css'
 import './styles/motion.css'
@@ -45,6 +46,16 @@ const elementComponents = {
 }
 for (const [name, component] of Object.entries(elementComponents)) {
   app.component(name, component)
+}
+
+let lastRuntimeErrorAt = 0
+app.config.errorHandler = (err, _instance, info) => {
+  console.error('[Skerry UI Error]', info, err)
+  const now = Date.now()
+  if (now - lastRuntimeErrorAt > 4000) {
+    lastRuntimeErrorAt = now
+    ElMessage.error('页面出现意外异常，可刷新页面恢复；若持续出现请查看控制台或反馈 Issue')
+  }
 }
 
 app.use(createPinia())

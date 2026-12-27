@@ -69,6 +69,10 @@ export function openInVscode(name: string) {
   return callTool('open_in_vscode', { name })
 }
 
+export function removeCodeRepo(name: string) {
+  return callTool('remove_code_repo', { name })
+}
+
 // ── Timeline ──
 export function getTimeline(startDate: string, endDate: string) {
   return callTool('get_timeline', { start_date: startDate, end_date: endDate })
