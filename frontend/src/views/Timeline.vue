@@ -95,10 +95,23 @@
         </div>
       </div>
 
-      <!-- Quick Tag Filter Bar -->
-      <div v-if="!isMobile && allTimelineTags.length" class="timeline-tag-bar" aria-label="标签筛选">
+      <!-- Quick Archive Type & Tag Filter Bar -->
+      <div v-if="!isMobile && timelineView !== 'insights'" class="timeline-tag-bar" aria-label="快捷归档筛选">
+        <div class="timeline-type-filters" role="group" aria-label="内容类型筛选">
+          <button
+            v-for="opt in contentFilterOptions"
+            :key="opt.key"
+            type="button"
+            class="timeline-tag-pill is-type"
+            :class="{ active: contentFilter === opt.key }"
+            @click="contentFilter = opt.key"
+          >
+            {{ opt.label }}<span v-if="opt.count > 0">{{ opt.count }}</span>
+          </button>
+        </div>
+        <span v-if="allTimelineTags.length" class="timeline-filter-sep" aria-hidden="true"></span>
         <button
-          v-for="t in allTimelineTags.slice(0, 14)"
+          v-for="t in allTimelineTags.slice(0, 12)"
           :key="t.tag"
           type="button"
           class="timeline-tag-pill"
@@ -129,23 +142,30 @@
       </section>
     </MotionModal>
 
-    <!-- Photo Gallery View -->
+    <!-- Photo Gallery View (Date-Grouped) -->
     <section v-if="!isMobile && timelineView === 'photos'" class="timeline-photo-wall" aria-label="时光机照片墙">
-      <div v-if="allPhotos.length" class="photo-wall-grid">
-        <button
-          v-for="item in allPhotos"
-          :key="item.key"
-          type="button"
-          class="photo-wall-tile"
-          :title="item.excerpt"
-          @click="openImageViewer(item.images, item.index)"
-        >
-          <img :src="thumbnailUrl(item.img)" loading="lazy" decoding="async" :alt="item.excerpt || '时光照片'" />
-          <span class="photo-wall-caption">
-            <small>{{ item.dateLabel }}</small>
-            <strong>{{ item.excerpt || '影像记忆' }}</strong>
-          </span>
-        </button>
+      <div v-if="photoGroupsByDay.length" class="photo-wall-groups">
+        <div v-for="group in photoGroupsByDay" :key="group.date" class="photo-wall-day">
+          <header class="photo-wall-day-head">
+            <strong>{{ formatGroupDate(group.date) }}</strong>
+            <span>{{ group.items.length }} 张</span>
+          </header>
+          <div class="photo-wall-grid">
+            <button
+              v-for="item in group.items"
+              :key="item.key"
+              type="button"
+              class="photo-wall-tile"
+              :title="item.excerpt"
+              @click="openImageViewer(item.images, item.index)"
+            >
+              <img :src="thumbnailUrl(item.img)" loading="lazy" decoding="async" :alt="item.excerpt || '时光照片'" />
+              <span class="photo-wall-caption">
+                <strong>{{ item.excerpt || '影像记忆' }}</strong>
+              </span>
+            </button>
+          </div>
+        </div>
       </div>
       <div v-else class="empty-state">
         <div class="empty-icon"><el-icon aria-hidden="true"><Picture /></el-icon></div>
@@ -621,8 +641,25 @@ interface TimePreset {
 // ── State ──
 const loading = ref(false)
 const timelineView = ref<'stream' | 'photos' | 'insights'>('stream')
+type ContentFilterKey = 'all' | 'photos' | 'quotes' | 'links'
+const contentFilter = ref<ContentFilterKey>('all')
 const inlineDraft = ref('')
 const inlineSaving = ref(false)
+
+function matchesContentFilter(m: Memo, filter: ContentFilterKey): boolean {
+  if (filter === 'all') return true
+  if (filter === 'photos') return (m.images?.length || 0) > 0
+  if (filter === 'quotes') return /(^|\n)\s*>|摘自《/.test(m.content)
+  if (filter === 'links') return /https?:\/\//i.test(m.content)
+  return true
+}
+
+const contentFilterOptions = computed<Array<{ key: ContentFilterKey; label: string; count: number }>>(() => [
+  { key: 'all', label: '全部', count: memos.value.length },
+  { key: 'photos', label: '含图', count: memos.value.filter(m => matchesContentFilter(m, 'photos')).length },
+  { key: 'quotes', label: '摘录', count: memos.value.filter(m => matchesContentFilter(m, 'quotes')).length },
+  { key: 'links', label: '链接', count: memos.value.filter(m => matchesContentFilter(m, 'links')).length },
+])
 
 async function submitInlineMemo() {
   const text = inlineDraft.value.trim()
@@ -663,6 +700,18 @@ const allPhotos = computed(() => {
     })
   }
   return out
+})
+
+const photoGroupsByDay = computed(() => {
+  const map = new Map<string, typeof allPhotos.value>()
+  for (const item of allPhotos.value) {
+    const list = map.get(item.dateLabel) || []
+    list.push(item)
+    map.set(item.dateLabel, list)
+  }
+  return Array.from(map.entries())
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([date, items]) => ({ date, items }))
 })
 
 const hoveredHeatmapCell = ref<{ date: string; count: number; level: number; isToday: boolean } | null>(null)
@@ -965,7 +1014,7 @@ const activeDateRange = computed((): [string, string] | null => {
   }
   return null
 })
-const hasActiveFilter = computed(() => !!activeDateRange.value)
+const hasActiveFilter = computed(() => !!activeDateRange.value || contentFilter.value !== 'all')
 const rangeFilterLabel = computed(() => {
   if (activePreset.value) return activePreset.value === '7天' || activePreset.value === '30天'
     ? `最近 ${activePreset.value}`
@@ -1007,7 +1056,10 @@ const timePresets: TimePreset[] = [
 ]
 
 // ── Computed ──
-const filteredMemos = computed(() => memos.value)
+const filteredMemos = computed(() => {
+  if (contentFilter.value === 'all') return memos.value
+  return memos.value.filter(m => matchesContentFilter(m, contentFilter.value))
+})
 
 const groupedMemos = computed((): MemoDayGroup[] => {
   const groups = new Map<string, Memo[]>()
@@ -1143,6 +1195,7 @@ function clearFilter() {
   customDateRange.value = null
   mobileStartDate.value = null
   mobileEndDate.value = null
+  contentFilter.value = 'all'
   void loadFilteredMemos()
 }
 
@@ -3095,8 +3148,23 @@ onMounted(() => { applyHomepageContext(); if (route.query.storage === '1') stora
 .timeline-tag-bar {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   margin-top: 10px;
+}
+.timeline-type-filters {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.timeline-filter-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--border-subtle);
+  margin: 0 4px;
+}
+.timeline-tag-pill.is-type {
+  font-weight: 560;
 }
 .timeline-tag-pill {
   display: inline-flex;
@@ -3176,6 +3244,30 @@ onMounted(() => { applyHomepageContext(); if (route.query.storage === '1') stora
   min-height: 0;
   overflow-y: auto;
   padding-bottom: 28px;
+}
+.photo-wall-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.photo-wall-day {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.photo-wall-day-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.photo-wall-day-head strong {
+  font-size: 14px;
+  font-weight: 660;
+  color: var(--text-primary);
+}
+.photo-wall-day-head span {
+  font-size: 12px;
+  color: var(--text-faint);
 }
 .photo-wall-grid {
   display: grid;

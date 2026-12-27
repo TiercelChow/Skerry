@@ -26,7 +26,7 @@
 
         <div class="calendar-grid" :class="{ loading, dragging: swipeDragging }" :style="calendarTrackStyle">
           <button
-            v-for="day in days"
+            v-for="(day, dayIdx) in days"
             :key="day.date"
             type="button"
             class="calendar-day"
@@ -53,8 +53,29 @@
             </span>
             <span v-else class="mobile-count" aria-hidden="true">{{ topLevelEventsFor(day.date).length > 99 ? '99+' : topLevelEventsFor(day.date).length }}</span>
             <span class="day-events">
+              <span v-if="spanBarsFor(day.date, dayIdx).length" class="span-bar-stack">
+                <span
+                  v-for="bar in spanBarsFor(day.date, dayIdx)"
+                  :key="bar.key"
+                  class="span-bar"
+                  :class="[
+                    `importance-${bar.importance}`,
+                    {
+                      'is-start': bar.isStart,
+                      'is-end': bar.isEnd,
+                      'is-week-start': bar.isWeekStart,
+                      'is-week-end': bar.isWeekEnd,
+                      closed: bar.closed,
+                    },
+                  ]"
+                  :title="bar.tooltip"
+                  @click.stop="$emit('open-task', bar.taskId)"
+                >
+                  <span v-if="bar.showLabel" class="span-bar-label">{{ bar.title }}</span>
+                </span>
+              </span>
               <span
-                v-for="marker in calendarMarkersFor(day.date).slice(0, 3)"
+                v-for="marker in calendarMarkersFor(day.date).slice(0, spanBarsFor(day.date, dayIdx).length ? 2 : 3)"
                 :key="marker.key"
                 class="event-pill"
                 :class="[
@@ -67,19 +88,8 @@
               >
                 <span v-if="marker.prefix" class="marker-prefix">{{ marker.prefix }}</span>{{ marker.title }}
               </span>
-              <span v-if="calendarMarkersFor(day.date).length > 3" class="more-events">
-                +{{ calendarMarkersFor(day.date).length - 3 }}
-              </span>
-              <span
-                v-if="calendarMarkersFor(day.date).length === 0 && topLevelEventsFor(day.date).length > 0"
-                class="ongoing-indicator"
-                :title="`进行中：${topLevelEventsFor(day.date).map(t => t.title).join('、')}`"
-              >
-                <i
-                  v-for="task in topLevelEventsFor(day.date).slice(0, 3)"
-                  :key="task.id"
-                  :class="`importance-${task.importance}`"
-                ></i>
+              <span v-if="calendarMarkersFor(day.date).length > (spanBarsFor(day.date, dayIdx).length ? 2 : 3)" class="more-events">
+                +{{ calendarMarkersFor(day.date).length - (spanBarsFor(day.date, dayIdx).length ? 2 : 3) }}
               </span>
             </span>
           </button>
@@ -192,11 +202,58 @@ interface CalendarMarker {
   tooltip: string
 }
 
+interface CalendarSpanBar {
+  key: string
+  taskId: string
+  title: string
+  importance: TaskSummary['importance']
+  closed: boolean
+  isStart: boolean
+  isEnd: boolean
+  isWeekStart: boolean
+  isWeekEnd: boolean
+  showLabel: boolean
+  tooltip: string
+}
+
 function daySpanLength(start: string, end: string): number {
   const s = parseLocalDate(start)
   const e = parseLocalDate(end)
   const ms = new Date(e.year, e.month - 1, e.day).getTime() - new Date(s.year, s.month - 1, s.day).getTime()
   return Math.max(1, Math.round(ms / 86400000) + 1)
+}
+
+const longSpanTasks = computed(() =>
+  topLevelTasks.value
+    .filter(task => task.kind === 'long' || daySpanLength(task.start_date, task.end_date) > 3)
+    .sort((a, b) => importanceRank(b.importance) - importanceRank(a.importance) || a.start_date.localeCompare(b.start_date) || a.id.localeCompare(b.id)),
+)
+
+function spanBarsFor(date: string, dayIdx: number): CalendarSpanBar[] {
+  const isWeekStart = dayIdx % 7 === 0
+  const isWeekEnd = dayIdx % 7 === 6
+  const bars: CalendarSpanBar[] = []
+  for (const task of longSpanTasks.value) {
+    if (!dateInRange(date, task.start_date, task.end_date)) continue
+    const isStart = task.start_date === date
+    const isEnd = task.end_date === date
+    const closed = task.status === 'completed' || task.status === 'cancelled'
+    bars.push({
+      key: `span-${task.id}`,
+      taskId: task.id,
+      title: task.title,
+      importance: task.importance,
+      closed,
+      isStart,
+      isEnd,
+      isWeekStart,
+      isWeekEnd,
+      showLabel: isStart || isWeekStart,
+      tooltip: `${task.title}（${formatTaskDateRange(task.start_date, task.end_date)} · ${task.progress_percent}%）`,
+    })
+    if (bars.length >= 2) break
+  }
+  return bars
 }
 
 function calendarMarkersFor(date: string): CalendarMarker[] {
@@ -226,17 +283,6 @@ function calendarMarkersFor(date: string): CalendarMarker[] {
         importance: task.importance,
         closed,
         tooltip: `截止日：${task.title}`,
-      })
-    } else if (task.start_date === date) {
-      out.push({
-        key: `start-${task.id}`,
-        taskId: task.id,
-        title: task.title,
-        prefix: '开始 ',
-        kind: 'start',
-        importance: task.importance,
-        closed,
-        tooltip: `开始日：${task.title}`,
       })
     }
   }
@@ -436,6 +482,10 @@ onUnmounted(() => {
 .calendar-grid.loading { opacity: .5; }
 .calendar-day {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: stretch;
   min-width: 0;
   min-height: 0;
   padding: 5px 6px;
@@ -499,23 +549,65 @@ onUnmounted(() => {
 .event-pill.importance-urgent { background-color: color-mix(in srgb, #ff3b30 14%, transparent); }
 .event-pill.closed { opacity: .48; text-decoration: line-through; }
 .more-events { padding-left: 6px; color: var(--text-faint); font-size: 10.5px; }
-.ongoing-indicator {
+.span-bar-stack {
+  display: grid;
+  gap: 2px;
+  margin-inline: -6px;
+}
+.span-bar {
   display: flex;
   align-items: center;
-  gap: 3px;
-  padding: 4px 2px 0;
-  opacity: 0.55;
+  height: 15px;
+  padding: 0 6px;
+  min-width: 0;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  transition: background-color var(--motion-fast) ease;
 }
-.ongoing-indicator i {
-  display: block;
-  width: 14px;
-  height: 3px;
-  border-radius: 999px;
-  background: var(--accent);
+.span-bar:hover {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
 }
-.ongoing-indicator i.importance-low { background: #8e8e93; }
-.ongoing-indicator i.importance-high { background: #ff9500; }
-.ongoing-indicator i.importance-urgent { background: #ff3b30; }
+.span-bar.is-start,
+.span-bar.is-week-start {
+  border-top-left-radius: 5px;
+  border-bottom-left-radius: 5px;
+}
+.span-bar.is-start {
+  margin-left: 4px;
+  border-left: 2.5px solid var(--accent);
+}
+.span-bar.is-end,
+.span-bar.is-week-end {
+  border-top-right-radius: 5px;
+  border-bottom-right-radius: 5px;
+}
+.span-bar.is-end {
+  margin-right: 4px;
+}
+.span-bar.importance-low {
+  background: color-mix(in srgb, #8e8e93 16%, transparent);
+  color: var(--text-secondary);
+}
+.span-bar.importance-low.is-start { border-left-color: #8e8e93; }
+.span-bar.importance-high {
+  background: color-mix(in srgb, #ff9500 18%, transparent);
+  color: #c77000;
+}
+.span-bar.importance-high.is-start { border-left-color: #ff9500; }
+.span-bar.importance-urgent {
+  background: color-mix(in srgb, #ff3b30 18%, transparent);
+  color: var(--danger);
+}
+.span-bar.importance-urgent.is-start { border-left-color: #ff3b30; }
+.span-bar.closed { opacity: 0.45; }
+.span-bar-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .mobile-dots, .mobile-count { display: none; }
 
 .agenda { flex: none; width: 292px; margin-top: 0; padding: 14px; border-radius: 18px; background: color-mix(in srgb, var(--text-primary) 2.5%, transparent); display: flex; flex-direction: column; overflow: hidden; }

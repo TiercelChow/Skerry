@@ -12,12 +12,13 @@
         <div class="cmd-panel" data-glass="panel">
           <div class="cmd-input-row">
             <el-icon class="cmd-search-icon"><Search /></el-icon>
+            <span v-if="isCommandMode" class="cmd-mode-badge">指令</span>
             <input
               ref="inputRef"
               v-model="query"
               type="text"
               class="cmd-input"
-              placeholder="搜索藏书、任务、小记、知识库，或输入内容直接记一笔…"
+              placeholder="搜索藏书、任务、小记、知识库，或输入 > 执行指令…"
               autocomplete="off"
               @keydown="onKeydown"
             />
@@ -75,6 +76,7 @@
           <footer class="cmd-footer">
             <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
             <span><kbd>↵</kbd> 执行</span>
+            <span><kbd>{{ '>' }}</kbd> 指令模式</span>
             <span><kbd>ESC</kbd> 关闭</span>
           </footer>
         </div>
@@ -121,6 +123,15 @@ function plainExcerpt(value: string) {
     .trim()
 }
 
+interface RecentVisitRecord {
+  id: string
+  kind: 'book' | 'task' | 'memo' | 'wiki' | 'repo'
+  title: string
+  subtitle?: string
+  path: string
+  query?: Record<string, string>
+}
+
 interface PaletteItem {
   id: string
   group: string
@@ -128,12 +139,38 @@ interface PaletteItem {
   subtitle?: string
   shortcut?: string
   tone?: string
+  keywords?: string
   icon: Component
+  recentMeta?: RecentVisitRecord
   action: () => void | Promise<void>
 }
 
 interface IndexedPaletteItem extends PaletteItem {
   flatIndex: number
+}
+
+const RECENT_STORAGE_KEY = 'skerry.cmdk.recent'
+
+function loadRecentVisits(): RecentVisitRecord[] {
+  try {
+    const raw = localStorage.getItem(RECENT_STORAGE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed
+      .filter((r): r is RecentVisitRecord => Boolean(r && typeof r.id === 'string' && typeof r.title === 'string' && typeof r.path === 'string'))
+      .slice(0, 5)
+  } catch {
+    return []
+  }
+}
+
+function saveRecentVisits(list: RecentVisitRecord[]) {
+  try {
+    localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(list.slice(0, 5)))
+  } catch {
+    // ignore storage quota errors
+  }
 }
 
 const appStore = useAppStore()
@@ -142,10 +179,26 @@ const shelf = useBookshelf()
 
 const open = computed(() => appStore.commandPaletteOpen)
 const query = ref('')
+const isCommandMode = computed(() => query.value.trim().startsWith('>'))
 const activeIndex = ref(0)
 const inputRef = ref<HTMLInputElement | null>(null)
 const searching = ref(false)
 const quickSaving = ref(false)
+const recentVisits = ref<RecentVisitRecord[]>(loadRecentVisits())
+
+function recordRecentVisit(record: RecentVisitRecord) {
+  const next = [record, ...recentVisits.value.filter(r => r.id !== record.id)].slice(0, 5)
+  recentVisits.value = next
+  saveRecentVisits(next)
+}
+
+function iconForRecentKind(kind: RecentVisitRecord['kind']): Component {
+  if (kind === 'book') return markRaw(Reading)
+  if (kind === 'task') return markRaw(Finished)
+  if (kind === 'memo') return markRaw(EditPen)
+  if (kind === 'wiki') return markRaw(Notebook)
+  return markRaw(FolderOpened)
+}
 
 const remoteMemoItems = ref<PaletteItem[]>([])
 const cachedTasks = ref<Array<{ id: string; root_id: string; title: string; kind: string; role: string; progress_percent: number; end_date: string }>>([])
@@ -282,19 +335,140 @@ const quickCommands = computed<PaletteItem[]>(() => {
   ]
 })
 
+function makeQuickCaptureItem(captureContent: string, group = '快速记录'): PaletteItem {
+  return {
+    id: `quick-memo-capture-${captureContent}`,
+    group,
+    title: `存为时光机小记：「${captureContent.length > 36 ? `${captureContent.slice(0, 36)}…` : captureContent}」`,
+    subtitle: quickSaving.value ? '正在保存…' : '立即写入时光机，不离开当前页面',
+    tone: 'is-accent',
+    icon: markRaw(EditPen),
+    action: async () => {
+      if (quickSaving.value) return
+      quickSaving.value = true
+      try {
+        await createMemo(captureContent)
+        ElMessage.success('已保存到时光机')
+        window.dispatchEvent(new CustomEvent('skerry-memo-created'))
+      } catch {
+        ElMessage.error('保存小记失败，请检查本地服务')
+      } finally {
+        quickSaving.value = false
+      }
+    },
+  }
+}
+
+const commandModeActions = computed<PaletteItem[]>(() => [
+  {
+    id: 'cmd-write-memo',
+    group: '快捷指令',
+    title: '写小记',
+    subtitle: '前往时光机记录想法（或直接输入 > 写小记 正文）',
+    keywords: 'memo note write xiaji 记小记 闪念',
+    tone: 'is-accent',
+    icon: markRaw(EditPen),
+    action: () => { void router.push('/timeline') },
+  },
+  {
+    id: 'cmd-new-task',
+    group: '快捷指令',
+    title: '新建任务',
+    subtitle: '打开任务中枢创建待办或长期目标',
+    keywords: 'task todo new create renwu 待办',
+    tone: 'is-accent',
+    icon: markRaw(Plus),
+    action: () => { void router.push({ path: '/tasks', query: { create: '1' } }) },
+  },
+  {
+    id: 'cmd-ask-agent',
+    group: '快捷指令',
+    title: '问 AI 工作台',
+    subtitle: '开启基于书籍知识库的深度问答与研究',
+    keywords: 'ai agent chat wiki ask gongzuotai 问答',
+    tone: 'is-accent',
+    icon: markRaw(ChatDotRound),
+    action: () => { void router.push('/knowledge/agent') },
+  },
+  {
+    id: 'cmd-theme-light',
+    group: '外观切换',
+    title: '切换至浅色模式',
+    subtitle: appStore.theme === 'light' ? '当前已启用' : '明亮通透的日间玻璃界面',
+    keywords: 'theme light day mode 浅色 亮色 主题',
+    shortcut: appStore.theme === 'light' ? '当前' : undefined,
+    icon: markRaw(Sunny),
+    action: () => { appStore.setTheme('light'); ElMessage.success('已切换至浅色模式') },
+  },
+  {
+    id: 'cmd-theme-dark',
+    group: '外观切换',
+    title: '切换至深色模式',
+    subtitle: appStore.theme === 'dark' ? '当前已启用' : '深海暗色高对比沉浸界面',
+    keywords: 'theme dark night mode 深色 暗色 夜间 主题',
+    shortcut: appStore.theme === 'dark' ? '当前' : undefined,
+    icon: markRaw(Sunny),
+    action: () => { appStore.setTheme('dark'); ElMessage.success('已切换至深色模式') },
+  },
+  {
+    id: 'cmd-theme-eyecare',
+    group: '外观切换',
+    title: '切换至护眼模式',
+    subtitle: appStore.theme === 'eye-care' ? '当前已启用' : '温暖柔纸色调，适合长时间阅读',
+    keywords: 'theme eye care warm sepia 护眼 暖色 主题',
+    shortcut: appStore.theme === 'eye-care' ? '当前' : undefined,
+    icon: markRaw(Sunny),
+    action: () => { appStore.setTheme('eye-care'); ElMessage.success('已切换至护眼模式') },
+  },
+  ...quickCommands.value.filter(c => c.id.startsWith('nav-')),
+])
+
 const items = computed<PaletteItem[]>(() => {
   const q = query.value.trim()
   if (!q) {
-    const recentBooks = shelf.books.value.slice(0, 3).map((b): PaletteItem => ({
-      id: `recent-book-${b.id}`,
-      group: '继续阅读',
-      title: b.name,
-      subtitle: b.kind === 'pdf' ? 'PDF 书籍' : b.kind === 'epub' ? 'EPUB 书籍' : 'Markdown 文集',
-      tone: 'is-accent',
-      icon: markRaw(b.kind === 'pdf' ? Document : Reading),
-      action: () => { void router.push({ path: '/reader', query: { book: b.id } }) },
+    const recentItems: PaletteItem[] = recentVisits.value.map(rec => ({
+      id: `recent-visit-${rec.id}`,
+      group: '最近访问',
+      title: rec.title,
+      subtitle: rec.subtitle,
+      tone: rec.kind === 'book' ? 'is-accent' : undefined,
+      icon: iconForRecentKind(rec.kind),
+      recentMeta: rec,
+      action: () => { void router.push({ path: rec.path, query: rec.query }) },
     }))
-    return [...recentBooks, ...quickCommands.value]
+    const recentBookIds = new Set(recentVisits.value.filter(r => r.kind === 'book').map(r => r.id))
+    const recentBooks = shelf.books.value
+      .filter(b => !recentBookIds.has(`book-${b.id}`))
+      .slice(0, 3)
+      .map((b): PaletteItem => {
+        const subtitle = b.kind === 'pdf' ? 'PDF 书籍' : b.kind === 'epub' ? 'EPUB 书籍' : 'Markdown 文集'
+        return {
+          id: `recent-book-${b.id}`,
+          group: '继续阅读',
+          title: b.name,
+          subtitle,
+          tone: 'is-accent',
+          icon: markRaw(b.kind === 'pdf' ? Document : Reading),
+          recentMeta: { id: `book-${b.id}`, kind: 'book', title: b.name, subtitle, path: '/reader', query: { book: b.id } },
+          action: () => { void router.push({ path: '/reader', query: { book: b.id } }) },
+        }
+      })
+    return [...recentItems, ...recentBooks, ...quickCommands.value]
+  }
+
+  if (q.startsWith('>')) {
+    const rawCmd = q.slice(1).trim()
+    const lowerCmd = rawCmd.toLowerCase()
+    const directMemoMatch = rawCmd.match(/^(?:写小记|记小记|记|memo)\s+(.+)$/i)
+    const directMemo = directMemoMatch ? [makeQuickCaptureItem(directMemoMatch[1].trim(), '立即执行')] : []
+    const matched = !lowerCmd
+      ? commandModeActions.value
+      : commandModeActions.value.filter(item =>
+          `${item.title} ${item.subtitle || ''} ${item.keywords || ''}`.toLowerCase().includes(lowerCmd),
+        )
+    if (directMemo.length) return [...directMemo, ...matched]
+    if (matched.length) return matched
+    return rawCmd ? [makeQuickCaptureItem(rawCmd, '快捷指令')] : commandModeActions.value
   }
 
   const lower = q.toLowerCase()
@@ -302,80 +476,73 @@ const items = computed<PaletteItem[]>(() => {
   const matchedBooks: PaletteItem[] = shelf.books.value
     .filter(b => `${b.name} ${b.category || ''} ${b.description || ''} ${b.path || ''}`.toLowerCase().includes(lower))
     .slice(0, 6)
-    .map(b => ({
-      id: `book-${b.id}`,
-      group: '阅境轩',
-      title: b.name,
-      subtitle: [b.kind === 'pdf' ? 'PDF' : b.kind === 'epub' ? 'EPUB' : '文集', b.category].filter(Boolean).join(' · '),
-      tone: 'is-accent',
-      icon: markRaw(b.kind === 'pdf' ? Document : Reading),
-      action: () => { void router.push({ path: '/reader', query: { book: b.id } }) },
-    }))
+    .map(b => {
+      const subtitle = [b.kind === 'pdf' ? 'PDF' : b.kind === 'epub' ? 'EPUB' : '文集', b.category].filter(Boolean).join(' · ')
+      return {
+        id: `book-${b.id}`,
+        group: '阅境轩',
+        title: b.name,
+        subtitle,
+        tone: 'is-accent',
+        icon: markRaw(b.kind === 'pdf' ? Document : Reading),
+        recentMeta: { id: `book-${b.id}`, kind: 'book', title: b.name, subtitle, path: '/reader', query: { book: b.id } },
+        action: () => { void router.push({ path: '/reader', query: { book: b.id } }) },
+      }
+    })
 
   const matchedTasks: PaletteItem[] = cachedTasks.value
     .filter(t => t.title.toLowerCase().includes(lower))
     .slice(0, 6)
-    .map(t => ({
-      id: `task-${t.id}`,
-      group: '任务中枢',
-      title: t.title,
-      subtitle: `${t.role === 'subtask' ? '子任务' : t.kind === 'long' ? `长期 · ${t.progress_percent}%` : '待办'} · ${t.end_date} 截止`,
-      icon: markRaw(Finished),
-      action: () => { void router.push({ path: '/tasks', query: { view: 'tasks', task: t.root_id } }) },
-    }))
+    .map(t => {
+      const subtitle = `${t.role === 'subtask' ? '子任务' : t.kind === 'long' ? `长期 · ${t.progress_percent}%` : '待办'} · ${t.end_date} 截止`
+      return {
+        id: `task-${t.id}`,
+        group: '任务中枢',
+        title: t.title,
+        subtitle,
+        icon: markRaw(Finished),
+        recentMeta: { id: `task-${t.root_id}`, kind: 'task', title: t.title, subtitle, path: '/tasks', query: { view: 'tasks', task: t.root_id } },
+        action: () => { void router.push({ path: '/tasks', query: { view: 'tasks', task: t.root_id } }) },
+      }
+    })
 
   const matchedBases: PaletteItem[] = cachedBases.value
     .filter(base => `${base.name} ${base.category}`.toLowerCase().includes(lower))
     .slice(0, 4)
-    .map(base => ({
-      id: `wiki-${base.id}`,
-      group: '书籍知识库',
-      title: base.name,
-      subtitle: `${base.entryCount} 章节已索引`,
-      icon: markRaw(Notebook),
-      action: () => { void router.push({ path: `/knowledge/wiki/${base.id}` }) },
-    }))
+    .map(base => {
+      const subtitle = `${base.entryCount} 章节已索引`
+      return {
+        id: `wiki-${base.id}`,
+        group: '书籍知识库',
+        title: base.name,
+        subtitle,
+        icon: markRaw(Notebook),
+        recentMeta: { id: `wiki-${base.id}`, kind: 'wiki', title: base.name, subtitle, path: `/knowledge/wiki/${base.id}` },
+        action: () => { void router.push({ path: `/knowledge/wiki/${base.id}` }) },
+      }
+    })
 
   const matchedRepos: PaletteItem[] = cachedRepos.value
     .filter(repo => `${repo.name} ${repo.current_branch}`.toLowerCase().includes(lower))
     .slice(0, 4)
-    .map(repo => ({
-      id: `repo-${repo.name}`,
-      group: '代码仓',
-      title: repo.name,
-      subtitle: `${repo.current_branch} · ${repo.path}`,
-      icon: markRaw(FolderOpened),
-      action: () => { void router.push({ path: '/code-repo', query: { repo: repo.name } }) },
-    }))
+    .map(repo => {
+      const subtitle = `${repo.current_branch} · ${repo.path}`
+      return {
+        id: `repo-${repo.name}`,
+        group: '代码仓',
+        title: repo.name,
+        subtitle,
+        icon: markRaw(FolderOpened),
+        recentMeta: { id: `repo-${repo.name}`, kind: 'repo', title: repo.name, subtitle, path: '/code-repo', query: { repo: repo.name } },
+        action: () => { void router.push({ path: '/code-repo', query: { repo: repo.name } }) },
+      }
+    })
 
   const matchedCommands = quickCommands.value.filter(
     item => item.title.toLowerCase().includes(lower) || (item.subtitle || '').toLowerCase().includes(lower),
   )
 
-  const captureContent = q.startsWith('>') ? q.slice(1).trim() : q
-  const quickCapture: PaletteItem[] = captureContent
-    ? [{
-        id: 'quick-memo-capture',
-        group: '快速记录',
-        title: `存为时光机小记：「${captureContent.length > 36 ? `${captureContent.slice(0, 36)}…` : captureContent}」`,
-        subtitle: quickSaving.value ? '正在保存…' : '立即写入时光机，不离开当前页面',
-        tone: 'is-accent',
-        icon: markRaw(EditPen),
-        action: async () => {
-          if (quickSaving.value) return
-          quickSaving.value = true
-          try {
-            await createMemo(captureContent)
-            ElMessage.success('已保存到时光机')
-            window.dispatchEvent(new CustomEvent('skerry-memo-created'))
-          } catch {
-            ElMessage.error('保存小记失败，请检查本地服务')
-          } finally {
-            quickSaving.value = false
-          }
-        },
-      }]
-    : []
+  const quickCapture: PaletteItem[] = [makeQuickCaptureItem(q)]
 
   return [...matchedBooks, ...matchedTasks, ...remoteMemoItems.value, ...matchedBases, ...matchedRepos, ...matchedCommands, ...quickCapture]
 })
@@ -407,12 +574,15 @@ async function runSearch(keyword: string) {
     const payload = memosRes as unknown as { result?: { memos?: Array<{ id: string; content: string; timestamp: string }> } }
     for (const memo of (payload.result?.memos || []).slice(0, 5)) {
       const excerpt = plainExcerpt(memo.content) || '一段影像记录'
+      const title = excerpt.length > 48 ? `${excerpt.slice(0, 48)}…` : excerpt
+      const subtitle = new Date(memo.timestamp).toLocaleDateString('zh-CN')
       results.push({
         id: `memo-${memo.id}`,
         group: '时光机',
-        title: excerpt.length > 48 ? `${excerpt.slice(0, 48)}…` : excerpt,
-        subtitle: new Date(memo.timestamp).toLocaleDateString('zh-CN'),
+        title,
+        subtitle,
         icon: markRaw(EditPen),
+        recentMeta: { id: `memo-${memo.id}`, kind: 'memo', title, subtitle, path: '/timeline', query: { memo: memo.id } },
         action: () => { void router.push({ path: '/timeline', query: { memo: memo.id } }) },
       })
     }
@@ -453,6 +623,7 @@ function close() {
 }
 
 async function runItem(item: PaletteItem) {
+  if (item.recentMeta) recordRecentVisit(item.recentMeta)
   close()
   await item.action()
 }
@@ -519,6 +690,17 @@ onBeforeUnmount(() => {
   font-size: 18px;
   color: var(--accent);
   flex: none;
+}
+
+.cmd-mode-badge {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-light);
+  border: 1px solid var(--accent-border);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 650;
 }
 
 .cmd-input {
