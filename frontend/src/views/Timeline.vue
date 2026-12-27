@@ -2,8 +2,13 @@
   <div class="timeline-page">
 
     <header class="page-header">
-      <div>
+      <div class="timeline-title-row">
         <h1 class="page-title">时光机</h1>
+        <div v-if="!isMobile" class="timeline-view-switch" data-glass="inset" role="tablist" aria-label="时光机视图">
+          <button type="button" :class="{ active: timelineView === 'stream' }" :aria-selected="timelineView === 'stream'" @click="timelineView = 'stream'">时间流</button>
+          <button type="button" :class="{ active: timelineView === 'photos' }" :aria-selected="timelineView === 'photos'" @click="timelineView = 'photos'">照片墙</button>
+          <button type="button" :class="{ active: timelineView === 'insights' }" :aria-selected="timelineView === 'insights'" @click="timelineView = 'insights'">足迹与标签</button>
+        </div>
       </div>
       <div v-if="!isMobile" class="header-actions">
         <el-button data-icon-only class="desktop-sync-action ui-icon-action" aria-label="图片存储" title="图片存储" @click="storageOpen = true">
@@ -89,6 +94,20 @@
           </div>
         </div>
       </div>
+
+      <!-- Quick Tag Filter Bar -->
+      <div v-if="!isMobile && allTimelineTags.length" class="timeline-tag-bar" aria-label="标签筛选">
+        <button
+          v-for="t in allTimelineTags.slice(0, 14)"
+          :key="t.tag"
+          type="button"
+          class="timeline-tag-pill"
+          :class="{ active: searchQuery === `#${t.tag}` || searchQuery === t.tag }"
+          @click="searchByTag(t.tag)"
+        >
+          #{{ t.tag }}<span>{{ t.count }}</span>
+        </button>
+      </div>
     </div>
 
     <MotionModal v-model="mobileFiltersOpen" aria-label="时间筛选">
@@ -110,8 +129,74 @@
       </section>
     </MotionModal>
 
-    <!-- Main Content -->
-    <div class="main-content">
+    <!-- Photo Gallery View -->
+    <section v-if="!isMobile && timelineView === 'photos'" class="timeline-photo-wall" aria-label="时光机照片墙">
+      <div v-if="allPhotos.length" class="photo-wall-grid">
+        <button
+          v-for="item in allPhotos"
+          :key="item.key"
+          type="button"
+          class="photo-wall-tile"
+          :title="item.excerpt"
+          @click="openImageViewer(item.images, item.index)"
+        >
+          <img :src="thumbnailUrl(item.img)" loading="lazy" decoding="async" :alt="item.excerpt || '时光照片'" />
+          <span class="photo-wall-caption">
+            <small>{{ item.dateLabel }}</small>
+            <strong>{{ item.excerpt || '影像记忆' }}</strong>
+          </span>
+        </button>
+      </div>
+      <div v-else class="empty-state">
+        <div class="empty-icon"><el-icon aria-hidden="true"><Picture /></el-icon></div>
+        <div class="empty-title">当前范围内还没有照片</div>
+      </div>
+    </section>
+
+    <!-- Insights & Heatmap View -->
+    <section v-else-if="!isMobile && timelineView === 'insights'" class="timeline-insights" aria-label="记录足迹与标签">
+      <div class="insights-card glass-surface" data-glass="card">
+        <div class="insights-head">
+          <div>
+            <h3>近 20 周记录足迹</h3>
+            <p>已加载 {{ filteredMemos.length }} 条小记 · 覆盖 {{ timelineMonths.reduce((acc, m) => acc + m.days.length, 0) }} 个记录日</p>
+          </div>
+          <div class="heatmap-legend">
+            <span>少</span>
+            <i class="lv-0"></i><i class="lv-1"></i><i class="lv-2"></i><i class="lv-3"></i>
+            <span>多</span>
+          </div>
+        </div>
+        <div class="heatmap-grid">
+          <button
+            v-for="cell in heatmapCells"
+            :key="cell.date"
+            type="button"
+            class="heatmap-cell"
+            :class="`lv-${cell.level}`"
+            :title="`${cell.date} · ${cell.count} 条小记`"
+            @click="jumpFromHeatmap(cell.date, cell.count)"
+          />
+        </div>
+      </div>
+      <div v-if="allTimelineTags.length" class="insights-card glass-surface" data-glass="card">
+        <h3>标签云（{{ allTimelineTags.length }}）</h3>
+        <div class="insights-tag-cloud">
+          <button
+            v-for="t in allTimelineTags"
+            :key="t.tag"
+            type="button"
+            class="timeline-tag-pill"
+            @click="timelineView = 'stream'; searchByTag(t.tag)"
+          >
+            #{{ t.tag }}<span>{{ t.count }}</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Content (Stream View) -->
+    <div v-else class="main-content">
       <Transition name="published-notice">
         <button v-if="showPublishedNotice" type="button" class="published-notice" @click="viewLatestMemo">
           <span>小记已发布</span>
@@ -144,6 +229,28 @@
 
       <!-- Right Memo List -->
       <div class="memo-scroll" ref="memoScrollRef" @scroll="onMemoScroll">
+        <!-- Desktop Inline Quick Composer -->
+        <form
+          v-if="!isMobile"
+          class="inline-memo-composer glass-surface"
+          data-glass="card"
+          @submit.prevent="submitInlineMemo"
+        >
+          <textarea
+            v-model="inlineDraft"
+            rows="1"
+            class="inline-memo-input"
+            placeholder="记下此刻想法…（⌘+Enter 立即发布，支持 Markdown）"
+            :disabled="inlineSaving"
+            @keydown.meta.enter.prevent="submitInlineMemo"
+            @keydown.ctrl.enter.prevent="submitInlineMemo"
+          />
+          <div class="inline-memo-actions">
+            <button type="button" class="inline-memo-expand" @click="openCreateDialog">添加图片 / 标签</button>
+            <el-button type="primary" size="small" :loading="inlineSaving" :disabled="!inlineDraft.trim()" @click="submitInlineMemo">发布</el-button>
+          </div>
+        </form>
+
         <!-- Filter hint -->
         <Transition name="hint">
           <div v-if="hasActiveFilter && !loading && filteredMemos.length > 0" class="filter-hint glass-surface">
@@ -183,7 +290,10 @@
                     <button data-icon-only v-else type="button" class="memo-action-btn" aria-label="小记操作" @click="actionMemo = memo"><el-icon><MoreFilled /></el-icon></button>
                   </div>
                   <div class="memo-card-main" :class="{ 'has-images': memo.images.length > 0 }">
-                    <div v-if="memo.images.length > 0" class="memo-images-wrap">
+                    <div class="memo-card-text">
+                      <div class="memo-content" v-html="renderContent(memo.content, searchQuery)"></div>
+                    </div>
+                    <div v-if="memo.images.length > 0" class="memo-images-wrap" :class="{ 'is-single': memo.images.length === 1, 'is-multi': memo.images.length > 1 }">
                       <div class="memo-images" :class="'memo-images-' + imageGridClass(memo.images.length)">
                         <img
                           v-for="(img, i) in memo.images"
@@ -196,9 +306,6 @@
                           @click="openImageViewer(memo.images, i)"
                         />
                       </div>
-                    </div>
-                    <div class="memo-card-text">
-                      <div class="memo-content" v-html="renderContent(memo.content, searchQuery)"></div>
                     </div>
                   </div>
                   <div v-if="memo.tags.length > 0" class="memo-tags">
@@ -241,6 +348,20 @@
             <span></span><span></span><span></span>
           </div>
         </div>
+      </div>
+
+      <!-- Quick Tag Filter Bar -->
+      <div v-if="!isMobile && allTimelineTags.length" class="timeline-tag-bar" aria-label="标签筛选">
+        <button
+          v-for="t in allTimelineTags.slice(0, 14)"
+          :key="t.tag"
+          type="button"
+          class="timeline-tag-pill"
+          :class="{ active: searchQuery === `#${t.tag}` || searchQuery === t.tag }"
+          @click="searchByTag(t.tag)"
+        >
+          #{{ t.tag }}<span>{{ t.count }}</span>
+        </button>
       </div>
     </div>
 
@@ -494,6 +615,78 @@ interface TimePreset {
 
 // ── State ──
 const loading = ref(false)
+const timelineView = ref<'stream' | 'photos' | 'insights'>('stream')
+const inlineDraft = ref('')
+const inlineSaving = ref(false)
+
+async function submitInlineMemo() {
+  const text = inlineDraft.value.trim()
+  if (!text || inlineSaving.value) return
+  inlineSaving.value = true
+  try {
+    await createMemo(text)
+    inlineDraft.value = ''
+    ElMessage.success('小记已发布')
+    await loadMemos(true)
+  } catch {
+    ElMessage.error('发布失败，请检查本地服务')
+  } finally {
+    inlineSaving.value = false
+  }
+}
+
+const allTimelineTags = computed(() => {
+  const counts = new Map<string, number>()
+  for (const m of memos.value) {
+    for (const tag of m.tags || []) {
+      counts.set(tag, (counts.get(tag) || 0) + 1)
+    }
+  }
+  return [...counts.entries()]
+    .map(([tag, count]) => ({ tag, count }))
+    .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, 'zh-CN'))
+})
+
+const allPhotos = computed(() => {
+  const out: Array<{ key: string; img: string; images: string[]; index: number; dateLabel: string; excerpt: string }> = []
+  for (const m of filteredMemos.value) {
+    if (!m.images?.length) continue
+    const dateLabel = memoLocalDate(m)
+    const excerpt = m.content.replace(/[#>*`_~[\]()]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40)
+    m.images.forEach((img, index) => {
+      out.push({ key: `${m.id}-${index}`, img, images: m.images, index, dateLabel, excerpt })
+    })
+  }
+  return out
+})
+
+const heatmapCells = computed(() => {
+  const counts = new Map<string, number>()
+  for (const m of memos.value) {
+    const d = memoLocalDate(m)
+    counts.set(d, (counts.get(d) || 0) + 1)
+  }
+  const today = new Date()
+  today.setHours(12, 0, 0, 0)
+  const cells: Array<{ date: string; count: number; level: number }> = []
+  for (let offset = 139; offset >= 0; offset--) {
+    const dt = new Date(today.getTime() - offset * 86400000)
+    const yyyy = dt.getFullYear()
+    const mm = String(dt.getMonth() + 1).padStart(2, '0')
+    const dd = String(dt.getDate()).padStart(2, '0')
+    const date = `${yyyy}-${mm}-${dd}`
+    const count = counts.get(date) || 0
+    const level = count === 0 ? 0 : count === 1 ? 1 : count <= 3 ? 2 : 3
+    cells.push({ date, count, level })
+  }
+  return cells
+})
+
+function jumpFromHeatmap(date: string, count: number) {
+  if (count <= 0) return
+  timelineView.value = 'stream'
+  void nextTick(() => scrollToDate(date))
+}
 const route = useRoute()
 const router = useRouter()
 const locatedMemo = computed(() => typeof route.query.memo === 'string' ? route.query.memo : '')
@@ -2015,13 +2208,14 @@ onMounted(() => { applyHomepageContext(); if (route.query.storage === '1') stora
   letter-spacing: 0.3px;
 }
 
-/* ── Fixed-size image grid container ── */
+/* ── Top-text / bottom-media clean editorial flow ── */
 .memo-card-main {
   display: flex;
-  gap: 14px;
+  flex-direction: column;
+  gap: 12px;
 }
 .memo-card-main.has-images {
-  align-items: flex-start;
+  align-items: stretch;
 }
 .memo-card-text {
   flex: 1;
@@ -2030,10 +2224,17 @@ onMounted(() => { applyHomepageContext(); if (route.query.storage === '1') stora
 }
 .memo-images-wrap {
   flex-shrink: 0;
-  width: 200px;
-  height: 200px;
+  width: min(100%, 380px);
   border-radius: 12px;
   overflow: hidden;
+}
+.memo-images-wrap.is-single {
+  width: min(100%, 360px);
+  max-height: 280px;
+}
+.memo-images-wrap.is-multi {
+  width: min(100%, 420px);
+  aspect-ratio: 4 / 3;
 }
 .memo-images {
   display: grid;
@@ -2833,5 +3034,213 @@ onMounted(() => { applyHomepageContext(); if (route.query.storage === '1') stora
   .memo-images-wrap { width: min(38%, 200px); height: auto; aspect-ratio: 1; }
   .memo-tags { margin-top: 8px; }
   .memo-tag { max-width: 100%; overflow-wrap: anywhere; }
+}
+
+/* ── Desktop Timeline Enhancements: 3 views, inline composer, tag bar, hover actions ── */
+.timeline-title-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.timeline-view-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+}
+.timeline-view-switch button {
+  height: 30px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 0;
+  font-size: 12.5px;
+  font-weight: 560;
+  cursor: pointer;
+}
+.timeline-tag-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.timeline-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-faint);
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease, border-color var(--motion-fast) ease;
+}
+.timeline-tag-pill span {
+  font-size: 10.5px;
+  opacity: 0.65;
+  font-variant-numeric: tabular-nums;
+}
+.timeline-tag-pill:hover,
+.timeline-tag-pill.active {
+  background: var(--accent-light);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+.inline-memo-composer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 18px;
+  border-radius: 16px;
+  border: 1px solid var(--border-faint);
+}
+.inline-memo-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  resize: none;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.inline-memo-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+.inline-memo-expand {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.inline-memo-expand:hover { color: var(--accent); }
+
+/* Hover-reveal card actions across ALL desktop widths (eliminates persistent red trash icons) */
+@media (hover: hover) and (pointer: fine) {
+  .memo-actions {
+    transition: opacity var(--motion-fast) var(--ease-emphasized);
+  }
+  .memo-card-body:not(:hover, :focus-within) .memo-actions {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+/* Photo Wall */
+.timeline-photo-wall,
+.timeline-insights {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 28px;
+}
+.photo-wall-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 14px;
+}
+.photo-wall-tile {
+  position: relative;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 1px solid var(--border-faint);
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--surface-subtle);
+  cursor: pointer;
+  transition: transform var(--motion-fast) var(--ease-spring-snappy), box-shadow var(--motion-fast) ease;
+}
+.photo-wall-tile:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-md);
+}
+.photo-wall-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.photo-wall-caption {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 24px 12px 10px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.72), transparent);
+  color: #f8f9fc;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity var(--motion-fast) ease;
+}
+.photo-wall-tile:hover .photo-wall-caption { opacity: 1; }
+.photo-wall-caption small { font-size: 10.5px; opacity: 0.8; }
+.photo-wall-caption strong { font-size: 12px; font-weight: 560; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Insights & Heatmap */
+.timeline-insights {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.insights-card {
+  padding: 20px 22px;
+  border-radius: var(--radius-content);
+  border: 1px solid var(--border-faint);
+}
+.insights-card h3 { margin: 0; font-size: 15px; font-weight: 660; }
+.insights-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.insights-head p { margin: 4px 0 0; font-size: 12.5px; color: var(--text-muted); }
+.heatmap-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.heatmap-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+.heatmap-grid {
+  display: grid;
+  grid-template-rows: repeat(7, 14px);
+  grid-auto-flow: column;
+  grid-auto-columns: 14px;
+  gap: 4px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.heatmap-cell {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 3.5px;
+  cursor: pointer;
+  transition: transform var(--motion-instant) ease;
+}
+.heatmap-cell:hover { transform: scale(1.2); }
+.heatmap-cell.lv-0, .heatmap-legend .lv-0 { background: var(--surface-subtle); }
+.heatmap-cell.lv-1, .heatmap-legend .lv-1 { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.heatmap-cell.lv-2, .heatmap-legend .lv-2 { background: color-mix(in srgb, var(--accent) 60%, transparent); }
+.heatmap-cell.lv-3, .heatmap-legend .lv-3 { background: var(--accent); }
+.insights-tag-cloud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
 }
 </style>

@@ -1,7 +1,7 @@
 <template>
   <div class="history-archive">
     <el-button class="history-refresh" text :disabled="resultLoading" :loading="loading" @click="load">刷新</el-button>
-    <p class="history-note">旧研究任务及已生成的报告只读保留。新的研究、报告与 PPT 在原生 dsh 会话中完成。</p>
+    <p class="history-note">历史研究任务及已生成的报告只读保留，新研究、报告与演示文稿可在工作台发起。</p>
     <p v-if="error" class="history-error" role="alert">{{ error }}</p>
     <div v-if="loading" class="knowledge-empty" role="status">正在读取历史成果…</div>
     <p v-else-if="!tasks.length && !error" class="knowledge-empty">没有已保存的历史成果。</p>
@@ -37,7 +37,7 @@ const citationEntry = ref<KnowledgeEntrySummary | null>(null)
 const citationIndex = ref(0)
 const statusLabels: Record<string, string> = { draft: '历史草稿', queued: '历史待运行', running: '历史未完成', completed: '已完成', failed: '历史失败', cancelled: '已取消' }
 const formatDate = (value: string) => new Date(value).toLocaleString('zh-CN')
-async function load() { loading.value = true; error.value = ''; try { const response = await listKnowledgeTasks(typeof route.query.base === 'string' ? route.query.base : undefined); if (response.status !== 'success' || !response.result) throw new Error(response.error?.message || '历史成果读取失败'); tasks.value = response.result.tasks; const target = tasks.value.find(task => task.id === (selected.value?.id ?? route.query.task)); selected.value = null; result.value = null; if (target) await open(target) } catch (failure) { error.value = (failure as Error).message } finally { loading.value = false } }
+async function load() { loading.value = true; error.value = ''; try { const response = await listKnowledgeTasks(typeof route.query.base === 'string' ? route.query.base : undefined); if (response.status !== 'success' || !response.result) throw new Error(response.error?.message || '历史成果读取失败'); tasks.value = response.result.tasks; const target = tasks.value.find(task => task.id === (selected.value?.id ?? route.query.task)) ?? tasks.value[0]; selected.value = null; result.value = null; if (target) await open(target) } catch (failure) { error.value = (failure as Error).message } finally { loading.value = false } }
 async function open(task: KnowledgeTask) { selected.value = task; result.value = null; resultLoading.value = true; resultError.value = ''; try { const response = await getKnowledgeTaskResult(task.id); if (response.status !== 'success' || !response.result) throw new Error(response.error?.message || '此历史任务没有可用的报告结果'); result.value = response.result; selected.value = response.result.task } catch (failure) { resultError.value = (failure as Error).message } finally { resultLoading.value = false } }
 function viewCitation(index: number) { citationIndex.value = index; citationEntry.value = result.value?.evidence[index] ?? null; citationVisible.value = true }
 onMounted(load)

@@ -17,6 +17,25 @@
       <div><strong>{{ attentionCount }}</strong><span>需要处理</span></div>
     </section>
 
+    <div v-if="cards.length && !isMobile" class="kb-filter-bar">
+      <div class="kb-search" data-glass="search" role="search">
+        <el-icon><Search /></el-icon>
+        <input v-model="kbQuery" type="search" aria-label="搜索书籍知识库" placeholder="搜索书名或路径…" />
+      </div>
+      <div class="kb-status-chips" data-glass="inset" role="tablist" aria-label="知识库状态筛选">
+        <button
+          v-for="tab in kbFilterTabs"
+          :key="tab.id"
+          type="button"
+          :class="{ active: kbStatusFilter === tab.id }"
+          :aria-selected="kbStatusFilter === tab.id"
+          @click="kbStatusFilter = tab.id"
+        >
+          {{ tab.label }}
+        </button>
+      </div>
+    </div>
+
     <div v-if="loading && !cards.length" class="knowledge-empty knowledge-surface" role="status" aria-label="读取阅境轩书架">
       <el-icon class="is-loading" :size="26"><Loading /></el-icon>
     </div>
@@ -29,7 +48,7 @@
         data-glass="card"
         :style="{ '--order': index }"
       >
-        <div class="book-cover">
+        <div class="book-cover" :style="bookCoverStyle(card)">
           <el-icon><FolderOpened /></el-icon>
           <span>MD</span>
         </div>
@@ -171,7 +190,9 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Collection, FolderOpened, Loading, MagicStick, MoreFilled, Reading, Refresh, Setting } from '@element-plus/icons-vue'
+import { Collection, FolderOpened, Loading, MagicStick, MoreFilled, Reading, Refresh, Search, Setting } from '@element-plus/icons-vue'
+import { useAppStore } from '@/stores/app'
+import { coverPalette } from '@/utils/bookWheelModel'
 import { useRouter } from 'vue-router'
 import KnowledgePageShell from '@/components/knowledge/KnowledgePageShell.vue'
 import KnowledgeDialog from '@/components/knowledge/KnowledgeDialog.vue'
@@ -200,14 +221,43 @@ async function closeWiki() {
   await router.replace({ path: '/knowledge', query })
   if (!wikiOpen.value) void loadCards(true)
 }
+const appStore = useAppStore()
 const { isMobile } = usePhoneViewport()
 const cards = ref<BookKnowledgeCard[]>([])
+const kbQuery = ref('')
+const kbStatusFilter = ref<'all' | 'compiled' | 'pending' | 'uninit'>(
+  router.currentRoute.value.query.filter === 'review' ? 'compiled' : 'all',
+)
+const kbFilterTabs = [
+  { id: 'all' as const, label: '全部' },
+  { id: 'compiled' as const, label: '已编译' },
+  { id: 'pending' as const, label: '待编译' },
+  { id: 'uninit' as const, label: '未初始化' },
+]
+
+function bookCoverStyle(card: BookKnowledgeCard) {
+  const p = coverPalette(card.book.id || card.book.name, card.book.kind, appStore.theme)
+  return {
+    background: `linear-gradient(148deg, ${p.surface} 0%, ${p.surfaceDeep} 100%)`,
+    color: p.title,
+    boxShadow: `inset 5px 0 0 ${p.spine}, var(--shadow-sm)`,
+    border: `1px solid ${p.rim}`,
+  }
+}
+
 const runningOnly = computed(() => router.currentRoute.value.query.activity === 'running')
 const attentionOnly = computed(() => router.currentRoute.value.query.activity === 'attention')
 const visibleCards = computed(() => cards.value.filter(card => {
   const base = card.knowledge_base
   if (runningOnly.value) return base?.lifecycle !== 'archived' && card.topic_build?.status === 'running'
   if (attentionOnly.value) return base?.lifecycle !== 'archived' && (card.topic_build?.status === 'partial' || card.topic_build?.status === 'failed')
+
+  const q = kbQuery.value.trim().toLowerCase()
+  if (q && !`${card.book.name} ${card.book.path} ${card.book.category}`.toLowerCase().includes(q)) return false
+
+  if (kbStatusFilter.value === 'uninit') return !base
+  if (kbStatusFilter.value === 'compiled') return Boolean(base && card.topic_build && card.topic_build.status === 'ready')
+  if (kbStatusFilter.value === 'pending') return Boolean(base && (!card.topic_build || card.topic_build.status !== 'ready'))
   return true
 }))
 const loading = ref(false)
@@ -299,7 +349,7 @@ function lintBase(id: string) {
 }
 
 function openWiki(baseId: string) {
-  router.push({ path: '/knowledge/wiki', query: { base: baseId } })
+  router.push({ path: `/knowledge/wiki/${baseId}` })
 }
 
 function openManage(card: BookKnowledgeCard) {
@@ -388,7 +438,11 @@ onMounted(() => { void loadCards() })
 .overview-strip > div:first-child { padding-left: 0; border-left: 0; }
 .overview-strip strong { font-family: var(--font-display); font-size: 26px; font-weight: 720; letter-spacing: -0.025em; font-variant-numeric: tabular-nums; }
 .overview-strip span { color: var(--text-faint); font-size: 12px; }
-.book-wiki-grid { position: relative; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 16px; }
+.kb-filter-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+.kb-search { width: min(320px, 100%); }
+.kb-status-chips { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; }
+.kb-status-chips button { height: 30px; padding: 0 12px; border: 0; border-radius: 999px; font-size: 12.5px; font-weight: 560; cursor: pointer; }
+.book-wiki-grid { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: 16px; }
 .book-wiki-card { min-width: 0; display: grid; grid-template-columns: 76px 1fr; gap: 16px 18px; padding: 20px; border: 1px solid var(--border-faint); border-radius: var(--radius-content); transition: border-color var(--motion-fast) var(--ease-emphasized), box-shadow var(--motion-fast) var(--ease-emphasized); animation: knowledge-card-in var(--motion-slow) var(--ease-spring-gentle) both; animation-delay: calc(var(--order) * 32ms); }
 @media (hover: hover) {
   .book-wiki-card:hover { border-color: var(--border-subtle); box-shadow: var(--shadow-md); }

@@ -41,8 +41,8 @@
             @dblclick="$emit('create', day.date)"
           >
             <span class="date-badge">
-              <span class="day-number">{{ day.day }}</span>
               <span class="lunar-date">{{ formatLunarDate(day.date) }}</span>
+              <span class="day-number">{{ day.day }}</span>
             </span>
             <span v-if="topLevelEventsFor(day.date).length <= 3" class="mobile-dots" aria-hidden="true">
               <i
@@ -54,19 +54,32 @@
             <span v-else class="mobile-count" aria-hidden="true">{{ topLevelEventsFor(day.date).length > 99 ? '99+' : topLevelEventsFor(day.date).length }}</span>
             <span class="day-events">
               <span
-                v-for="task in topLevelEventsFor(day.date).slice(0, 3)"
-                :key="task.id"
+                v-for="marker in calendarMarkersFor(day.date).slice(0, 3)"
+                :key="marker.key"
                 class="event-pill"
                 :class="[
-                  `importance-${task.importance}`,
-                  { closed: task.status === 'completed' || task.status === 'cancelled' },
+                  `importance-${marker.importance}`,
+                  `marker-${marker.kind}`,
+                  { closed: marker.closed },
                 ]"
-                @click.stop="$emit('open-task', task.id)"
+                :title="marker.tooltip"
+                @click.stop="$emit('open-task', marker.taskId)"
               >
-                {{ task.title }}
+                <span v-if="marker.prefix" class="marker-prefix">{{ marker.prefix }}</span>{{ marker.title }}
               </span>
-              <span v-if="topLevelEventsFor(day.date).length > 3" class="more-events">
-                +{{ topLevelEventsFor(day.date).length - 3 }}
+              <span v-if="calendarMarkersFor(day.date).length > 3" class="more-events">
+                +{{ calendarMarkersFor(day.date).length - 3 }}
+              </span>
+              <span
+                v-if="calendarMarkersFor(day.date).length === 0 && topLevelEventsFor(day.date).length > 0"
+                class="ongoing-indicator"
+                :title="`进行中：${topLevelEventsFor(day.date).map(t => t.title).join('、')}`"
+              >
+                <i
+                  v-for="task in topLevelEventsFor(day.date).slice(0, 3)"
+                  :key="task.id"
+                  :class="`importance-${task.importance}`"
+                ></i>
               </span>
             </span>
           </button>
@@ -167,6 +180,86 @@ const selectedDateLabel = computed(() => {
   const weekday = new Date(parts.year, parts.month - 1, parts.day, 12).toLocaleDateString('zh-CN', { weekday: 'long' })
   return `${formatShortDate(props.selectedDate)} · ${weekday}`
 })
+
+interface CalendarMarker {
+  key: string
+  taskId: string
+  title: string
+  prefix: string
+  kind: 'short' | 'start' | 'deadline' | 'subtask'
+  importance: TaskSummary['importance']
+  closed: boolean
+  tooltip: string
+}
+
+function daySpanLength(start: string, end: string): number {
+  const s = parseLocalDate(start)
+  const e = parseLocalDate(end)
+  const ms = new Date(e.year, e.month - 1, e.day).getTime() - new Date(s.year, s.month - 1, s.day).getTime()
+  return Math.max(1, Math.round(ms / 86400000) + 1)
+}
+
+function calendarMarkersFor(date: string): CalendarMarker[] {
+  const out: CalendarMarker[] = []
+  for (const task of topLevelTasks.value) {
+    if (!dateInRange(date, task.start_date, task.end_date)) continue
+    const closed = task.status === 'completed' || task.status === 'cancelled'
+    const span = daySpanLength(task.start_date, task.end_date)
+    if (task.kind === 'short' || span <= 3) {
+      out.push({
+        key: `short-${task.id}`,
+        taskId: task.id,
+        title: task.title,
+        prefix: '',
+        kind: 'short',
+        importance: task.importance,
+        closed,
+        tooltip: `${task.title} (${formatTaskDateRange(task.start_date, task.end_date)})`,
+      })
+    } else if (task.end_date === date) {
+      out.push({
+        key: `end-${task.id}`,
+        taskId: task.id,
+        title: task.title,
+        prefix: '截止 ',
+        kind: 'deadline',
+        importance: task.importance,
+        closed,
+        tooltip: `截止日：${task.title}`,
+      })
+    } else if (task.start_date === date) {
+      out.push({
+        key: `start-${task.id}`,
+        taskId: task.id,
+        title: task.title,
+        prefix: '开始 ',
+        kind: 'start',
+        importance: task.importance,
+        closed,
+        tooltip: `开始日：${task.title}`,
+      })
+    }
+  }
+  for (const sub of props.tasks) {
+    if (sub.role !== 'subtask') continue
+    if (sub.end_date !== date) continue
+    const closed = sub.status === 'completed' || sub.status === 'cancelled'
+    out.push({
+      key: `sub-${sub.id}`,
+      taskId: sub.root_id || sub.id,
+      title: sub.title,
+      prefix: '· ',
+      kind: 'subtask',
+      importance: sub.importance,
+      closed,
+      tooltip: `子任务截止：${sub.title}`,
+    })
+  }
+  return out.sort((a, b) => {
+    const order = { deadline: 0, short: 1, subtask: 2, start: 3 }
+    return order[a.kind] - order[b.kind] || importanceRank(b.importance) - importanceRank(a.importance)
+  })
+}
 
 function topLevelEventsFor(date: string) {
   return topLevelTasks.value
@@ -333,21 +426,21 @@ onUnmounted(() => {
 .calendar-nav button:active { transform: scale(.94); }
 .calendar-nav .today-button { width: auto; padding: 0 11px; font-size: 13px; font-weight: 600; }
 
-.calendar-body { flex: 1; min-height: 0; display: flex; gap: 18px; align-items: stretch; }
+.calendar-body { flex: 1; min-height: 0; display: flex; gap: 14px; align-items: stretch; }
 .calendar-month { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .weekday-row, .calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .weekday-row { flex: none; color: var(--text-faint); font-size: 11px; font-weight: 650; text-align: center; letter-spacing: .08em; }
-.weekday-row span { padding: 7px; }
-.calendar-grid { flex: 1; gap: 6px; margin-top: 4px; grid-template-rows: repeat(6, minmax(0, 1fr)); transition: opacity var(--motion-fast) ease, transform var(--motion-normal) var(--ease-spring-gentle); will-change: transform, opacity; }
+.weekday-row span { padding: 6px; }
+.calendar-grid { flex: 1; gap: 5px; margin-top: 4px; grid-template-rows: repeat(6, minmax(0, 1fr)); transition: opacity var(--motion-fast) ease, transform var(--motion-normal) var(--ease-spring-gentle); will-change: transform, opacity; }
 .calendar-grid.dragging { transition: none; }
 .calendar-grid.loading { opacity: .5; }
 .calendar-day {
   position: relative;
   min-width: 0;
   min-height: 0;
-  padding: 8px;
+  padding: 5px 6px;
   border: 0;
-  border-radius: 15px;
+  border-radius: 14px;
   background: transparent;
   color: var(--text-primary);
   text-align: left;
@@ -360,21 +453,72 @@ onUnmounted(() => {
 .calendar-day.selected { background: transparent; }
 .calendar-day.muted { color: var(--text-faint); opacity: .58; }
 .calendar-day.selected.muted { opacity: .82; }
-.date-badge { display: contents; }
-.lunar-date { position: absolute; top: 12px; left: 10px; max-width: calc(100% - 50px); overflow: hidden; color: var(--text-faint); font-size: 10px; line-height: 1; white-space: nowrap; }
-.day-number { position: absolute; top: 7px; right: 7px; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; font-size: 15px; font-weight: 590; font-variant-numeric: tabular-nums; transition: color var(--motion-fast) ease, background var(--motion-fast) ease, transform var(--motion-fast) var(--ease-spring-gentle); }
+.date-badge {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  width: 100%;
+  margin-bottom: 4px;
+}
+.lunar-date {
+  position: static;
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-faint);
+  font-size: 10px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+}
+.day-number {
+  position: static;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: color var(--motion-fast) ease, background var(--motion-fast) ease, transform var(--motion-fast) var(--ease-spring-gentle);
+}
 .calendar-day.today .day-number { background: var(--accent); color: var(--accent-contrast); font-weight: 700; box-shadow: 0 5px 14px color-mix(in srgb, var(--accent) 28%, transparent); }
+.calendar-day.selected:not(.today) { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .calendar-day.selected:not(.today) .day-number { color: var(--accent); font-weight: 700; }
-.day-events { display: grid; gap: 3px; margin-top: 36px; }
-.event-pill { display: block; min-width: 0; padding: 4px 7px; border-radius: 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--text-secondary); font-size: 11px; line-height: 1.35; }
-.event-pill.importance-low { background-color: color-mix(in srgb, #8e8e93 10%, transparent); }
-.event-pill.importance-high { background-color: color-mix(in srgb, #ff9500 12%, transparent); }
-.event-pill.importance-urgent { background-color: color-mix(in srgb, #ff3b30 12%, transparent); }
-.event-pill.closed { opacity: .5; }
-.more-events { padding-left: 7px; color: var(--text-faint); font-size: 11px; }
+.day-events { display: grid; gap: 3px; margin-top: 0; }
+.event-pill { display: block; min-width: 0; padding: 3px 6px; border-radius: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text-primary); font-size: 11px; font-weight: 550; line-height: 1.35; }
+.event-pill.marker-deadline { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); font-weight: 640; }
+.event-pill.marker-start { background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--accent); }
+.event-pill.marker-subtask { background: var(--surface-subtle); color: var(--text-secondary); }
+.marker-prefix { opacity: 0.78; font-weight: 650; }
+.event-pill.importance-low { background-color: color-mix(in srgb, #8e8e93 12%, transparent); }
+.event-pill.importance-high { background-color: color-mix(in srgb, #ff9500 14%, transparent); }
+.event-pill.importance-urgent { background-color: color-mix(in srgb, #ff3b30 14%, transparent); }
+.event-pill.closed { opacity: .48; text-decoration: line-through; }
+.more-events { padding-left: 6px; color: var(--text-faint); font-size: 10.5px; }
+.ongoing-indicator {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 2px 0;
+  opacity: 0.55;
+}
+.ongoing-indicator i {
+  display: block;
+  width: 14px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.ongoing-indicator i.importance-low { background: #8e8e93; }
+.ongoing-indicator i.importance-high { background: #ff9500; }
+.ongoing-indicator i.importance-urgent { background: #ff3b30; }
 .mobile-dots, .mobile-count { display: none; }
 
-.agenda { flex: none; width: 340px; margin-top: 0; padding: 16px; border-radius: 18px; background: color-mix(in srgb, var(--text-primary) 2.5%, transparent); display: flex; flex-direction: column; overflow: hidden; }
+.agenda { flex: none; width: 292px; margin-top: 0; padding: 14px; border-radius: 18px; background: color-mix(in srgb, var(--text-primary) 2.5%, transparent); display: flex; flex-direction: column; overflow: hidden; }
 .agenda-header { flex: none; display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .agenda-header div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .agenda-header strong { color: var(--text-primary); font-size: 15px; }

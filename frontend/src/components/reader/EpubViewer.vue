@@ -325,7 +325,24 @@ onMounted(async () => {
     if (!disposed) loading.value = false
   }
 })
+function onEpubKeydown(e: KeyboardEvent) {
+  const tag = (e.target as HTMLElement | null)?.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement | null)?.isContentEditable) return
+  if (!book.value || chapterLoading.value) return
+  if (e.key === 'ArrowLeft' && index.value > 0) {
+    e.preventDefault()
+    void change(index.value - 1)
+  } else if (e.key === 'ArrowRight' && index.value < book.value.chapters.length - 1) {
+    e.preventDefault()
+    void change(index.value + 1)
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onEpubKeydown)
+})
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onEpubKeydown)
   disposed = true
   request.abort()
   cleanupChapter()
@@ -349,10 +366,17 @@ defineExpose({ getProgress, goTo })
   color-scheme: inherit;
 }
 .epub-chapter-bar {
+  position: sticky;
+  top: 0;
+  z-index: 6;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 12px;
+  padding: 8px 14px;
+  background: var(--glass-reader-toolbar-fill);
+  backdrop-filter: var(--glass-floating-filter);
+  -webkit-backdrop-filter: var(--glass-floating-filter);
+  border-bottom: 1px solid var(--border-faint);
 }
 .epub-chapter-bar > span {
   display: grid;

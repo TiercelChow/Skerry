@@ -7,7 +7,8 @@ const source = (file: string) => readFile(new URL(`../src/${file}`, import.meta.
 test('home summary, information panels and system card use the solid card material', async () => {
   const home = await source('views/Home.vue')
   const panel = await source('components/home/HomePanel.vue')
-  assert.match(home, /class="attention-tile glass-surface"[^>]*data-glass="card"/)
+  assert.match(home, /class="now-focus glass-surface"[^>]*data-glass="card"/)
+  assert.match(home, /class="signal-pill glass-surface"[^>]*data-glass="card"/)
   assert.match(home, /class="home-system glass-surface"[^>]*data-glass="card"/)
   assert.match(panel, /class="home-panel glass-surface"[^>]*data-glass="card"/)
   assert.doesNotMatch(panel, /v-glass-lens/)

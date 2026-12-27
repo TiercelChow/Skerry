@@ -4,6 +4,7 @@
     class="reader-page"
     :class="{
       'is-fullscreen': isFullscreen,
+      'is-desktop-immersive': isDesktopImmersive,
       'is-fs-transitioning': isFsTransitioning,
       'fs-ui-hidden': isFullscreen && !showFsUI,
       'is-mobile-immersive': isMobileImmersive,
@@ -12,7 +13,7 @@
       'is-pdf-reading': viewMode === 'read' && fileKind === 'pdf' && Boolean(displayedFile),
     }"
   >
-    <header class="page-header">
+    <header v-if="isMobile || viewMode === 'shelf'" class="page-header">
       <div>
         <h1 class="page-title">阅境轩</h1>
       </div>
@@ -31,32 +32,141 @@
         <button type="button" :class="{ active: viewMode === 'shelf' }" @click="changeView('shelf')">书架</button>
         <button type="button" :class="{ active: viewMode === 'read' }" @click="changeView('read')">阅读</button>
       </div>
+
       <div v-show="viewMode === 'shelf'" class="shelf-search glass-surface reader-search-field" data-glass="search" data-glass-rim role="search">
         <el-icon class="shelf-search-icon"><Search /></el-icon>
         <input v-model="shelfQuery" type="search" aria-label="搜索书籍" placeholder="搜索书名、描述或类别" />
         <button data-icon-only v-if="shelfQuery" type="button" class="shelf-search-clear" aria-label="清除搜索" @click="shelfQuery = ''"><el-icon class="ui-action-icon" :size="16" aria-hidden="true"><Close /></el-icon></button>
       </div>
-      <button
-        v-show="viewMode === 'read'"
-        class="path-trigger reader-file-search-trigger reader-search-field"
-        data-glass="search"
-        data-glass-rim
-        :aria-label="rootPath ? '搜索当前目录文件' : '返回书架选择书籍'"
-        @click="openFileSearch"
-      >
-        <el-icon><Search /></el-icon>
-        <span v-if="rootPath" class="pt-path">搜索目录文件</span>
-        <span v-else class="pt-hint">请先从书架选择书籍</span>
-      </button>
-      <div v-if="viewMode === 'read' && fileKind === 'pdf' && displayedFile" class="reader-pdf-controls" aria-label="PDF 缩放">
-        <button data-icon-only type="button" class="icon-btn" aria-label="缩小 PDF" :disabled="pdfZoomRatio <= .6" @click="setPdfZoom(-1)"><el-icon><Minus /></el-icon></button>
-        <button type="button" class="pdf-fit-btn" aria-label="PDF 适宽" title="恢复整页适宽" @click="fitPdf">{{ Math.round(pdfZoomRatio * 100) }}%</button>
-        <button data-icon-only type="button" class="icon-btn" aria-label="放大 PDF" :disabled="pdfZoomRatio >= 4" @click="setPdfZoom(1)"><el-icon><Plus /></el-icon></button>
-      </div>
-      <el-button data-icon-only v-show="viewMode === 'read'" class="icon-btn reader-fullscreen-btn" :title="isImmersive ? '退出沉浸阅读' : '沉浸阅读'" @click="toggleFullscreen">
-        <el-icon><FullScreen /></el-icon>
-      </el-button>
-      <button v-if="!isMobile && viewMode==='read'" data-icon-only type="button" class="ui-icon-action reader-bookmarks-trigger" aria-label="本书书签" title="本书书签" :disabled="!currentShelfBookId" @click="openBookmarks()"><el-icon><CollectionTag /></el-icon></button>
+
+      <template v-if="viewMode === 'read'">
+        <button
+          v-if="!isMobile"
+          data-icon-only
+          type="button"
+          class="ui-icon-action reader-pane-toggle"
+          :class="{ active: showLeftPane }"
+          :aria-pressed="showLeftPane"
+          aria-label="切换文件侧栏"
+          title="切换文件栏 ([)"
+          @click="showLeftPane = !showLeftPane"
+        >
+          <el-icon><FolderOpened /></el-icon>
+        </button>
+
+        <div v-if="!isMobile && currentBookTitle" class="reader-breadcrumb" :title="`${currentBookTitle} · ${mobileDocumentLabel}`">
+          <strong class="bc-book">{{ currentBookTitle }}</strong>
+          <span v-if="displayedFile && mobileDocumentLabel !== currentBookTitle" class="bc-sep">/</span>
+          <span v-if="displayedFile && mobileDocumentLabel !== currentBookTitle" class="bc-file">{{ mobileDocumentLabel }}</span>
+        </div>
+
+        <button
+          class="path-trigger reader-file-search-trigger reader-search-field"
+          data-glass="search"
+          data-glass-rim
+          :aria-label="rootPath ? '搜索当前目录文件' : '返回书架选择书籍'"
+          @click="openFileSearch"
+        >
+          <el-icon><Search /></el-icon>
+          <span v-if="rootPath" class="pt-path">搜索目录文件</span>
+          <span v-else class="pt-hint">请先从书架选择书籍</span>
+        </button>
+
+        <div v-if="fileKind === 'pdf' && displayedFile" class="reader-pdf-controls" aria-label="PDF 控制">
+          <div v-if="pdfPageCount > 0" class="pdf-page-jump" aria-label="PDF 页码跳转">
+            <input
+              v-model="pdfPageDraft"
+              type="text"
+              inputmode="numeric"
+              class="pdf-page-input"
+              aria-label="当前页码"
+              @keydown.enter.prevent="commitPdfPageJump"
+              @blur="commitPdfPageJump"
+            />
+            <span class="pdf-page-total">/ {{ pdfPageCount }}</span>
+          </div>
+          <button
+            v-if="!isMobile"
+            type="button"
+            class="pdf-spread-btn"
+            :class="{ active: pdfSpread }"
+            :aria-pressed="pdfSpread"
+            title="切换单页 / 双页摊开"
+            @click="togglePdfSpread"
+          >
+            {{ pdfSpread ? '双页' : '单页' }}
+          </button>
+          <button data-icon-only type="button" class="icon-btn" aria-label="缩小 PDF" :disabled="pdfZoomRatio <= .6" @click="setPdfZoom(-1)"><el-icon><Minus /></el-icon></button>
+          <button type="button" class="pdf-fit-btn" aria-label="PDF 适宽" title="恢复整页适宽" @click="fitPdf">{{ Math.round(pdfZoomRatio * 100) }}%</button>
+          <button data-icon-only type="button" class="icon-btn" aria-label="放大 PDF" :disabled="pdfZoomRatio >= 4" @click="setPdfZoom(1)"><el-icon><Plus /></el-icon></button>
+        </div>
+
+        <div v-if="!isMobile && fileKind === 'md' && displayedFile" ref="typoWrapRef" class="typo-popover-wrap">
+          <button
+            type="button"
+            class="reader-aa-btn"
+            :class="{ active: typoOpen }"
+            :aria-expanded="typoOpen"
+            aria-label="排版设置"
+            title="排版设置 (Aa)"
+            @click.stop="typoOpen = !typoOpen"
+          >Aa</button>
+          <div v-if="typoOpen" class="typo-popover" role="dialog" aria-label="排版设置" @click.stop>
+            <div class="typo-panel glass-surface" data-glass="panel">
+              <div class="typo-row">
+                <span>字号</span>
+                <div class="typo-seg">
+                  <button type="button" :disabled="typo.fontSize <= 14" @click="setTypo('fontSize', Math.max(14, typo.fontSize - 1))">A-</button>
+                  <strong>{{ typo.fontSize }}px</strong>
+                  <button type="button" :disabled="typo.fontSize >= 22" @click="setTypo('fontSize', Math.min(22, typo.fontSize + 1))">A+</button>
+                </div>
+              </div>
+              <div class="typo-row">
+                <span>行距</span>
+                <div class="typo-seg">
+                  <button type="button" :class="{ active: typo.lineHeight === 1.6 }" @click="setTypo('lineHeight', 1.6)">紧凑</button>
+                  <button type="button" :class="{ active: typo.lineHeight === 1.78 }" @click="setTypo('lineHeight', 1.78)">舒适</button>
+                  <button type="button" :class="{ active: typo.lineHeight === 1.96 }" @click="setTypo('lineHeight', 1.96)">宽松</button>
+                </div>
+              </div>
+              <div class="typo-row">
+                <span>版心</span>
+                <div class="typo-seg">
+                  <button type="button" :class="{ active: typo.measure === 720 }" @click="setTypo('measure', 720)">窄</button>
+                  <button type="button" :class="{ active: typo.measure === 840 }" @click="setTypo('measure', 840)">标准</button>
+                  <button type="button" :class="{ active: typo.measure === 980 }" @click="setTypo('measure', 980)">宽</button>
+                </div>
+              </div>
+              <div class="typo-row">
+                <span>字体</span>
+                <div class="typo-seg">
+                  <button type="button" :class="{ active: typo.serif === false }" @click="setTypo('serif', false)">无衬线</button>
+                  <button type="button" :class="{ active: typo.serif === true }" @click="setTypo('serif', true)">衬线</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <button
+          v-if="!isMobile"
+          data-icon-only
+          type="button"
+          class="ui-icon-action reader-pane-toggle"
+          :class="{ active: showRightPane }"
+          :aria-pressed="showRightPane"
+          aria-label="切换目录大纲"
+          title="切换目录栏 (])"
+          @click="showRightPane = !showRightPane"
+        >
+          <el-icon><Menu /></el-icon>
+        </button>
+
+        <el-button data-icon-only class="icon-btn reader-fullscreen-btn" :class="{ active: isImmersive }" :title="isImmersive ? '退出沉浸阅读 (Esc)' : '沉浸阅读 (F)'" @click="toggleFullscreen">
+          <el-icon><FullScreen /></el-icon>
+        </el-button>
+        <button v-if="!isMobile" data-icon-only type="button" class="ui-icon-action reader-bookmarks-trigger" aria-label="本书书签" title="本书书签" :disabled="!currentShelfBookId" @click="openBookmarks()"><el-icon><CollectionTag /></el-icon></button>
+      </template>
     </div>
 
     <MobilePageAction
@@ -142,7 +252,7 @@
     <Transition name="reader-view" @before-leave="freezeCollectionLeave" @before-enter="resetCollectionEnter">
     <div v-show="viewMode === 'read'" ref="readerBodyRef" class="reader-body">
       <!-- Left: file tree -->
-      <aside class="pane pane-left" data-glass="structural">
+      <aside v-show="showLeftPane && !isDesktopImmersive" class="pane pane-left" data-glass="structural">
         <div class="pane-title-bar">
           <span class="pane-title-text">文件</span>
           <button data-icon-only v-if="tree.length" class="pane-title-btn" title="刷新目录" @click="refreshTree">
@@ -160,6 +270,7 @@
         ref="contentRef"
         class="pane pane-center"
         data-glass="card"
+        :style="markdownTypoStyle"
         @scroll="onContentScroll"
         @pointerdown="rememberBookmarkPoint"
         @touchmove.passive="revealMobileToolbar"
@@ -179,6 +290,7 @@
             ref="pdfViewerRef"
             :key="displayedFile"
             :src="displayedFile"
+            :spread="pdfSpread && !isMobile"
             @outline="onPdfOutline"
             @pagechange="onPdfPageChange"
             @pagecount="onPdfPageCount"
@@ -189,6 +301,7 @@
             v-else-if="renderedHtml"
             :key="displayedFile"
             class="markdown-body"
+            :class="{ 'is-serif': typo.serif }"
             v-html="renderedHtml"
           ></article>
           <div v-else key="empty" class="center-state">
@@ -204,7 +317,7 @@
       </main>
 
       <!-- Right: TOC -->
-      <aside class="pane pane-right" data-glass="structural">
+      <aside v-show="showRightPane && !isDesktopImmersive" class="pane pane-right" data-glass="structural">
         <div class="pane-title">目录</div>
         <div class="pane-scroll">
           <div v-if="!toc.length" class="pane-hint">无目录</div>
@@ -231,10 +344,10 @@
         aria-label="选中文本操作"
         @mousedown.prevent
       >
-        <button type="button" @click="useSelection('ask')">问这本书</button>
+        <button type="button" @click="useSelection('ask')">问工作台</button>
         <button type="button" @click="useSelection('explain')">解释</button>
+        <button type="button" @click="useSelection('memo')">摘录到时光机</button>
         <button type="button" @click="useSelection('candidate')">加入知识</button>
-        <button type="button" @click="useSelection('research')">在 dsh 中研究</button>
         <button type="button" @click="openBookmarks()">书签</button>
       </div>
     </transition>
@@ -403,6 +516,8 @@ import { useModalEnvironment } from '@/composables/useModalEnvironment'
 import { canFocusDocument } from '@/utils/modalFocusPolicy'
 import { searchReaderFiles } from '@/utils/readerFileSearch'
 import { listBookKnowledgeBases, proposeReaderSelection } from '@/api/knowledge'
+import { createMemo } from '@/api'
+import { isHiddenOrTempReaderFile, naturalCompareNames } from '@/utils/bookWheelModel'
 import { resolveReaderSource } from '@/utils/readerSourceLink'
 import ReaderBookmarkMarkers from '@/components/reader/ReaderBookmarkMarkers.vue'
 import { captureBookmarkLocation,bookmarkTarget,type ReaderBookmark,type BookmarkDraft } from '@/utils/readerBookmarks'
@@ -496,15 +611,27 @@ async function currentKnowledgeBaseId() {
   return card.knowledge_base.id
 }
 
-async function useSelection(action: 'ask' | 'explain' | 'candidate' | 'research') {
+async function useSelection(action: 'ask' | 'explain' | 'candidate' | 'research' | 'memo') {
   const text = selectionMenu.value.text
   selectionMenu.value.visible = false
   if (!text) return
+  if (action === 'memo') {
+    try {
+      const sourceTitle = currentBookTitle.value || mobileDocumentLabel.value
+      const excerpt = `> ${text.replace(/\n+/g, '\n> ')}\n\n—— 摘自《${sourceTitle}》 · ${mobileDocumentLabel.value}`
+      await createMemo(excerpt, undefined, ['摘录'])
+      ElMessage.success('已摘录到时光机')
+      window.dispatchEvent(new CustomEvent('skerry-memo-created'))
+    } catch {
+      ElMessage.error('摘录保存失败，请检查本地服务')
+    }
+    return
+  }
   try {
     const base = await currentKnowledgeBaseId()
     if (action === 'ask' || action === 'explain' || action === 'research') {
       await navigator.clipboard.writeText(`知识库 ${base}\n来源 ${currentSourcePath()}\n\n${text}`)
-      ElMessage.success('原文和知识库信息已复制。在原生工作台中粘贴并输入需求。')
+      ElMessage.success('原文和知识库信息已复制，可在工作台直接粘贴提问。')
       await router.push({ path: '/knowledge/agent', query: { base } })
       return
     }
@@ -515,7 +642,7 @@ async function useSelection(action: 'ask' | 'explain' | 'candidate' | 'research'
     })
     if (response.status !== 'success' || !response.result) throw new Error(response.error?.message || 'Wiki 摘录草稿保存失败')
     ElMessage.success('已保存为 Wiki 摘录草稿')
-    await router.push({ path: '/knowledge/wiki', query: { base, page: response.result.page.id } })
+    await router.push({ path: `/knowledge/wiki/${base}`, query: { page: response.result.page.id } })
   } catch (selectionError) {
     ElMessage.error((selectionError as Error).message)
   }
@@ -564,8 +691,73 @@ function initialViewMode(): ReaderView {
 }
 
 const viewMode = ref<ReaderView>(initialViewMode())
+watch(viewMode, mode => appStore.setReaderReadingActive(mode === 'read'), { immediate: true })
 const shelfQuery = ref('')
 const bookshelfRef = ref<InstanceType<typeof BookshelfView> | null>(null)
+
+// Desktop pane collapse & typography workshop
+const showLeftPane = ref(true)
+const showRightPane = ref(true)
+const typoOpen = ref(false)
+const typoWrapRef = ref<HTMLElement | null>(null)
+function onDocumentClickForTypo(e: MouseEvent) {
+  if (!typoOpen.value) return
+  if (typoWrapRef.value && typoWrapRef.value.contains(e.target as Node)) return
+  typoOpen.value = false
+}
+const TYPO_STORAGE_KEY = 'skerry-reader-typo'
+const typo = ref<{ fontSize: number; lineHeight: number; measure: number; serif: boolean }>((() => {
+  try {
+    const raw = localStorage.getItem(TYPO_STORAGE_KEY)
+    if (raw) return { fontSize: 16, lineHeight: 1.78, measure: 840, serif: false, ...JSON.parse(raw) }
+  } catch {}
+  return { fontSize: 16, lineHeight: 1.78, measure: 840, serif: false }
+})())
+function setTypo<K extends keyof typeof typo.value>(key: K, val: (typeof typo.value)[K]) {
+  typo.value = { ...typo.value, [key]: val }
+  try { localStorage.setItem(TYPO_STORAGE_KEY, JSON.stringify(typo.value)) } catch {}
+}
+const markdownTypoStyle = computed(() => ({
+  '--md-font-size': `${typo.value.fontSize}px`,
+  '--md-line-height': String(typo.value.lineHeight),
+  '--md-measure': `${typo.value.measure}px`,
+}))
+const currentBookTitle = computed(() => {
+  const found = shelf.books.value.find(b => b.id === currentShelfBookId.value)
+  return found?.name || (rootPath.value ? localPathName(rootPath.value) : '')
+})
+
+// PDF double-page spread + page jump
+const PDF_SPREAD_KEY = 'skerry-reader-pdf-spread'
+const pdfSpread = ref(typeof localStorage !== 'undefined' && localStorage.getItem(PDF_SPREAD_KEY) === '1')
+function togglePdfSpread() {
+  pdfSpread.value = !pdfSpread.value
+  try { localStorage.setItem(PDF_SPREAD_KEY, pdfSpread.value ? '1' : '0') } catch {}
+}
+const pdfPageDraft = ref('1')
+function commitPdfPageJump() {
+  const num = Number.parseInt(pdfPageDraft.value.trim(), 10)
+  if (!Number.isFinite(num) || pdfPageCount.value <= 0) {
+    pdfPageDraft.value = String(pdfCurrentPage.value || 1)
+    return
+  }
+  const clamped = clampPdfPage(num, pdfPageCount.value)
+  pdfPageDraft.value = String(clamped)
+  if (clamped !== pdfCurrentPage.value) {
+    holdHeaderForJump()
+    pdfViewerRef.value?.scrollToPage(clamped)
+  }
+}
+
+function sortAndFilterTree(entries: DirEntry[]): DirEntry[] {
+  return entries
+    .filter(e => !isHiddenOrTempReaderFile(e.name))
+    .map(e => (e.is_dir && e.children ? { ...e, children: sortAndFilterTree(e.children) } : e))
+    .sort((a, b) => {
+      if (a.is_dir !== b.is_dir) return a.is_dir ? -1 : 1
+      return naturalCompareNames(a.name, b.name)
+    })
+}
 
 function changeView(mode: ReaderView, recordOpen = true) {
   // Leaving the reading view flushes any debounced progress first (FR-16).
@@ -579,6 +771,7 @@ function changeView(mode: ReaderView, recordOpen = true) {
   void router.replace({ query: { ...route.query, view: mode } })
   // Entering the shelf from an immersive/fullscreen reading session restores the shell.
   if (mode === 'shelf') {
+    if (isDesktopImmersive.value) setDesktopImmersive(false)
     if (isFullscreen.value && document.fullscreenElement) void document.exitFullscreen()
     leaveMobileImmersive()
     // The shelf scrolls in its own container and never drives handleScroll, so
@@ -601,10 +794,13 @@ async function openBook(book: ReaderBook) {
   changeView('read', false)
   const state = shelf.getFileProgressState(book.id)
   if (book.kind === 'pdf' || book.kind === 'epub') {
+    // Standalone PDF/EPUB books do not need the host Downloads directory tree eating screen width.
+    if (!isMobile.value) showLeftPane.value = false
     await openPath(parentPath(book.path))
     await onSelectFile(book.path)
     return
   }
+  if (!isMobile.value) showLeftPane.value = true
   await openPath(book.path)
   const lastFile = state?.lastFile
   const fp = lastFile ? state?.byFile[lastFile] : undefined
@@ -745,10 +941,22 @@ function syncTitleLens(article?: HTMLElement) {
 }
 watch(isFullscreen, () => syncTitleLens(), { flush: 'post' })
 const isMobileImmersive = ref(false)
-const isImmersive = computed(() => isFullscreen.value || isMobileImmersive.value)
-// Hide the mobile toolbar grip while immersed/fullscreen (the header + toolbar
-// are display:none in those modes, so the grip would float pointlessly).
+const isDesktopImmersive = ref(false)
+const isImmersive = computed(() => isFullscreen.value || isDesktopImmersive.value || isMobileImmersive.value)
 watch(isImmersive, (v) => appStore.setImmersive(v), { immediate: true })
+
+function setDesktopImmersive(active: boolean) {
+  isDesktopImmersive.value = active
+  appStore.setDesktopImmersive(active)
+  if (active) {
+    document.addEventListener('mousemove', onFsActivity)
+    onFsActivity()
+  } else {
+    document.removeEventListener('mousemove', onFsActivity)
+    showFsUI.value = true
+    if (fsUiTimer) { clearTimeout(fsUiTimer); fsUiTimer = null }
+  }
+}
 const isFsTransitioning = ref(false)
 interface RectSnapshot { left: number; top: number; width: number; height: number }
 let pendingFullscreenRect: RectSnapshot | null = null
@@ -840,7 +1048,24 @@ function leaveMobileImmersive() {
 }
 
 function onReaderKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && isMobileImmersive.value) leaveMobileImmersive()
+  const target = event.target as HTMLElement | null
+  const inField = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+  if (event.key === 'Escape') {
+    if (typoOpen.value) { typoOpen.value = false; return }
+    if (isMobileImmersive.value) { leaveMobileImmersive(); return }
+    if (isDesktopImmersive.value) { setDesktopImmersive(false); return }
+  }
+  if (inField || viewMode.value !== 'read' || isMobile.value || event.metaKey || event.ctrlKey || event.altKey) return
+  if (event.key === '[') {
+    event.preventDefault()
+    showLeftPane.value = !showLeftPane.value
+  } else if (event.key === ']') {
+    event.preventDefault()
+    showRightPane.value = !showRightPane.value
+  } else if (event.key.toLowerCase() === 'f') {
+    event.preventDefault()
+    void toggleFullscreen()
+  }
 }
 
 async function toggleFullscreen() {
@@ -858,18 +1083,12 @@ async function toggleFullscreen() {
     return
   }
 
-  // Capture the live presentation rect, so a rapid reverse starts from what is
-  // currently on screen instead of snapping to the previous logical target.
-  pendingFullscreenRect = snapshotReaderBody()
-  cancelFullscreenAnimation()
-  try {
-    if (document.fullscreenElement === el) await document.exitFullscreen()
-    else await el.requestFullscreen()
-  } catch (e) {
-    pendingFullscreenRect = null
-    console.warn('切换全屏失败:', e)
-    ElMessage.warning('当前浏览器不支持全屏')
+  // Desktop immersion hides global sidebar, file tree, outline & topbar cleanly
+  // inside the browser viewport without hijacking OS Spaces or failing in restricted contexts.
+  if (document.fullscreenElement === el) {
+    try { await document.exitFullscreen() } catch {}
   }
+  setDesktopImmersive(!isDesktopImmersive.value)
 }
 function onFullscreenChange() {
   const wasFullscreen = isFullscreen.value
@@ -1040,7 +1259,7 @@ async function refreshTree() {
   try {
     const res = await listLocalDir(rootPath.value)
     if (res.status === 'success' && res.result) {
-      tree.value = res.result.entries
+      tree.value = sortAndFilterTree(res.result.entries)
       showRefreshFeedback('success')
     } else {
       showRefreshFeedback('error')
@@ -1065,7 +1284,7 @@ async function openPath(rawPath: string) {
       ElMessage.error(error.value)
       return
     }
-    tree.value = res.result.entries
+    tree.value = sortAndFilterTree(res.result.entries)
     rootPath.value = res.result.root
     renderedHtml.value = ''
     displayedFile.value = ''
@@ -1225,6 +1444,7 @@ function onContentAfterLeave(el: Element) {
 function onPdfPageChange(page: number, source: string) {
   if (source !== displayedFile.value) return
   pdfCurrentPage.value = page
+  pdfPageDraft.value = String(page)
   if (pendingBookmarkJump) return
   // Skip capturing during a restore jump — pdf.js fires intermediate page
   // events as it renders toward the target page; the restore owns the position.
@@ -1429,6 +1649,7 @@ onMounted(async () => {
   if (route.query.view !== viewMode.value) void router.replace({ query: { ...route.query, view: viewMode.value } })
   document.addEventListener('fullscreenchange', onFullscreenChange)
   document.addEventListener('keydown', onReaderKeydown)
+  document.addEventListener('click', onDocumentClickForTypo)
   // Flush pending md progress when the app is backgrounded or the tab is
   // closing — on mobile, route-leave (onBeforeUnmount) doesn't fire on tab
   // close / app switch, and pagehide clears the debounce timer. localStorage
@@ -1462,12 +1683,15 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   titleLensCleanup?.()
   leaveMobileImmersive()
+  setDesktopImmersive(false)
+  appStore.setReaderReadingActive(false)
   flushProgressNow() // route-leave flush point (FR-16)
   stopRestoreCorrection()
   cancelPendingFileSelection()
   cleanupMarkdown()
   document.removeEventListener('fullscreenchange', onFullscreenChange)
   document.removeEventListener('keydown', onReaderKeydown)
+  document.removeEventListener('click', onDocumentClickForTypo)
   document.removeEventListener('visibilitychange', onVisibilityHidden)
   window.removeEventListener('pagehide', onPageHide)
   window.removeEventListener('online', retryReadingSync)
@@ -1576,6 +1800,154 @@ onBeforeUnmount(()=>{bookmarkRequest++;stopBookmarkHold()})
   height: calc(100vh - 64px);
   height: calc(100dvh - 64px);
   gap: 10px;
+}
+.reader-page.is-desktop-immersive {
+  height: 100vh;
+  height: 100dvh;
+  padding: 0;
+  gap: 0;
+  background: var(--bg-base);
+}
+.reader-page.is-desktop-immersive .page-header,
+.reader-page.is-desktop-immersive .reader-topbar {
+  display: none !important;
+}
+.reader-page.is-desktop-immersive .pane-center {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.reader-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 120px;
+  padding: 0 4px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.reader-breadcrumb .bc-book {
+  font-weight: 640;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reader-breadcrumb .bc-sep { color: var(--text-faint); flex: none; }
+.reader-breadcrumb .bc-file {
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.typo-popover-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+.typo-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 80;
+  width: 280px;
+}
+.typo-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  box-shadow: var(--shadow-lg), var(--inset-highlight);
+}
+.reader-aa-btn {
+  height: 36px;
+  padding: 0 11px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--glass-control-fill);
+  color: var(--text-primary);
+  font-family: Georgia, serif;
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+.reader-aa-btn:hover,
+.reader-aa-btn.active {
+  background: var(--accent-light);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+.pdf-page-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 8px;
+  margin-right: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-subtle);
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.pdf-page-input {
+  width: 38px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: 620;
+  text-align: right;
+}
+.pdf-spread-btn {
+  height: 34px;
+  padding: 0 10px;
+  margin-right: 2px;
+  border-radius: 10px !important;
+  border: 1px solid var(--border-subtle) !important;
+  background: var(--surface-subtle) !important;
+  color: var(--text-secondary) !important;
+  font-size: 12px;
+  font-weight: 560;
+}
+.pdf-spread-btn.active {
+  background: var(--accent-light) !important;
+  border-color: var(--accent-border) !important;
+  color: var(--accent) !important;
+}
+/* .typo-panel styled above beside .typo-popover */
+.typo-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--text-secondary); }
+.typo-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+}
+.typo-seg strong { min-width: 42px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+.typo-seg button {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 560;
+  cursor: pointer;
+}
+.typo-seg button.active {
+  background: var(--glass-selection-fill);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-xs);
 }
 /* Tighter page-header spacing — the Reader is a tool page, not a content page. */
 .reader-page .page-header { margin-bottom: 6px; }
@@ -1758,6 +2130,8 @@ onBeforeUnmount(()=>{bookmarkRequest++;stopBookmarkHold()})
   -webkit-backdrop-filter: var(--glass-content-filter);
 }
 .reader-topbar {
+  position: relative;
+  z-index: 20;
   display: flex;
   gap: 10px;
   align-items: center;
@@ -1829,7 +2203,8 @@ onBeforeUnmount(()=>{bookmarkRequest++;stopBookmarkHold()})
 .reader-search-field button:active { transform: scale(0.9); }
 .shelf-search { flex: 1; min-width: 170px; }
 .path-trigger {
-  flex: 1;
+  flex: 0 1 196px;
+  min-width: 132px;
   cursor: pointer; text-align: left;
 }
 .pt-path, .pt-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1950,8 +2325,8 @@ onBeforeUnmount(()=>{bookmarkRequest++;stopBookmarkHold()})
 .pane-scroll { flex: 1; overflow-y: auto; padding: 8px 0; }
 .pane-hint { padding: 24px 16px; font-size: 12px; color: var(--text-faint); text-align: center; line-height: 1.6; }
 
-.pane-left { width: 250px; flex-shrink: 0; }
-.pane-right { width: 210px; flex-shrink: 0; }
+.pane-left { width: 224px; flex-shrink: 0; }
+.pane-right { width: 196px; flex-shrink: 0; }
 .pane-center {
   flex: 1; min-width: 0; overflow-y: auto;
   padding: 0; /* .markdown-body has its own padding */
@@ -2246,14 +2621,17 @@ onBeforeUnmount(()=>{bookmarkRequest++;stopBookmarkHold()})
 .markdown-body {
   width: 100%;
   min-width: 0;
-  max-width: 860px;
+  max-width: var(--md-measure, 840px);
   margin: 0 auto;
-  padding: 12px 20px 120px;
+  padding: 24px 36px 140px;
   color: var(--text-secondary);
-  font-size: 15px;
-  line-height: 1.8;
+  font-size: var(--md-font-size, 16px);
+  line-height: var(--md-line-height, 1.78);
   overflow-wrap: anywhere;
   word-break: normal;
+}
+.markdown-body.is-serif {
+  font-family: 'Songti SC', 'Noto Serif SC', 'Source Han Serif SC', Georgia, serif;
 }
 .markdown-body > * { max-width: 100%; }
 .markdown-body > *:first-child { margin-top: 0; }

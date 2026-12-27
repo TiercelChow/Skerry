@@ -34,7 +34,7 @@ test('main content cards use luminous satin liquid glass while all page headers 
 
 test('each product page explicitly marks its principal content surfaces', async () => {
   for (const [file, classes] of [
-    ['views/Home.vue', ['attention-tile glass-surface', 'home-system glass-surface']],
+    ['views/Home.vue', ['now-focus glass-surface', 'home-system glass-surface']],
     ['components/home/HomePanel.vue', ['home-panel glass-surface']],
     ['views/Reader.vue', ['pane pane-center']],
     ['views/Timeline.vue', ['memo-card-body glass-surface']],

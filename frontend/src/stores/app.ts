@@ -20,6 +20,10 @@ export const useAppStore = defineStore('app', () => {
   const pinScrollTop = ref(0)
   // Reader immersive/fullscreen hides the grip even when scrolled.
   const immersiveHidden = ref(false)
+  // Desktop Command Palette (Cmd/Ctrl + K) and backdrop layering state.
+  const commandPaletteOpen = ref(false)
+  const readerReadingActive = ref(false)
+  const desktopImmersive = ref(false)
   // Brief grace window after a pin during which the layout shift from the
   // toolbar re-expanding is absorbed (see toolbarCollapsePolicy).
   const pinGraceUntil = ref(0)
@@ -102,6 +106,26 @@ export const useAppStore = defineStore('app', () => {
     immersiveHidden.value = v
   }
 
+  function openCommandPalette() {
+    commandPaletteOpen.value = true
+  }
+
+  function closeCommandPalette() {
+    commandPaletteOpen.value = false
+  }
+
+  function toggleCommandPalette() {
+    commandPaletteOpen.value = !commandPaletteOpen.value
+  }
+
+  function setReaderReadingActive(active: boolean) {
+    readerReadingActive.value = active
+  }
+
+  function setDesktopImmersive(active: boolean) {
+    desktopImmersive.value = active
+  }
+
   // Apply theme to <html> element and persist
   watch(theme, (t) => {
     document.documentElement.setAttribute('data-theme', t)
@@ -126,6 +150,9 @@ export const useAppStore = defineStore('app', () => {
     toolbarPinned,
     pinScrollTop,
     immersiveHidden,
+    commandPaletteOpen,
+    readerReadingActive,
+    desktopImmersive,
     toggleSidebar,
     setSidebarCollapsed,
     toggleTheme,
@@ -134,6 +161,11 @@ export const useAppStore = defineStore('app', () => {
     togglePin,
     rebasePinScrollTop,
     setImmersive,
+    openCommandPalette,
+    closeCommandPalette,
+    toggleCommandPalette,
+    setReaderReadingActive,
+    setDesktopImmersive,
     fetchHealth,
   }
 })

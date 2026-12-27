@@ -44,7 +44,6 @@ test('phone dashboard neither displays code repository stats nor requests their 
 
 test('phone appearance is a floating action while refresh and desktop controls stay out of the phone header', async () => {
   const home = await source('views/Home.vue')
-  assert.match(home, /class="home-theme-action(?: [^"]*)?"/)
   assert.match(home, /<div v-if="!isMobile" class="header-actions">[\s\S]*?aria-label="刷新工作台"[\s\S]*?<\/div>/)
   assert.match(home, /<MobilePageAction\s+v-if="isMobile"\s+:icon="themeIcon"\s+:label="`切换主题，当前\$\{themeName\}`"\s+@click="appStore.toggleTheme\(\)"/)
   assert.doesNotMatch(home, /\.home-page \.header-actions \.home-theme-action/)

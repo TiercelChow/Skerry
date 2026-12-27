@@ -96,7 +96,6 @@
           </div>
           <div class="panel-heading-actions">
             <button data-icon-only data-direction-button v-if="detail" type="button" aria-label="收起任务列表" title="收起任务列表" @click="listCollapsed = true"><el-icon class="ui-chevron" aria-hidden="true"><ArrowLeft /></el-icon></button>
-            <button data-icon-only type="button" aria-label="新建任务" @click="openCreate()"><el-icon class="ui-action-icon" aria-hidden="true"><Plus /></el-icon></button>
           </div>
         </div>
         <div class="focus-filters" data-glass="inset" aria-label="快速筛选当前列表">
@@ -243,6 +242,20 @@
               @edit="openEdit"
               @reorder="quickMove"
             />
+            <form
+              v-if="!isPhone && !isTaskClosed(detail.root)"
+              class="inline-subtask-form"
+              @submit.prevent="submitInlineSubtask"
+            >
+              <el-icon class="inline-subtask-icon"><Plus /></el-icon>
+              <input
+                v-model="inlineSubtaskTitle"
+                type="text"
+                class="inline-subtask-input"
+                placeholder="输入子任务标题，回车快速添加…"
+                :disabled="inlineSubtaskSaving"
+              />
+            </form>
             </div>
           </section>
           </Transition>
@@ -1109,13 +1122,41 @@ onUnmounted(() => {
   window.clearTimeout(filterTimer)
 })
 
+const inlineSubtaskTitle = ref('')
+const inlineSubtaskSaving = ref(false)
+async function submitInlineSubtask() {
+  const title = inlineSubtaskTitle.value.trim()
+  if (!title || !detail.value || inlineSubtaskSaving.value) return
+  inlineSubtaskSaving.value = true
+  try {
+    await store.addSubtask(detail.value.root.id, {
+      title,
+      start_date: detail.value.root.start_date || today,
+      end_date: detail.value.root.end_date || today,
+      importance: 'normal',
+    })
+    inlineSubtaskTitle.value = ''
+    await refreshCurrent()
+    ElMessage.success('已添加子任务')
+  } catch { /* shown by store */ }
+  finally {
+    inlineSubtaskSaving.value = false
+  }
+}
+
 onMounted(async () => {
   if (typeof route.query.task !== 'string') store.clearSelection()
   await store.loadTasks(taskFilters()).catch(() => [])
   if (viewMode.value === 'calendar') await loadCalendar()
+  if (route.query.create === '1') {
+    openCreate()
+  }
   if (viewMode.value === 'tasks' && typeof route.query.task === 'string') {
     await openTask(route.query.task)
     if (typeof route.query.child === 'string' && detail.value?.tasks.some(node => node.id === route.query.child)) focusTask(route.query.child)
+  } else if (viewMode.value === 'tasks' && !isPhone.value && !store.selectedTaskId && visibleTasks.value.length > 0) {
+    // Desktop Master-Detail: immediately focus the top task instead of repeating the list in an empty state.
+    await openTask(visibleTasks.value[0].id)
   }
 })
 </script>
@@ -1148,6 +1189,32 @@ onMounted(async () => {
 .task-query-sheet .task-search { min-width: 0; height: 44px; }
 .task-query-sheet .query-sheet-actions { margin-top:20px; }
 .sheet-error { margin:0 20px 10px; padding:10px 12px; border-radius:12px; background:color-mix(in srgb,var(--danger) 10%,transparent); color:var(--danger); font-size:13px; line-height:1.6; overflow-wrap:anywhere; }
+.inline-subtask-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px dashed var(--border-subtle);
+  background: var(--surface-subtle);
+  transition: border-color var(--motion-fast) ease, background-color var(--motion-fast) ease;
+}
+.inline-subtask-form:focus-within {
+  border-style: solid;
+  border-color: var(--accent-border);
+  background: var(--surface-card);
+}
+.inline-subtask-icon { font-size: 14px; color: var(--text-faint); flex: none; }
+.inline-subtask-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+}
 .description-toggle { display:flex; align-items:center; gap:6px; min-height:44px; padding:0; border:0; background:transparent; color:var(--text-muted); font:inherit; font-size:13px; cursor:pointer; }
 .importance-segment { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; }
 .importance-segment button { min-height:44px; padding:6px 4px; border:0; border-radius:12px; background:var(--bg-hover); color:var(--text-muted); font:inherit; font-size:14px; cursor:pointer; }

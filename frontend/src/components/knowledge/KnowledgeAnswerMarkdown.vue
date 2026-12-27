@@ -143,8 +143,9 @@ onBeforeUnmount(() => window.clearTimeout(renderTimer))
 .knowledge-answer-markdown :deep(pre) { max-width: 100%; overflow-x: auto; padding: 12px; border: 1px solid var(--border-faint); border-radius: 12px; background: color-mix(in srgb, var(--bg-base) 72%, transparent); }
 .knowledge-answer-markdown :deep(pre code) { padding: 0; background: transparent; }
 .knowledge-answer-markdown :deep(.table-scroll),
-.knowledge-answer-markdown :deep(.katex-display) { max-width: 100%; overflow-x: auto; }
-.knowledge-answer-markdown :deep(table) { min-width: max-content; border-collapse: collapse; }
+.knowledge-answer-markdown :deep(.katex-display) { width: 100%; max-width: 100%; overflow-x: auto; }
+.knowledge-answer-markdown :deep(table) { width: max-content; min-width: 100%; border-collapse: collapse; }
+.knowledge-answer-markdown :deep(> table) { display: block; max-width: 100%; overflow-x: auto; }
 .knowledge-answer-markdown :deep(th), .knowledge-answer-markdown :deep(td) { padding: 7px 10px; border: 1px solid var(--border-faint); }
 .knowledge-answer-markdown :deep(a) { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }
 .knowledge-answer-markdown :deep(.answer-citation) { display: inline-flex; align-items: center; margin: 0 2px; padding: 1px 5px; border: 0; border-radius: 6px; background: var(--accent-light); color: var(--accent); font: inherit; font-size: 11px; font-weight: 720; line-height: 1.5; vertical-align: .08em; cursor: pointer; }

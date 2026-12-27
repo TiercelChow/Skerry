@@ -9,6 +9,21 @@
       </div>
     </div>
 
+    <!-- Global Command Palette Trigger (⌘K) -->
+    <button
+      class="cmd-trigger"
+      type="button"
+      aria-label="全局搜索与指令 (⌘K)"
+      :title="isCollapsed ? '全局搜索 (⌘K)' : undefined"
+      @click="appStore.openCommandPalette()"
+    >
+      <el-icon :size="16" class="nav-icon"><Search /></el-icon>
+      <span class="cmd-trigger-copy" :aria-hidden="isCollapsed ? true : undefined">
+        <span class="nav-label">快速搜索</span>
+        <kbd class="cmd-kbd">{{ isMac ? '⌘K' : 'Ctrl K' }}</kbd>
+      </span>
+    </button>
+
     <!-- Navigation -->
     <nav id="app-navigation" ref="navListRef" class="nav-list" aria-label="主导航">
       <span
@@ -67,6 +82,7 @@ import {
   Setting,
   Expand,
   Fold,
+  Search,
   Sunny,
   Moon,
   View,
@@ -75,6 +91,7 @@ import {
 const route = useRoute()
 const appStore = useAppStore()
 const isCollapsed = computed(() => appStore.sidebarCollapsed)
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent)
 const themeName = computed(() => ({ light: '浅色', dark: '深色', 'eye-care': '护眼' }[appStore.theme]))
 const themeIcon = computed(() => ({ light: Sunny, dark: Moon, 'eye-care': View }[appStore.theme]))
 const navListRef = ref<HTMLElement | null>(null)
@@ -132,6 +149,7 @@ const navGroups = [
 ]
 
 function isActive(path: string) {
+  if (path === '/knowledge' && route.path.startsWith('/knowledge/wiki')) return true
   return route.path === path
 }
 </script>
@@ -195,6 +213,52 @@ function isActive(path: string) {
   line-height: 1.28;
   color: var(--text-faint);
   letter-spacing: 0.01em;
+}
+
+/* ── Command Palette Trigger ── */
+.cmd-trigger {
+  display: grid;
+  grid-template-columns: var(--sidebar-icon-track) minmax(0, 1fr);
+  align-items: center;
+  min-height: 36px;
+  width: 100%;
+  padding: 5px 0;
+  margin-bottom: 10px;
+  border: 1px solid var(--border-faint);
+  border-radius: 11px;
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color var(--motion-fast) var(--ease-emphasized),
+              border-color var(--motion-fast) var(--ease-emphasized),
+              color var(--motion-fast) var(--ease-emphasized);
+}
+.cmd-trigger:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+.cmd-trigger-copy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  padding-inline-end: 8px;
+}
+.cmd-kbd {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--glass-control-fill);
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.4;
 }
 
 /* ── Navigation ── */
@@ -336,15 +400,18 @@ function isActive(path: string) {
 /* Keep grid participants mounted: label fading never re-centers the icons. */
 @media (min-width: 769px) {
   .sidebar.collapsed .nav-group-label { height: 0; padding-block: 0; }
-  .sidebar.collapsed .nav-group + .nav-group { margin-top: 4px; }
-  .logo-brand, .logo-name, .nav-label, .nav-group-label {
+  .sidebar.collapsed .nav-group + .nav-group { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--border-faint); }
+  .sidebar.collapsed .cmd-trigger { border-color: transparent; background: transparent; }
+  .sidebar.collapsed .cmd-trigger:hover { background: var(--bg-hover); }
+  .logo-brand, .logo-name, .nav-label, .nav-group-label, .cmd-trigger-copy {
     transition: opacity var(--motion-fast) var(--ease-emphasized),
                 visibility 0s;
   }
   .sidebar.collapsed .logo-brand,
   .sidebar.collapsed .logo-name,
   .sidebar.collapsed .nav-label,
-  .sidebar.collapsed .nav-group-label {
+  .sidebar.collapsed .nav-group-label,
+  .sidebar.collapsed .cmd-trigger-copy {
     opacity: 0;
     visibility: hidden;
     pointer-events: none;

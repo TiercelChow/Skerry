@@ -17,9 +17,10 @@ const router = createRouter({
       meta: { title: '书籍知识库' },
     },
     {
-      path: '/knowledge/wiki',
+      path: '/knowledge/wiki/:baseId?',
       name: 'KnowledgeWiki',
-      redirect: to => ({ path: '/knowledge', query: { ...to.query, panel: 'wiki' } }),
+      component: () => import('@/views/knowledge/WikiTopicsPage.vue'),
+      meta: { title: '主题 Wiki' },
     },
     {
       path: '/knowledge/wiki/topics',

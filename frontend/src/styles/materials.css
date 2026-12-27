@@ -25,47 +25,41 @@
   --glass-control-filter: none;
   --glass-scrim-filter: blur(8px) saturate(110%);
 
-  /* Curved-Glass Meniscus & Fresnel Specular Depth (top refraction + bottom internal bounce) */
+  /* Restrained Satin-Glass Edge Depth — crisp perimeter, zero broken corner slivers */
   --glass-inner-edge:
-    inset 0 1px 0.5px var(--glass-rim-light),
-    inset 0 8px 18px -10px var(--glass-meniscus-top),
-    inset 0 -1px 0.5px var(--glass-rim-bottom),
-    inset 0 -8px 16px -10px var(--glass-meniscus-bottom);
+    inset 0 1px 0 var(--glass-rim-light),
+    inset 0 -0.5px 0 var(--glass-rim-bottom);
   --glass-content-shadow:
     var(--glass-inner-edge),
-    0 0 0 0.5px var(--glass-outer-edge),
-    0 10px 30px -10px var(--glass-shadow),
-    0 2px 6px -1px var(--glass-contact-shadow);
+    0 0 0 1px var(--glass-outer-edge),
+    0 6px 22px -8px var(--glass-shadow),
+    0 1px 3px var(--glass-contact-shadow);
   --glass-floating-shadow:
     var(--glass-inner-edge),
-    0 0 0 0.5px var(--glass-outer-edge),
-    0 14px 36px -8px var(--glass-shadow),
-    0 3px 8px -1px var(--glass-contact-shadow);
+    0 0 0 1px var(--glass-outer-edge),
+    0 12px 32px -8px var(--glass-shadow),
+    0 2px 6px var(--glass-contact-shadow);
   --glass-panel-inner-edge:
-    inset 0 1px 0.5px var(--glass-rim-light),
-    inset 0 -1px 0.5px var(--glass-rim-bottom);
+    inset 0 1px 0 var(--glass-rim-light),
+    inset 0 -0.5px 0 var(--glass-rim-bottom);
   --glass-panel-shadow:
     var(--glass-panel-inner-edge),
-    0 0 0 0.5px var(--glass-outer-edge),
+    0 0 0 1px var(--glass-outer-edge),
     var(--shadow-lg);
   --glass-control-inner-edge: inset 0 1px 0 var(--glass-rim-light);
 
-  /* Perimeter-only specular whisper — center stays 100% crystal clear (NO milky wash!) */
+  /* Ultra-subtle top sheen — clean readability without milky or banded glaze */
   --glass-sheen: linear-gradient(
-    160deg,
+    180deg,
     var(--glass-glaze-top) 0%,
-    transparent 16%,
-    transparent 84%,
-    var(--glass-glaze-bottom) 100%
+    transparent 36%
   );
   --glass-panel-sheen: linear-gradient(
-    160deg,
+    180deg,
     var(--glass-glaze-top) 0%,
-    transparent 14%,
-    transparent 88%,
-    var(--glass-glaze-bottom) 100%
+    transparent 28%
   );
-  --glass-action-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, transparent 52%);
+  --glass-action-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.18) 0%, transparent 52%);
 
   /* Media overlay dark glass */
   --glass-media-fill: rgba(18, 22, 30, 0.68);
@@ -105,93 +99,93 @@
 
 :root,
 :root[data-theme="light"] {
-  --glass-solid: #f8faff;
-  --glass-content-fill: rgba(255, 255, 255, 0.34);
-  --glass-structural-fill: rgba(255, 255, 255, 0.28);
-  --glass-floating-fill: rgba(255, 255, 255, 0.26);
-  --glass-panel-fill: rgba(248, 250, 255, 0.78);
-  --glass-control-fill: rgba(255, 255, 255, 0.44);
-  --glass-selection-surface: rgba(255, 255, 255, 0.72);
-  --glass-scrim-fill: rgba(15, 23, 42, 0.26);
-  --glass-reader-toolbar-fill: color-mix(in srgb, var(--glass-solid) 80%, transparent);
+  --glass-solid: #ffffff;
+  --glass-content-fill: rgba(255, 255, 255, 0.82);
+  --glass-structural-fill: rgba(246, 247, 249, 0.86);
+  --glass-floating-fill: rgba(255, 255, 255, 0.84);
+  --glass-panel-fill: rgba(252, 253, 255, 0.92);
+  --glass-control-fill: rgba(255, 255, 255, 0.72);
+  --glass-selection-surface: rgba(255, 255, 255, 0.94);
+  --glass-scrim-fill: rgba(12, 14, 22, 0.25);
+  --glass-reader-toolbar-fill: color-mix(in srgb, var(--glass-solid) 88%, transparent);
   --glass-glaze-top: rgba(255, 255, 255, 0.28);
-  --glass-glaze-bottom: rgba(190, 220, 255, 0.16);
-  --glass-meniscus-top: rgba(255, 255, 255, 0.55);
-  --glass-meniscus-bottom: rgba(30, 58, 110, 0.08);
-  --glass-edge: rgba(255, 255, 255, 0.72);
-  --glass-edge-soft: rgba(255, 255, 255, 0.56);
-  --glass-panel-edge: rgba(255, 255, 255, 0.80);
-  --glass-outer-edge: rgba(20, 36, 72, 0.085);
-  --glass-rim-light: rgba(255, 255, 255, 0.96);
-  --glass-rim-prism: rgba(176, 214, 255, 0.72);
-  --glass-rim-side: rgba(255, 255, 255, 0.36);
-  --glass-rim-bottom: rgba(255, 255, 255, 0.64);
-  --glass-rim-shadow: rgba(20, 38, 74, 0.10);
-  --glass-shadow: rgba(18, 32, 66, 0.12);
-  --glass-contact-shadow: rgba(18, 32, 66, 0.05);
-  --glass-danger-label: #c9332b;
-  --glass-warning-label: #9a5b00;
-  --glass-success-label: #1c7c44;
+  --glass-glaze-bottom: transparent;
+  --glass-meniscus-top: rgba(255, 255, 255, 0.35);
+  --glass-meniscus-bottom: rgba(17, 17, 20, 0.04);
+  --glass-edge: rgba(0, 0, 0, 0.08);
+  --glass-edge-soft: rgba(0, 0, 0, 0.065);
+  --glass-panel-edge: rgba(0, 0, 0, 0.09);
+  --glass-outer-edge: rgba(0, 0, 0, 0.06);
+  --glass-rim-light: rgba(255, 255, 255, 0.92);
+  --glass-rim-prism: rgba(255, 255, 255, 0.50);
+  --glass-rim-side: rgba(255, 255, 255, 0.24);
+  --glass-rim-bottom: rgba(0, 0, 0, 0.03);
+  --glass-rim-shadow: rgba(24, 28, 42, 0.08);
+  --glass-shadow: rgba(24, 28, 42, 0.085);
+  --glass-contact-shadow: rgba(24, 28, 42, 0.04);
+  --glass-danger-label: #b8322b;
+  --glass-warning-label: #865600;
+  --glass-success-label: #24723e;
 }
 
 :root[data-theme="dark"] {
-  --glass-solid: #181d28;
-  --glass-content-fill: rgba(24, 30, 44, 0.36);
-  --glass-structural-fill: rgba(16, 21, 32, 0.38);
-  --glass-floating-fill: rgba(28, 36, 54, 0.34);
-  --glass-panel-fill: rgba(22, 27, 39, 0.80);
+  --glass-solid: #1c1c1e;
+  --glass-content-fill: rgba(28, 28, 30, 0.78);
+  --glass-structural-fill: rgba(16, 16, 18, 0.88);
+  --glass-floating-fill: rgba(34, 34, 38, 0.82);
+  --glass-panel-fill: rgba(28, 28, 30, 0.93);
   --glass-control-fill: rgba(255, 255, 255, 0.06);
-  --glass-selection-surface: rgba(255, 255, 255, 0.12);
-  --glass-scrim-fill: rgba(0, 0, 0, 0.54);
-  --glass-reader-toolbar-fill: color-mix(in srgb, var(--glass-solid) 82%, transparent);
-  --glass-glaze-top: rgba(255, 255, 255, 0.08);
-  --glass-glaze-bottom: rgba(120, 180, 255, 0.05);
-  --glass-meniscus-top: rgba(255, 255, 255, 0.12);
-  --glass-meniscus-bottom: rgba(0, 0, 0, 0.22);
-  --glass-edge: rgba(255, 255, 255, 0.18);
-  --glass-edge-soft: rgba(255, 255, 255, 0.13);
-  --glass-panel-edge: rgba(255, 255, 255, 0.20);
-  --glass-outer-edge: rgba(0, 0, 0, 0.38);
-  --glass-rim-light: rgba(255, 255, 255, 0.32);
-  --glass-rim-prism: rgba(145, 192, 255, 0.28);
-  --glass-rim-side: rgba(255, 255, 255, 0.10);
-  --glass-rim-bottom: rgba(255, 255, 255, 0.16);
-  --glass-rim-shadow: rgba(0, 0, 0, 0.32);
-  --glass-shadow: rgba(0, 0, 0, 0.46);
-  --glass-contact-shadow: rgba(0, 0, 0, 0.24);
-  --glass-danger-label: #ff7e75;
-  --glass-warning-label: #f0be67;
-  --glass-success-label: #5dd895;
+  --glass-selection-surface: rgba(58, 58, 62, 0.78);
+  --glass-scrim-fill: rgba(0, 0, 0, 0.58);
+  --glass-reader-toolbar-fill: color-mix(in srgb, var(--glass-solid) 88%, transparent);
+  --glass-glaze-top: rgba(255, 255, 255, 0.045);
+  --glass-glaze-bottom: transparent;
+  --glass-meniscus-top: rgba(255, 255, 255, 0.06);
+  --glass-meniscus-bottom: rgba(0, 0, 0, 0.20);
+  --glass-edge: rgba(255, 255, 255, 0.10);
+  --glass-edge-soft: rgba(255, 255, 255, 0.08);
+  --glass-panel-edge: rgba(255, 255, 255, 0.12);
+  --glass-outer-edge: rgba(255, 255, 255, 0.08);
+  --glass-rim-light: rgba(255, 255, 255, 0.10);
+  --glass-rim-prism: rgba(255, 255, 255, 0.08);
+  --glass-rim-side: rgba(255, 255, 255, 0.05);
+  --glass-rim-bottom: rgba(0, 0, 0, 0.22);
+  --glass-rim-shadow: rgba(0, 0, 0, 0.36);
+  --glass-shadow: rgba(0, 0, 0, 0.48);
+  --glass-contact-shadow: rgba(0, 0, 0, 0.26);
+  --glass-danger-label: #ff9188;
+  --glass-warning-label: #ecc277;
+  --glass-success-label: #78d69a;
 }
 
 :root[data-theme="eye-care"] {
-  --glass-solid: #f1f6ea;
-  --glass-content-fill: rgba(246, 251, 240, 0.36);
-  --glass-structural-fill: rgba(232, 241, 224, 0.32);
-  --glass-floating-fill: rgba(247, 252, 241, 0.30);
-  --glass-panel-fill: rgba(241, 247, 234, 0.80);
-  --glass-control-fill: rgba(249, 253, 244, 0.46);
-  --glass-selection-surface: rgba(251, 255, 246, 0.74);
-  --glass-scrim-fill: rgba(20, 36, 22, 0.28);
-  --glass-reader-toolbar-fill: color-mix(in srgb, var(--glass-solid) 82%, transparent);
-  --glass-glaze-top: rgba(255, 255, 255, 0.26);
-  --glass-glaze-bottom: rgba(168, 214, 180, 0.15);
-  --glass-meniscus-top: rgba(255, 255, 255, 0.48);
-  --glass-meniscus-bottom: rgba(24, 54, 34, 0.08);
-  --glass-edge: rgba(255, 255, 255, 0.66);
-  --glass-edge-soft: rgba(255, 255, 255, 0.50);
-  --glass-panel-edge: rgba(255, 255, 255, 0.72);
-  --glass-outer-edge: rgba(26, 46, 31, 0.10);
-  --glass-rim-light: rgba(255, 255, 255, 0.86);
-  --glass-rim-prism: rgba(172, 220, 186, 0.62);
-  --glass-rim-side: rgba(255, 255, 255, 0.34);
-  --glass-rim-bottom: rgba(255, 255, 255, 0.56);
-  --glass-rim-shadow: rgba(26, 46, 31, 0.10);
-  --glass-shadow: rgba(24, 46, 28, 0.13);
-  --glass-contact-shadow: rgba(24, 46, 28, 0.055);
-  --glass-danger-label: #b4322a;
-  --glass-warning-label: #845400;
-  --glass-success-label: #20683c;
+  --glass-solid: #e7efdc;
+  --glass-content-fill: rgba(241, 246, 233, 0.84);
+  --glass-structural-fill: rgba(220, 229, 212, 0.84);
+  --glass-floating-fill: rgba(243, 249, 235, 0.86);
+  --glass-panel-fill: rgba(235, 242, 226, 0.92);
+  --glass-control-fill: rgba(247, 252, 240, 0.70);
+  --glass-selection-surface: rgba(248, 253, 242, 0.90);
+  --glass-scrim-fill: rgba(19, 35, 20, 0.28);
+  --glass-reader-toolbar-fill: color-mix(in srgb, var(--glass-solid) 88%, transparent);
+  --glass-glaze-top: rgba(250, 255, 242, 0.24);
+  --glass-glaze-bottom: transparent;
+  --glass-meniscus-top: rgba(250, 255, 242, 0.32);
+  --glass-meniscus-bottom: rgba(24, 54, 34, 0.05);
+  --glass-edge: rgba(54, 83, 40, 0.14);
+  --glass-edge-soft: rgba(54, 83, 40, 0.11);
+  --glass-panel-edge: rgba(54, 83, 40, 0.16);
+  --glass-outer-edge: rgba(54, 83, 40, 0.10);
+  --glass-rim-light: rgba(250, 255, 242, 0.76);
+  --glass-rim-prism: rgba(250, 255, 242, 0.42);
+  --glass-rim-side: rgba(250, 255, 242, 0.22);
+  --glass-rim-bottom: rgba(54, 83, 40, 0.06);
+  --glass-rim-shadow: rgba(30, 58, 22, 0.10);
+  --glass-shadow: rgba(30, 58, 22, 0.11);
+  --glass-contact-shadow: rgba(30, 58, 22, 0.05);
+  --glass-danger-label: #a72e25;
+  --glass-warning-label: #755400;
+  --glass-success-label: #275e32;
 }
 
 /* ── 1. Primary Content Cards & Panes: Crystal Clear Curved Liquid Glass ── */
@@ -348,24 +342,23 @@
   box-shadow: var(--material-shadow);
 }
 
-/* Curved-glass Fresnel Specular Bevel (1.25px optical rim with chromatic catch-light) */
+/* Uniform hairline rim — wraps rounded corners cleanly with zero top-edge sliver */
 @supports ((mask-composite: exclude) or (-webkit-mask-composite: xor)) {
   :is([data-glass="card"], [data-glass-rim]):not([data-icon-only])::before {
     content: '';
     position: absolute;
     inset: 0;
     z-index: 1;
-    padding: 1.25px;
+    padding: 1px;
     border-radius: inherit;
     pointer-events: none;
     background: linear-gradient(
-      135deg,
+      180deg,
       var(--glass-rim-light) 0%,
-      var(--glass-rim-prism) 18%,
-      transparent 44% 58%,
-      var(--glass-rim-side) 82%,
+      transparent 45%,
       var(--glass-rim-bottom) 100%
     );
+    opacity: 0.45;
     -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
     mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
     -webkit-mask-composite: xor;

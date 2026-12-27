@@ -1,104 +1,261 @@
 <template>
   <div ref="pageRef" class="home-page">
-    <header class="page-header">
-      <div><h1 class="page-title">首页</h1><p class="page-subtitle">{{ dateLabel }}</p></div>
+    <header class="page-header home-header">
+      <div>
+        <h1 class="page-title">{{ greetingLabel }}</h1>
+        <p class="page-subtitle">{{ dateLabel }}</p>
+      </div>
       <div v-if="!isMobile" class="header-actions">
-        <el-button data-icon-only class="home-theme-action ui-icon-action" @click="appStore.toggleTheme()" :title="`切换主题，当前${themeName}`" :aria-label="`切换主题，当前${themeName}`"><el-icon><component :is="themeIcon" /></el-icon></el-button>
-        <el-button data-icon-only class="ui-icon-action" @click="loadOverview()" :loading="loading" aria-label="刷新工作台" title="刷新工作台"><el-icon v-if="!loading"><Refresh /></el-icon></el-button>
+        <button
+          type="button"
+          class="home-cmd-pill"
+          aria-label="全局搜索与快速指令"
+          @click="appStore.openCommandPalette()"
+        >
+          <el-icon><Search /></el-icon>
+          <span>全局搜索</span>
+          <kbd>{{ isMac ? '⌘K' : 'Ctrl K' }}</kbd>
+        </button>
+        <el-button data-icon-only class="ui-icon-action" @click="loadOverview()" :loading="loading" aria-label="刷新工作台" title="刷新工作台">
+          <el-icon v-if="!loading"><Refresh /></el-icon>
+        </el-button>
       </div>
     </header>
+
     <MobilePageAction
       v-if="isMobile"
       :icon="themeIcon"
       :label="`切换主题，当前${themeName}`"
       @click="appStore.toggleTheme()"
     />
-    <div class="workbench-heading"><span>今日关注</span><small v-if="overview">{{ error ? '更新失败 · 显示上次结果' : `更新于 ${updatedLabel}` }}</small></div>
-    <p v-if="error" class="home-notice" role="status">{{ error }} <button @click="loadOverview()">重试</button></p>
-    <p v-else-if="systemProblem" class="home-notice" role="alert">本地服务或数据库状态异常，请刷新检查。</p>
-    <div class="attention-grid" aria-label="今日关注">
-      <RouterLink v-for="tile in attention" :key="tile.label" class="attention-tile glass-surface" :class="tile.tone" data-glass="card" :to="tile.to">
-        <span class="attention-top">
-          <span class="attention-icon"><el-icon><component :is="tile.icon" /></el-icon></span>
-          <el-icon class="entry-chevron"><ArrowRight /></el-icon>
-        </span>
-        <strong>{{ tile.value }}</strong>
-        <span class="attention-label">{{ tile.label }}</span>
-        <small>{{ tile.hint }}</small>
-      </RouterLink>
+
+    <!-- 1-Second Quick Capture & Ask Bar -->
+    <form class="sanctuary-capture glass-surface" data-glass="search" data-glass-rim @submit.prevent="submitQuickMemo">
+      <el-icon class="capture-icon"><EditPen /></el-icon>
+      <input
+        v-model="quickDraft"
+        type="text"
+        class="capture-input"
+        placeholder="记下一闪而过的念头，按回车存入时光机，或直接向工作台提问…"
+        :disabled="quickSaving"
+        @keydown.meta.enter.prevent="submitQuickMemo"
+        @keydown.ctrl.enter.prevent="submitQuickMemo"
+      />
+      <div class="capture-actions">
+        <button
+          v-if="quickDraft.trim()"
+          type="button"
+          class="capture-ask-btn"
+          @click="askWorkbench"
+        >
+          <el-icon><ChatDotRound /></el-icon><span>问工作台</span>
+        </button>
+        <button
+          type="submit"
+          class="capture-submit-btn"
+          :disabled="!quickDraft.trim() || quickSaving"
+        >
+          {{ quickSaving ? '保存中…' : '记一笔' }}
+        </button>
+      </div>
+    </form>
+
+    <!-- Adaptive Signals Strip (zero-value metrics never clutter the view) -->
+    <div class="workbench-heading">
+      <span>今日关注</span>
+      <small v-if="overview">{{ error ? '更新失败 · 显示上次结果' : `更新于 ${updatedLabel}` }}</small>
     </div>
-    <RouterLink v-if="overview?.wiki.data?.failed_count" :to="{path:'/knowledge',query:{activity:'attention'}}" class="home-notice">有 {{ overview.wiki.data.failed_count }} 项 Wiki 工作需要检查 <el-icon><ArrowRight /></el-icon></RouterLink>
-    <div class="workbench-grid">
-      <div class="workbench-main">
-      <HomePanel class="task-panel" title="我的任务" :subtitle="overview?.tasks.data ? `${overview.tasks.data.active_count} 项未关闭` : undefined" to="/tasks" :loading="loading" :ready="!!overview?.tasks.data" :error="overview?.tasks.error" @retry="loadOverview()">
-        <div v-if="overview?.tasks.data?.items.length" class="home-list">
-          <div v-for="task in shownTasks" :key="task.id" class="task-row">
-            <RouterLink class="home-row" :to="{path:'/tasks',query:{view:'tasks',task:task.id}}">
-              <span class="row-icon"><el-icon><component :is="task.kind === 'long' ? Flag : CircleCheck" /></el-icon></span>
-              <span class="row-content"><strong>{{ task.title }}</strong><span class="row-meta"><span :class="{'is-warning':task.end_date < today}">{{ task.end_date < today ? '已逾期' : task.end_date === today ? '今天截止' : `${task.end_date} 截止` }}</span><span>{{ importanceLabel(task.importance) }}</span></span>
-                <span v-if="task.kind === 'long'" class="home-progress"><span :style="{width:`${task.progress_percent}%`}"></span></span>
-              </span>
-              <span class="row-end"><small>{{ task.kind === 'long' ? `${task.progress_percent}%` : '待办' }}</small><el-icon><ArrowRight /></el-icon></span>
+
+    <p v-if="error" class="home-notice" role="status">{{ error }} <button type="button" @click="loadOverview()">重试</button></p>
+    <p v-else-if="systemProblem" class="home-notice" role="alert">本地服务或数据库状态异常，请刷新检查。</p>
+
+    <div class="signals-strip" aria-label="今日关注">
+      <template v-if="activeSignals.length">
+        <RouterLink
+          v-for="sig in activeSignals"
+          :key="sig.id"
+          class="signal-pill glass-surface"
+          :class="sig.tone"
+          data-glass="card"
+          :to="sig.to"
+        >
+          <span class="signal-icon"><el-icon><component :is="sig.icon" /></el-icon></span>
+          <span class="signal-copy">
+            <strong>{{ sig.value }}</strong>
+            <span>{{ sig.label }}</span>
+          </span>
+          <el-icon class="entry-chevron"><ArrowRight /></el-icon>
+        </RouterLink>
+      </template>
+      <div v-else-if="overview" class="signals-calm">
+        <el-icon><CircleCheck /></el-icon>
+        <span>今日清爽无积压，适合沉浸阅读与深度思考</span>
+      </div>
+    </div>
+
+    <!-- Now Focus Hero: Tactile Hardcover Continue-Reading Spotlight -->
+    <section v-if="heroBook" class="now-focus glass-surface" data-glass="card" aria-label="此刻聚焦">
+      <RouterLink class="now-focus-main" :to="{ path: '/reader', query: { book: heroBook.id } }">
+        <div class="hero-book-cover" :style="heroBookCoverStyle">
+          <span class="hero-book-spine" aria-hidden="true"></span>
+          <span class="hero-book-kind">{{ heroBook.kind === 'pdf' ? 'PDF' : heroBook.kind === 'epub' ? 'EPUB' : '文集' }}</span>
+          <strong class="hero-book-title">{{ heroBook.name }}</strong>
+        </div>
+        <div class="now-focus-body">
+          <span class="now-focus-eyebrow">此刻继续阅读 · {{ recentReadLabel(heroBook.read_at) }}</span>
+          <h2 class="now-focus-title">{{ heroBook.name }}</h2>
+          <p class="now-focus-pos">{{ readingPosition(heroBook) }}</p>
+          <div class="now-focus-cta-row">
+            <span class="now-focus-btn">
+              <el-icon><Reading /></el-icon><span>继续阅读</span>
+            </span>
+            <RouterLink class="now-focus-secondary" :to="{ path: '/reader', query: { view: 'shelf' } }" @click.stop>
+              查看全部书架
             </RouterLink>
-            <RouterLink v-if="task.child_risk_id" class="child-risk" :to="{path:'/tasks',query:{view:'tasks',task:task.id,child:task.child_risk_id}}">子任务需关注：{{ task.child_risk_title }}<el-icon><ArrowRight /></el-icon></RouterLink>
           </div>
         </div>
-        <div v-else class="panel-empty"><el-icon><CircleCheck /></el-icon><p>没有未关闭的任务</p><RouterLink to="/tasks">去安排下一件事</RouterLink></div>
-      </HomePanel>
-      <HomePanel class="reading-panel" title="最近阅读" :to="{path:'/reader',query:{view:'shelf'}}" :loading="loading" :ready="!!overview?.reading.data" :error="overview?.reading.error" @retry="loadOverview()">
-        <div v-if="overview?.reading.data?.length" class="home-list">
-          <RouterLink v-for="book in shownBooks" :key="book.id" class="home-row" :to="{path:'/reader',query:{book:book.id}}">
-            <span class="book-spine"><el-icon><component :is="book.kind === 'pdf' ? Document : Reading" /></el-icon></span>
-            <span class="row-content"><strong>{{ book.name }}</strong><span class="row-meta reading-position">{{ readingPosition(book) }}</span><small>{{ recentReadLabel(book.read_at) }}阅读 · {{ book.kind === 'pdf' ? 'PDF' : 'Markdown 文集' }}</small></span><el-icon class="entry-chevron"><ArrowRight /></el-icon>
-          </RouterLink>
-        </div>
-        <div v-else class="panel-empty"><el-icon><Reading /></el-icon><p>还没有阅读记录</p><RouterLink :to="{path:'/reader',query:{view:'shelf'}}">从书架选一本书</RouterLink></div>
-      </HomePanel>
+      </RouterLink>
+      <div v-if="secondaryBooks.length" class="now-focus-side">
+        <span class="now-side-heading">最近打开</span>
+        <RouterLink
+          v-for="book in secondaryBooks"
+          :key="book.id"
+          class="now-side-row"
+          :to="{ path: '/reader', query: { book: book.id } }"
+        >
+          <span class="now-side-dot" :style="{ background: bookAccentDot(book.id || book.name) }"></span>
+          <span class="now-side-copy">
+            <strong>{{ book.name }}</strong>
+            <small>{{ readingPosition(book) }}</small>
+          </span>
+          <el-icon class="entry-chevron"><ArrowRight /></el-icon>
+        </RouterLink>
       </div>
+    </section>
+
+    <!-- Primary Workbench Grid -->
+    <div class="workbench-grid">
+      <div class="workbench-main">
+        <HomePanel class="task-panel" title="我的任务" :subtitle="overview?.tasks.data ? `${overview.tasks.data.active_count} 项未关闭` : undefined" to="/tasks" :loading="loading" :ready="!!overview?.tasks.data" :error="overview?.tasks.error" @retry="loadOverview()">
+          <div v-if="overview?.tasks.data?.items.length" class="home-list">
+            <div v-for="task in shownTasks" :key="task.id" class="task-row">
+              <RouterLink class="home-row" :to="{ path: '/tasks', query: { view: 'tasks', task: task.id } }">
+                <span class="row-icon"><el-icon><component :is="task.kind === 'long' ? Flag : CircleCheck" /></el-icon></span>
+                <span class="row-content">
+                  <strong>{{ task.title }}</strong>
+                  <span class="row-meta">
+                    <span :class="{ 'is-warning': task.end_date < today }">{{ task.end_date < today ? '已逾期' : task.end_date === today ? '今天截止' : `${task.end_date} 截止` }}</span>
+                    <span>{{ importanceLabel(task.importance) }}</span>
+                  </span>
+                  <span v-if="task.kind === 'long'" class="home-progress"><span :style="{ width: `${task.progress_percent}%` }"></span></span>
+                </span>
+                <span class="row-end"><small>{{ task.kind === 'long' ? `${task.progress_percent}%` : '待办' }}</small><el-icon><ArrowRight /></el-icon></span>
+              </RouterLink>
+              <RouterLink v-if="task.child_risk_id" class="child-risk" :to="{ path: '/tasks', query: { view: 'tasks', task: task.id, child: task.child_risk_id } }">
+                子任务需关注：{{ task.child_risk_title }}<el-icon><ArrowRight /></el-icon>
+              </RouterLink>
+            </div>
+          </div>
+          <div v-else class="panel-empty"><el-icon><CircleCheck /></el-icon><p>没有未关闭的任务</p><RouterLink to="/tasks">去安排下一件事</RouterLink></div>
+        </HomePanel>
+
+        <HomePanel class="reading-panel" title="最近阅读" :to="{ path: '/reader', query: { view: 'shelf' } }" :loading="loading" :ready="!!overview?.reading.data" :error="overview?.reading.error" @retry="loadOverview()">
+          <div v-if="overview?.reading.data?.length" class="home-list">
+            <RouterLink v-for="book in shownBooks" :key="book.id" class="home-row" :to="{ path: '/reader', query: { book: book.id } }">
+              <span class="book-spine"><el-icon><component :is="book.kind === 'pdf' ? Document : Reading" /></el-icon></span>
+              <span class="row-content">
+                <strong>{{ book.name }}</strong>
+                <span class="row-meta reading-position">{{ readingPosition(book) }}</span>
+                <small>{{ recentReadLabel(book.read_at) }}阅读 · {{ book.kind === 'pdf' ? 'PDF' : book.kind === 'epub' ? 'EPUB' : 'Markdown 文集' }}</small>
+              </span>
+              <el-icon class="entry-chevron"><ArrowRight /></el-icon>
+            </RouterLink>
+          </div>
+          <div v-else class="panel-empty"><el-icon><Reading /></el-icon><p>还没有阅读记录</p><RouterLink :to="{ path: '/reader', query: { view: 'shelf' } }">从书架选一本书</RouterLink></div>
+        </HomePanel>
+      </div>
+
       <div class="workbench-side">
-      <HomePanel class="wiki-panel" title="Wiki 动态" to="/knowledge" :loading="loading" :ready="!!overview?.wiki.data" :error="overview?.wiki.error" @retry="loadOverview()">
-        <div v-if="overview?.wiki.data?.items.length" class="home-list">
-          <RouterLink v-for="item in overview.wiki.data.items" :key="`${item.kind}-${item.id}`" class="home-row wiki-row" :to="wikiItemRoute(item)">
-            <span class="row-icon" :class="{'is-warning':item.status === 'failed' || item.artifact_state === 'failed'}"><el-icon><component :is="item.kind === 'review' ? EditPen : item.kind === 'compile' ? Collection : DataAnalysis" /></el-icon></span>
-            <span class="row-content">
-              <span class="wiki-row-heading"><strong :title="item.title">{{ item.title }}</strong><small class="wiki-status" :class="{'is-warning':item.status === 'failed' || item.artifact_state === 'failed'}">{{ wikiStatus(item) }}</small></span>
-              <span class="row-meta" :title="item.book_name">{{ item.book_name }}</span>
-              <span v-if="item.detail && item.kind !== 'research'" class="wiki-detail">{{ item.detail }}</span>
-            </span><el-icon class="entry-chevron"><ArrowRight /></el-icon>
+        <HomePanel class="wiki-panel" title="Wiki 动态" to="/knowledge" :loading="loading" :ready="!!overview?.wiki.data" :error="overview?.wiki.error" @retry="loadOverview()">
+          <div v-if="overview?.wiki.data?.items.length" class="home-list">
+            <RouterLink v-for="item in overview.wiki.data.items" :key="`${item.kind}-${item.id}`" class="home-row wiki-row" :to="wikiItemRoute(item)">
+              <span class="row-icon" :class="{ 'is-warning': item.status === 'failed' || item.artifact_state === 'failed' }"><el-icon><component :is="item.kind === 'review' ? EditPen : item.kind === 'compile' ? Collection : DataAnalysis" /></el-icon></span>
+              <span class="row-content">
+                <span class="wiki-row-heading"><strong :title="item.title">{{ item.title }}</strong><small class="wiki-status" :class="{ 'is-warning': item.status === 'failed' || item.artifact_state === 'failed' }">{{ wikiStatus(item) }}</small></span>
+                <span class="row-meta" :title="item.book_name">{{ item.book_name }}</span>
+                <span v-if="item.detail && item.kind !== 'research'" class="wiki-detail">{{ item.detail }}</span>
+              </span>
+              <el-icon class="entry-chevron"><ArrowRight /></el-icon>
+            </RouterLink>
+          </div>
+          <div v-else class="panel-empty"><el-icon><Collection /></el-icon><p>暂时没有 Wiki 动态</p><RouterLink to="/knowledge">查看书籍知识库</RouterLink></div>
+        </HomePanel>
+
+        <HomePanel class="memo-panel" title="最近小记" to="/timeline" :loading="loading" :ready="!!overview?.memos.data" :error="overview?.memos.error" @retry="loadOverview()">
+          <RouterLink v-if="overview?.memos.data" class="week-link" :to="{ path: '/timeline', query: { start: overview.week_start, end: today } }">
+            本周 {{ overview.memos.data.week_count }} 条 <span>查看本周<el-icon><ArrowRight /></el-icon></span>
           </RouterLink>
-        </div>
-        <div v-else class="panel-empty"><el-icon><Collection /></el-icon><p>暂时没有 Wiki 动态</p><RouterLink to="/knowledge">查看书籍知识库</RouterLink></div>
-      </HomePanel>
-      <HomePanel class="memo-panel" title="最近小记" to="/timeline" :loading="loading" :ready="!!overview?.memos.data" :error="overview?.memos.error" @retry="loadOverview()">
-        <RouterLink v-if="overview?.memos.data" class="week-link" :to="{path:'/timeline',query:{start:overview.week_start,end:today}}">本周 {{ overview.memos.data.week_count }} 条 <span>查看本周<el-icon><ArrowRight /></el-icon></span></RouterLink>
-        <div v-if="overview?.memos.data?.items.length" class="home-list">
-          <RouterLink v-for="memo in overview.memos.data.items" :key="memo.id" class="home-row memo-row" :to="{path:'/timeline',query:{memo:memo.id}}">
-            <span class="row-content"><small>{{ memoTime(memo.timestamp) }}</small><strong class="memo-excerpt">{{ plainExcerpt(memo.excerpt) || '一段影像记录' }}</strong><span v-if="memo.tags.length" class="row-meta memo-tags">{{ memo.tags.map(tag=>`#${tag}`).join('  ') }}</span></span>
-            <img v-if="memo.thumbnail && !failedImages.has(memo.id)" :src="memoImageUrl(memo.thumbnail,true)" loading="lazy" decoding="async" class="memo-thumb" alt="小记图片" @error="failedImages.add(memo.id)" /><el-icon v-else class="entry-chevron"><ArrowRight /></el-icon>
-          </RouterLink>
-        </div>
-        <div v-else class="panel-empty"><el-icon><EditPen /></el-icon><p>还没有小记</p><RouterLink to="/timeline">记下今天的第一段想法</RouterLink></div>
-      </HomePanel>
+          <div v-if="overview?.memos.data?.items.length" class="home-list">
+            <RouterLink v-for="memo in overview.memos.data.items" :key="memo.id" class="home-row memo-row" :to="{ path: '/timeline', query: { memo: memo.id } }">
+              <span class="row-content">
+                <small>{{ memoTime(memo.timestamp) }}</small>
+                <strong class="memo-excerpt">{{ plainExcerpt(memo.excerpt) || '一段影像记录' }}</strong>
+                <span v-if="memo.tags.length" class="row-meta memo-tags">{{ memo.tags.map(tag => `#${tag}`).join('  ') }}</span>
+              </span>
+              <img v-if="memo.thumbnail && !failedImages.has(memo.id)" :src="memoImageUrl(memo.thumbnail, true)" loading="lazy" decoding="async" class="memo-thumb" alt="小记图片" @error="failedImages.add(memo.id)" />
+              <el-icon v-else class="entry-chevron"><ArrowRight /></el-icon>
+            </RouterLink>
+          </div>
+          <div v-else class="panel-empty"><el-icon><EditPen /></el-icon><p>还没有小记</p><RouterLink to="/timeline">记下今天的第一段想法</RouterLink></div>
+        </HomePanel>
       </div>
     </div>
+
+    <!-- Compact Single-Row System Status Strip -->
     <section class="home-system glass-surface" data-glass="card" aria-label="系统概况">
-      <header><h2>系统概况</h2><span v-if="overview">v{{ overview.system.version }}</span></header>
-      <div v-if="overview" class="system-grid">
-        <div><span>本地服务 / 数据库</span><strong :class="{'is-warning':systemProblem}">{{ systemProblem ? '状态异常' : '运行正常' }}</strong></div>
-        <div><span>持续运行</span><strong>{{ formatUptime(overview.system.uptime_seconds) }}</strong></div>
-        <RouterLink :to="{path:'/timeline',query:{storage:'1'}}"><span>原图存储 · 登记用量</span><strong>{{ overview.storage.data ? formatHomeBytes(overview.storage.data.originals_bytes) : '—' }}<el-icon><ArrowRight /></el-icon></strong></RouterLink>
-        <RouterLink :to="{path:'/timeline',query:{storage:'1'}}"><span>图片缓存 / 上限</span><strong>{{ overview.storage.data ? `${formatHomeBytes(overview.storage.data.cache_bytes)} / ${formatHomeBytes(overview.storage.data.cache_limit_bytes)}` : '—' }}<el-icon><ArrowRight /></el-icon></strong></RouterLink>
+      <div class="system-strip">
+        <span class="system-status-pill" :class="{ 'is-warning': systemProblem }">
+          <i class="status-dot" aria-hidden="true"></i>
+          <span>{{ systemProblem ? '本地服务异常' : '本地服务运行正常' }}</span>
+          <code v-if="overview">v{{ overview.system.version }}</code>
+        </span>
+        <span v-if="overview" class="system-meta-item">持续运行 {{ formatUptime(overview.system.uptime_seconds) }}</span>
+        <RouterLink v-if="overview?.storage.data" class="system-meta-link" :to="{ path: '/timeline', query: { storage: '1' } }">
+          原图 {{ formatHomeBytes(overview.storage.data.originals_bytes) }} · 缓存 {{ formatHomeBytes(overview.storage.data.cache_bytes) }} / {{ formatHomeBytes(overview.storage.data.cache_limit_bytes) }}
+        </RouterLink>
+        <RouterLink class="system-meta-link is-accent" :to="{ path: '/knowledge/settings', query: { section: 'connection' } }">
+          工作台与设置 <el-icon><ArrowRight /></el-icon>
+        </RouterLink>
       </div>
-      <p v-else class="system-unavailable">{{ loading ? '正在读取系统状态…' : '系统状态暂时无法读取' }}</p>
-      <footer><span v-if="overview?.storage.error">{{ overview.storage.error }}</span><span v-else-if="overview?.storage.data?.pending_cleanup">{{ overview.storage.data.pending_cleanup }} 张图片等待清理</span><span v-else>数据保存在本机 · 原图不参与缓存淘汰</span><RouterLink :to="{path:'/knowledge/settings',query:{section:'usage'}}">查看 AI 用量<el-icon><ArrowRight /></el-icon></RouterLink></footer>
     </section>
+
     <p class="home-brand-slogan">Skerry · Your private sanctuary of clarity.</p>
   </div>
 </template>
+
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { onBeforeRouteLeave } from 'vue-router'
-import { ArrowRight, Refresh, Sunny, Moon, View, Calendar, Warning, Collection, EditPen, Flag, CircleCheck, Reading, Document, DataAnalysis } from '@element-plus/icons-vue'
+import { onBeforeRouteLeave, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import {
+  ArrowRight,
+  Calendar,
+  ChatDotRound,
+  CircleCheck,
+  Collection,
+  DataAnalysis,
+  Document,
+  EditPen,
+  Flag,
+  Moon,
+  Reading,
+  Refresh,
+  Search,
+  Sunny,
+  View,
+  Warning,
+} from '@element-plus/icons-vue'
+import { createMemo } from '@/api'
 import { getHomeOverview, type HomeOverview } from '@/api/home'
 import HomePanel from '@/components/home/HomePanel.vue'
 import MobilePageAction from '@/components/MobilePageAction.vue'
@@ -106,41 +263,124 @@ import { useAppStore } from '@/stores/app'
 import { usePhoneViewport } from '@/composables/usePhoneViewport'
 import { todayLocal } from '@/utils/taskDates'
 import { memoImageUrl } from '@/utils/timelineMemo'
-import { readingPosition, wikiItemRoute, wikiStatus, mergeHomeOverview, formatHomeBytes, formatUptime, recentReadLabel, homeSnapshot, saveHomeSnapshot } from '@/utils/homeWorkbench'
+import { coverPalette } from '@/utils/bookWheelModel'
+import {
+  formatHomeBytes,
+  formatUptime,
+  homeSnapshot,
+  mergeHomeOverview,
+  readingPosition,
+  recentReadLabel,
+  saveHomeSnapshot,
+  wikiItemRoute,
+  wikiStatus,
+} from '@/utils/homeWorkbench'
 
 const appStore = useAppStore()
+const router = useRouter()
 const { isMobile } = usePhoneViewport()
-const themeName = computed(() => ({light:'浅色',dark:'深色','eye-care':'护眼'}[appStore.theme]))
-const themeIcon = computed(() => appStore.theme === 'dark' ? Moon : appStore.theme === 'eye-care' ? View : Sunny)
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent)
+const themeName = computed(() => ({ light: '浅色', dark: '深色', 'eye-care': '护眼' }[appStore.theme]))
+const themeIcon = computed(() => (appStore.theme === 'dark' ? Moon : appStore.theme === 'eye-care' ? View : Sunny))
 const snapshot = homeSnapshot()
-const overview = ref<HomeOverview|null>(snapshot.data)
+const overview = ref<HomeOverview | null>(snapshot.data)
 const loading = ref(!snapshot.data)
 const error = ref('')
 const today = ref(todayLocal())
-const pageRef = ref<HTMLElement|null>(null)
+const pageRef = ref<HTMLElement | null>(null)
 const failedImages = reactive(new Set<string>())
+const quickDraft = ref('')
+const quickSaving = ref(false)
 let controller: AbortController | null = null
 let active = true
 let request = 0
-const dateLabel = computed(() => new Date(`${today.value}T12:00:00`).toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'}))
-const updatedLabel = computed(() => overview.value ? new Date(overview.value.generated_at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}) : '')
-const shownTasks = computed(() => overview.value?.tasks.data?.items.slice(0,isMobile.value ? 3 : 4) || [])
-const shownBooks = computed(() => overview.value?.reading.data?.slice(0,isMobile.value ? 3 : 4) || [])
-const systemProblem = computed(() => !!overview.value && Object.values(overview.value.system.components).some(status => status !== 'ok'))
-const attention = computed(() => {
-  const data = overview.value
-  const overdue = data?.tasks.data?.overdue_count ?? 0
-  const pendingReview = data?.wiki.data?.review_count ?? 0
-  return [
-    {label:'今日安排',icon:Calendar,tone:'tone-accent',value:data?.tasks.error ? '—' : data?.tasks.data?.today_count ?? '—',hint:'顶层任务 · 今日开始或截止',to:{path:'/tasks',query:{focus:'today'}}},
-    {label:'已逾期',icon:Warning,tone:overdue > 0 ? 'tone-danger' : 'tone-neutral',value:data?.tasks.error ? '—' : overdue,hint:'顶层任务 · 尚未关闭',to:{path:'/tasks',query:{focus:'overdue'}}},
-    {label:'AI 工作台',icon:Collection,tone:'tone-indigo',value:'dsh',hint:'原生会话 · 知识检索与协作',to:{path:'/knowledge/agent'}},
-    {label:'等待审核',icon:EditPen,tone:pendingReview > 0 ? 'tone-warning' : 'tone-neutral',value:data?.wiki.error ? '—' : pendingReview,hint:'主题草稿 · 待发布',to:{path:'/knowledge/wiki',query:{pending:'1'}}},
-  ]
+
+const greetingLabel = computed(() => {
+  const hour = new Date().getHours()
+  if (hour < 6) return '夜深了'
+  if (hour < 11) return '早安'
+  if (hour < 14) return '午安'
+  if (hour < 18) return '下午好'
+  return '晚上好'
 })
-function importanceLabel(value:string) { return ({urgent:'紧急',high:'重要',normal:'普通',low:'低优先'} as Record<string,string>)[value] || '普通' }
-function memoTime(value:string) { return new Date(value).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}) }
-function plainExcerpt(value:string) { return value.replace(/!\[[^\]]*\]\([^)]*\)|!\[\[[^\]]*\]\]/g,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/[#>*`_~]/g,'').replace(/\s+/g,' ').trim() }
+const dateLabel = computed(() => new Date(`${today.value}T12:00:00`).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' }))
+const updatedLabel = computed(() => (overview.value ? new Date(overview.value.generated_at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : ''))
+const shownTasks = computed(() => overview.value?.tasks.data?.items.slice(0, isMobile.value ? 3 : 4) || [])
+const shownBooks = computed(() => overview.value?.reading.data?.slice(0, isMobile.value ? 3 : 4) || [])
+const heroBook = computed(() => overview.value?.reading.data?.[0] || null)
+const secondaryBooks = computed(() => overview.value?.reading.data?.slice(1, 4) || [])
+const systemProblem = computed(() => !!overview.value && Object.values(overview.value.system.components).some(status => status !== 'ok'))
+
+const heroBookCoverStyle = computed(() => {
+  const book = heroBook.value
+  if (!book) return {}
+  const palette = coverPalette(book.id || book.name, book.kind, appStore.theme)
+  return {
+    background: `linear-gradient(148deg, ${palette.surface}, ${palette.surfaceDeep})`,
+    color: palette.title,
+    '--spine-color': palette.spine,
+  }
+})
+
+function bookAccentDot(seed: string) {
+  return coverPalette(seed, 'folder', appStore.theme).spine
+}
+
+const activeSignals = computed(() => {
+  const data = overview.value
+  if (!data) return []
+  const list: Array<{ id: string; label: string; value: number | string; icon: typeof Calendar; tone: string; to: Record<string, unknown> }> = []
+  const todayCount = data.tasks.data?.today_count ?? 0
+  const overdue = data.tasks.data?.overdue_count ?? 0
+  const pendingReview = data.wiki.data?.review_count ?? 0
+  const failedWiki = data.wiki.data?.failed_count ?? 0
+
+  if (overdue > 0) {
+    list.push({ id: 'overdue', label: '项任务已逾期', value: overdue, icon: Warning, tone: 'tone-danger', to: { path: '/tasks', query: { focus: 'overdue' } } })
+  }
+  if (todayCount > 0) {
+    list.push({ id: 'today', label: '项今日安排', value: todayCount, icon: Calendar, tone: 'tone-accent', to: { path: '/tasks', query: { focus: 'today' } } })
+  }
+  if (pendingReview > 0) {
+    list.push({ id: 'review', label: '篇 Wiki 草稿待审核', value: pendingReview, icon: EditPen, tone: 'tone-warning', to: { path: '/knowledge', query: { filter: 'review' } } })
+  }
+  if (failedWiki > 0) {
+    list.push({ id: 'failed', label: '项 Wiki 编译需检查', value: failedWiki, icon: Collection, tone: 'tone-warning', to: { path: '/knowledge', query: { activity: 'attention' } } })
+  }
+  return list
+})
+
+function importanceLabel(value: string) {
+  return ({ urgent: '紧急', high: '重要', normal: '普通', low: '低优先' } as Record<string, string>)[value] || '普通'
+}
+function memoTime(value: string) {
+  return new Date(value).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+function plainExcerpt(value: string) {
+  return value.replace(/!\[[^\]]*\]\([^)]*\)|!\[\[[^\]]*\]\]/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[#>*`_~]/g, '').replace(/\s+/g, ' ').trim()
+}
+
+async function submitQuickMemo() {
+  const text = quickDraft.value.trim()
+  if (!text || quickSaving.value) return
+  quickSaving.value = true
+  try {
+    await createMemo(text)
+    quickDraft.value = ''
+    ElMessage.success('已存入时光机')
+    void loadOverview(true)
+  } catch {
+    ElMessage.error('保存失败，请检查本地服务')
+  } finally {
+    quickSaving.value = false
+  }
+}
+
+function askWorkbench() {
+  const text = quickDraft.value.trim()
+  quickDraft.value = ''
+  void router.push({ path: '/knowledge/agent', query: text ? { prompt: text } : undefined })
+}
 
 async function loadOverview(quiet = false) {
   if (!active || document.visibilityState !== 'visible') return
@@ -153,18 +393,30 @@ async function loadOverview(quiet = false) {
     const fresh = await getHomeOverview(today.value, controller.signal)
     if (!active || sequence !== request) return
     overview.value = mergeHomeOverview(overview.value, fresh)
-    saveHomeSnapshot(overview.value); error.value = ''
+    saveHomeSnapshot(overview.value)
+    error.value = ''
   } catch {
     if (active && sequence === request) error.value = '工作台暂时无法更新，请检查本地服务。'
   } finally {
-    if (active && sequence === request) { loading.value = false }
+    if (active && sequence === request) loading.value = false
   }
 }
+
 function visibilityChanged() {
   if (document.visibilityState === 'visible') void loadOverview(true)
-  else { ++request; controller?.abort(); loading.value = false }
+  else {
+    ++request
+    controller?.abort()
+    loading.value = false
+  }
 }
-function readingSaved() { void loadOverview(true) }
+function readingSaved() {
+  void loadOverview(true)
+}
+function memoCreated() {
+  void loadOverview(true)
+}
+
 onBeforeRouteLeave(() => saveHomeSnapshot(overview.value, pageRef.value?.closest('.app-main')?.scrollTop ?? 0))
 onMounted(async () => {
   await nextTick()
@@ -172,32 +424,141 @@ onMounted(async () => {
   if (main) main.scrollTop = snapshot.scroll
   document.addEventListener('visibilitychange', visibilityChanged)
   window.addEventListener('reader-progress-saved', readingSaved)
+  window.addEventListener('skerry-memo-created', memoCreated)
   void loadOverview()
 })
-onBeforeUnmount(() => { active = false; ++request; controller?.abort(); document.removeEventListener('visibilitychange', visibilityChanged); window.removeEventListener('reader-progress-saved', readingSaved) })
+onBeforeUnmount(() => {
+  active = false
+  ++request
+  controller?.abort()
+  document.removeEventListener('visibilitychange', visibilityChanged)
+  window.removeEventListener('reader-progress-saved', readingSaved)
+  window.removeEventListener('skerry-memo-created', memoCreated)
+})
 </script>
+
 <style scoped>
-.home-page { min-height:100%; width:100%; max-width:100%; color:var(--text-primary); }
-.workbench-heading { display:flex; justify-content:space-between; gap:12px; align-items:center; margin:0 0 12px; font-size:13px; font-weight:650; letter-spacing:.02em; color:var(--text-muted); }
-.workbench-heading small { font-size:12px; font-weight:450; color:var(--text-faint); }
-.attention-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px; margin-bottom:22px; }
-.attention-tile { display:flex; flex-direction:column; padding:18px 20px; border:1px solid var(--border-faint); border-radius:var(--radius-content); text-decoration:none; color:inherit; min-width:0; gap:4px; transition:border-color var(--motion-fast) var(--ease-emphasized),box-shadow var(--motion-fast) var(--ease-emphasized),transform var(--motion-instant) var(--ease-emphasized); }
-.attention-top { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }
-.attention-icon { width:34px; height:34px; border-radius:10px; display:grid; place-items:center; font-size:17px; background:var(--surface-subtle); color:var(--text-secondary); }
-.attention-tile.tone-accent .attention-icon { background:var(--accent-light); color:var(--accent); }
-.attention-tile.tone-indigo .attention-icon { background:var(--accent-light); color:var(--accent); }
-.attention-tile.tone-warning .attention-icon { background:color-mix(in srgb, var(--warning) 12%, transparent); color:var(--warning); }
-.attention-tile.tone-danger .attention-icon { background:color-mix(in srgb, var(--danger) 12%, transparent); color:var(--danger); }
-.attention-tile.tone-danger strong { color:var(--danger); }
-.attention-tile strong { font-family:var(--font-display); font-size:28px; font-weight:720; line-height:1.15; font-variant-numeric:tabular-nums; letter-spacing:-.03em; }
-.attention-label { font-size:13.5px; font-weight:600; color:var(--text-primary); margin-top:2px; }
-.attention-tile small { font-size:11.5px; color:var(--text-faint); line-height:1.45; }
-.entry-chevron { flex-shrink:0; color:var(--text-faint); font-size:13px; transition:transform var(--motion-fast) var(--ease-spring-snappy),color var(--motion-fast) var(--ease-emphasized); }
-@media (hover: hover) {
-  .attention-tile:hover { border-color:var(--border-subtle); box-shadow:var(--shadow-md); }
-  .attention-tile:hover .entry-chevron,
-  .home-row:hover .entry-chevron { transform:translateX(2px); color:var(--text-secondary); }
+.home-page { min-height:100%; width:100%; max-width:1240px; margin:0 auto; color:var(--text-primary); }
+.home-header { margin-bottom:18px; }
+.home-cmd-pill {
+  display:inline-flex; align-items:center; gap:8px; height:36px; padding:0 12px;
+  border-radius:var(--radius-pill); border:1px solid var(--border-subtle);
+  background:var(--glass-control-fill); color:var(--text-muted); font-size:13px; cursor:pointer;
+  transition:background-color var(--motion-fast) var(--ease-emphasized), border-color var(--motion-fast) var(--ease-emphasized), color var(--motion-fast) var(--ease-emphasized);
 }
+.home-cmd-pill:hover { background:var(--glass-selection-fill); border-color:var(--border-strong); color:var(--text-primary); }
+.home-cmd-pill kbd {
+  padding:1px 6px; border-radius:6px; border:1px solid var(--border-subtle);
+  background:var(--surface-subtle); font-family:var(--font-mono); font-size:11px; color:var(--text-faint);
+}
+
+/* 1-Second Quick Capture Bar */
+.sanctuary-capture {
+  height:52px; min-height:52px; padding:0 10px 0 16px; margin-bottom:20px;
+  border-radius:16px !important; gap:10px;
+}
+.capture-icon { color:var(--accent); font-size:17px; flex:none; }
+.capture-input { flex:1; min-width:0; border:0; background:transparent; color:var(--text-primary); font-size:14px; }
+.capture-actions { display:flex; align-items:center; gap:6px; flex:none; }
+.capture-ask-btn {
+  display:inline-flex; align-items:center; gap:5px; height:32px; padding:0 12px;
+  border-radius:10px; border:1px solid var(--border-subtle); background:var(--surface-subtle);
+  color:var(--text-secondary); font-size:12.5px; font-weight:560; cursor:pointer;
+}
+.capture-ask-btn:hover { background:var(--bg-hover); color:var(--text-primary); }
+.capture-submit-btn {
+  height:32px; padding:0 14px; border-radius:10px; border:0;
+  background:var(--accent); color:var(--accent-contrast); font-size:12.5px; font-weight:600; cursor:pointer;
+  transition:opacity var(--motion-fast) var(--ease-emphasized), background-color var(--motion-fast) var(--ease-emphasized);
+}
+.capture-submit-btn:hover:not(:disabled) { background:var(--accent-hover); }
+.capture-submit-btn:disabled { opacity:0.42; cursor:default; }
+
+/* Adaptive Signals */
+.workbench-heading { display:flex; justify-content:space-between; gap:12px; align-items:center; margin:0 0 10px; font-size:12.5px; font-weight:650; letter-spacing:.02em; color:var(--text-muted); }
+.workbench-heading small { font-size:12px; font-weight:450; color:var(--text-faint); }
+.signals-strip { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-bottom:20px; }
+.signal-pill {
+  display:inline-flex; align-items:center; gap:10px; padding:9px 14px;
+  border-radius:var(--radius-pill); border:1px solid var(--border-faint);
+  text-decoration:none; color:var(--text-primary);
+  transition:border-color var(--motion-fast) var(--ease-emphasized), transform var(--motion-instant) var(--ease-emphasized), box-shadow var(--motion-fast) var(--ease-emphasized);
+}
+.signal-pill:hover { border-color:var(--border-strong); transform:translateY(-1px); }
+.signal-icon {
+  width:26px; height:26px; border-radius:999px; display:grid; place-items:center; font-size:14px;
+  background:var(--accent-light); color:var(--accent); flex:none;
+}
+.signal-pill.tone-danger .signal-icon { background:color-mix(in srgb, var(--danger) 14%, transparent); color:var(--danger); }
+.signal-pill.tone-warning .signal-icon { background:color-mix(in srgb, var(--warning) 14%, transparent); color:var(--warning); }
+.signal-copy { display:inline-flex; align-items:baseline; gap:5px; font-size:13px; }
+.signal-copy strong { font-family:var(--font-display); font-size:15px; font-weight:700; font-variant-numeric:tabular-nums; }
+.signal-pill.tone-danger .signal-copy strong { color:var(--danger); }
+.signal-pill.tone-warning .signal-copy strong { color:var(--warning); }
+.signals-calm {
+  display:inline-flex; align-items:center; gap:8px; padding:8px 14px; border-radius:var(--radius-pill);
+  background:var(--surface-subtle); color:var(--text-muted); font-size:13px;
+}
+.signals-calm .el-icon { color:var(--success); }
+
+/* Now Focus Hero */
+.now-focus {
+  display:grid; grid-template-columns:minmax(0,1.45fr) minmax(0,1fr); gap:20px;
+  padding:20px 22px; margin-bottom:20px; border-radius:var(--radius-content); border:1px solid var(--border-faint);
+}
+.now-focus-main {
+  display:flex; align-items:center; gap:20px; text-decoration:none; color:inherit; min-width:0;
+}
+.hero-book-cover {
+  position:relative; width:88px; height:124px; flex:none; padding:12px 10px 12px 16px;
+  border-radius:5px 12px 12px 5px; display:flex; flex-direction:column; justify-content:space-between;
+  box-shadow:0 12px 24px -8px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  overflow:hidden; transition:transform var(--motion-fast) var(--ease-spring-snappy);
+}
+.now-focus-main:hover .hero-book-cover { transform:translateY(-2px) rotate(-1deg); }
+.hero-book-spine {
+  position:absolute; inset:0 auto 0 0; width:9px;
+  background:linear-gradient(90deg, var(--spine-color), rgba(0,0,0,0.08) 65%, rgba(255,255,255,0.22) 88%, transparent);
+}
+.hero-book-kind { font-size:10px; font-weight:650; opacity:0.82; letter-spacing:0.04em; }
+.hero-book-title { font-size:12.5px; font-weight:700; line-height:1.3; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
+.now-focus-body { flex:1; min-width:0; display:flex; flex-direction:column; gap:6px; }
+.now-focus-eyebrow { font-size:12px; font-weight:600; color:var(--accent); }
+.now-focus-title { font-family:var(--font-display); font-size:20px; font-weight:700; line-height:1.25; margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.now-focus-pos { font-size:13px; color:var(--text-muted); margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.now-focus-cta-row { display:flex; align-items:center; gap:14px; margin-top:8px; }
+.now-focus-btn {
+  display:inline-flex; align-items:center; gap:6px; height:36px; padding:0 16px;
+  border-radius:var(--radius-pill); background:var(--accent); color:var(--accent-contrast);
+  font-size:13px; font-weight:600;
+}
+.now-focus-secondary { font-size:12.5px; color:var(--text-muted); text-decoration:none; }
+.now-focus-secondary:hover { color:var(--accent); }
+
+.now-focus-side {
+  display:flex; flex-direction:column; justify-content:center; gap:4px;
+  padding-left:20px; border-left:1px solid var(--border-faint); min-width:0;
+}
+.now-side-heading { font-size:11.5px; font-weight:640; color:var(--text-faint); margin-bottom:4px; }
+.now-side-row {
+  display:flex; align-items:center; gap:10px; padding:7px 8px; margin-inline:-8px;
+  border-radius:10px; text-decoration:none; color:inherit; min-width:0;
+  transition:background-color var(--motion-fast) var(--ease-emphasized);
+}
+.now-side-row:hover { background:var(--bg-hover); }
+.now-side-dot { width:8px; height:8px; border-radius:999px; flex:none; }
+.now-side-copy { flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; }
+.now-side-copy strong { font-size:13px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.now-side-copy small { font-size:11.5px; color:var(--text-faint); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+.entry-chevron { flex-shrink:0; color:var(--text-faint); font-size:13px; transition:transform var(--motion-fast) var(--ease-spring-snappy), color var(--motion-fast) var(--ease-emphasized); }
+@media (hover: hover) {
+  .signal-pill:hover .entry-chevron,
+  .home-row:hover .entry-chevron,
+  .now-side-row:hover .entry-chevron { transform:translateX(2px); color:var(--text-secondary); }
+}
+
+/* Workbench Grid */
 .workbench-grid { display:grid; grid-template-columns:minmax(0,1.42fr) minmax(0,1fr); gap:18px; align-items:stretch; margin-bottom:20px; }
 .workbench-main,.workbench-side { min-width:0; display:flex; flex-direction:column; gap:18px; }
 .workbench-main > .home-panel,.workbench-side > .home-panel { flex:1 1 auto; }
@@ -205,8 +566,8 @@ onBeforeUnmount(() => { active = false; ++request; controller?.abort(); document
 .home-list { display:grid; gap:2px; }
 .home-row { display:flex; align-items:center; gap:12px; min-height:70px; padding:10px 10px; margin-inline:-10px; border-radius:12px; text-decoration:none; color:inherit; min-width:0; transition:background-color var(--motion-fast) var(--ease-emphasized),transform var(--motion-instant) var(--ease-emphasized); }
 .home-row:hover { background-color:var(--bg-hover); }
-.home-row:active,.attention-tile:active { transform:scale(.985); }
-.home-row:focus-visible,.attention-tile:focus-visible,.child-risk:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.home-row:active { transform:scale(.985); }
+.home-row:focus-visible,.child-risk:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .row-icon { flex:none; display:grid; place-items:center; width:36px; height:36px; border-radius:10px; background:var(--surface-subtle); color:var(--text-secondary); font-size:18px; }
 .row-content { display:flex; flex:1; min-width:0; flex-direction:column; gap:4px; }
 .row-content strong { font-size:14.5px; font-weight:600; line-height:1.42; overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow-wrap:anywhere; }
@@ -240,36 +601,38 @@ onBeforeUnmount(() => { active = false; ++request; controller?.abort(); document
 .panel-empty a:hover { text-decoration:underline; text-underline-offset:3px; }
 .home-notice { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 16px; padding:10px 14px; border-radius:12px; border:1px solid color-mix(in srgb, var(--warning) 26%, transparent); background:color-mix(in srgb, var(--warning) 8%, var(--surface-card)); font-size:13px; color:var(--text-primary); min-height:44px; text-decoration:none; }
 .home-notice button { background:none; border:0; font:inherit; color:var(--accent); font-weight:600; min-height:36px; cursor:pointer; }
-.home-system { padding:18px 22px; border:1px solid var(--border-faint); border-radius:var(--radius-content); }
-.home-system header { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px; padding-bottom:12px; border-bottom:1px solid var(--border-faint); }
-.home-system h2 { font-size:14.5px; margin:0; font-weight:650; }
-.home-system header span { font-family:var(--font-mono); font-size:11.5px; padding:2px 8px; border-radius:999px; background:var(--surface-subtle); color:var(--text-muted); }
-.system-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; }
-.system-grid > * { display:grid; gap:6px; text-decoration:none; color:inherit; min-width:0; min-height:44px; padding:6px 8px; margin:-6px -8px; border-radius:10px; transition:background-color var(--motion-fast) ease; }
-.system-grid > a:hover { background:var(--bg-hover); }
-.system-grid span { color:var(--text-faint); font-size:12px; line-height:1.4; }
-.system-grid strong { font-size:13.5px; font-weight:600; display:flex; gap:6px; align-items:center; flex-wrap:wrap; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
-.home-system footer { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-top:14px; padding-top:10px; border-top:1px solid var(--border-faint); font-size:12px; color:var(--text-faint); }
-.home-system footer a { display:flex; align-items:center; gap:4px; min-height:36px; text-decoration:none; color:var(--accent); font-weight:560; font-size:12.5px; }
-.home-system footer a:hover { text-decoration:underline; text-underline-offset:3px; }
-.system-unavailable { font-size:13px; color:var(--text-muted); }
+
+/* Compact Single-Row System Strip */
+.home-system { padding:12px 18px; border:1px solid var(--border-faint); border-radius:16px; }
+.system-strip { display:flex; align-items:center; flex-wrap:wrap; gap:10px 20px; font-size:12.5px; color:var(--text-muted); }
+.system-status-pill { display:inline-flex; align-items:center; gap:7px; font-weight:600; color:var(--text-primary); }
+.system-status-pill code { font-family:var(--font-mono); font-size:11px; padding:1px 7px; border-radius:999px; background:var(--surface-subtle); color:var(--text-muted); font-weight:500; }
+.status-dot { width:7px; height:7px; border-radius:50%; background:var(--success); }
+.system-status-pill.is-warning .status-dot { background:var(--warning); }
+.system-meta-item { font-variant-numeric:tabular-nums; }
+.system-meta-link { display:inline-flex; align-items:center; gap:4px; color:var(--text-muted); text-decoration:none; transition:color var(--motion-fast) ease; }
+.system-meta-link:hover { color:var(--text-primary); }
+.system-meta-link.is-accent { margin-left:auto; color:var(--accent); font-weight:560; }
 .home-brand-slogan { margin:18px 0 4px; text-align:center; font-size:11.5px; letter-spacing:0.02em; color:var(--text-faint); opacity:0.82; }
-@media(max-width:1080px) { .workbench-grid { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); } .system-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+
+@media(max-width:1080px) {
+  .now-focus { grid-template-columns:1fr; }
+  .now-focus-side { padding-left:0; padding-top:14px; border-left:0; border-top:1px solid var(--border-faint); }
+  .workbench-grid { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); }
+}
 @media (max-width: 768px) {
   .home-page { padding-bottom: var(--mobile-page-action-clearance); }
-  .workbench-heading { font-size:13px; margin-bottom:10px; } .workbench-heading small { font-size:11px; }
-  .attention-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-bottom:16px; }
-  .attention-tile { padding:14px; border-radius:16px; position:relative; gap:3px; }
-  .attention-tile strong { font-size:25px; }
-  .attention-tile small { font-size:10.5px; }
-  .attention-top { margin-bottom:8px; }
-  .attention-icon { width:30px; height:30px; font-size:15px; border-radius:8px; }
-  .attention-top .entry-chevron { display:none; }
+  .sanctuary-capture { height:46px; min-height:46px; }
+  .capture-ask-btn { display:none; }
+  .now-focus { padding:16px; }
+  .hero-book-cover { width:72px; height:102px; }
   .workbench-grid { grid-template-columns:minmax(0,1fr); grid-template-areas:'tasks' 'reading' 'wiki' 'memos'; gap:14px; }
   .workbench-main,.workbench-side { display:contents; }
-  .home-row { padding:10px 6px; margin-inline:-6px; gap:10px; } .row-content strong { font-size:15px; } .child-risk { padding-left:48px; }
+  .home-row { padding:10px 6px; margin-inline:-6px; gap:10px; }
+  .row-content strong { font-size:15px; }
+  .child-risk { padding-left:48px; }
   .wiki-row { padding:9px 6px; }
-  .home-system { padding:16px; } .system-grid { gap:14px 10px; }
+  .system-meta-link.is-accent { margin-left:0; }
 }
-@media(prefers-reduced-motion:reduce) { .home-row,.attention-tile,.entry-chevron { transition:none; transform:none!important; } }
+@media(prefers-reduced-motion:reduce) { .home-row,.signal-pill,.entry-chevron,.hero-book-cover { transition:none; transform:none!important; } }
 </style>

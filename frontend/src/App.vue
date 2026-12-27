@@ -5,7 +5,8 @@
     :class="{ 'mobile-focus': isMobile && mobileFocusMode, 'has-mobile-subnav': !!mobileSubnav?.items.length, 'mobile-keyboard-open': dockKeyboardOpen }"
     :style="mobileChatDockStyle"
   >
-    <SkerryBackdrop />
+    <SkerryBackdrop :visible="showBackdrop" />
+    <CommandPalette />
     <!-- Mobile root header: one title. Page-level actions occupy the right slot. -->
     <div v-if="isMobile && !mobileFocusMode && !isNativeAgent" v-glass-lens="'css'" class="mobile-global-header" data-glass="scroll-edge" :class="{ 'header-scrolled': isScrolled }">
       <div class="mobile-header-spacer"></div>
@@ -17,7 +18,8 @@
       <aside
         v-if="!isMobile"
         class="app-aside"
-        :style="{ width: isCollapsed ? '72px' : '232px' }"
+        :class="{ 'is-immersive-hidden': appStore.desktopImmersive }"
+        :style="{ width: appStore.desktopImmersive ? '0px' : (isCollapsed ? '72px' : '232px') }"
       >
         <Sidebar />
       </aside>
@@ -26,6 +28,7 @@
         :class="{
           'mobile-full': isMobile,
           'mobile-focus': isMobile && mobileFocusMode,
+          'desktop-immersive': !isMobile && appStore.desktopImmersive,
           'reader-scroll-locked': lockMobileReaderOuterScroll,
           'task-scroll-locked': lockMobileTaskOuterScroll,
           'native-workspace': isNativeAgent,
@@ -35,7 +38,7 @@
         <div class="route-stage">
           <KnowledgeAgent v-if="nativeVisited" v-show="isNativeAgent" :active="isNativeAgent" />
           <router-view v-if="!isNativeAgent" v-slot="{ Component, route }">
-            <transition name="page-slide" @before-enter="enableEnteringPage" @before-leave="disableLeavingPage">
+            <transition name="page-slide" mode="out-in" @before-enter="enableEnteringPage" @before-leave="disableLeavingPage">
               <component :is="Component" :key="route.path" />
             </transition>
           </router-view>
@@ -60,6 +63,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from './stores/app'
 import SkerryBackdrop from './components/SkerryBackdrop.vue'
 import Sidebar from './components/Sidebar.vue'
+import CommandPalette from './components/CommandPalette.vue'
 const KnowledgeAgent = defineAsyncComponent(() => import('./views/knowledge/KnowledgeAgent.vue'))
 import MobileDock from './components/MobileDock.vue'
 import { shouldLockMobileReaderOuterScroll, shouldLockMobileTaskOuterScroll } from './utils/mobileLayoutPolicy'
@@ -87,6 +91,7 @@ watch(() => route.path, async path => {
   }
 })
 const isCollapsed = computed(() => appStore.sidebarCollapsed)
+const showBackdrop = computed(() => !appStore.desktopImmersive)
 const currentTitle = computed(() => (route.meta?.title as string) || '')
 const appShellRef = ref<HTMLElement | null>(null)
 const registeredMobileSubnav = provideMobileSubnav()
@@ -147,15 +152,24 @@ function onMainScroll(e: Event) {
   appStore.handleScroll(el.scrollTop)
 }
 
+function onGlobalKeydown(e: KeyboardEvent) {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault()
+    appStore.toggleCommandPalette()
+  }
+}
+
 onMounted(() => {
   syncVisualViewport()
   window.visualViewport?.addEventListener('resize', syncVisualViewport)
   window.visualViewport?.addEventListener('scroll', syncVisualViewport)
+  window.addEventListener('keydown', onGlobalKeydown)
   if (isMobile.value && !isCollapsed.value) appStore.setSidebarCollapsed(true)
 })
 onUnmounted(() => {
   window.visualViewport?.removeEventListener('resize', syncVisualViewport)
   window.visualViewport?.removeEventListener('scroll', syncVisualViewport)
+  window.removeEventListener('keydown', onGlobalKeydown)
   document.documentElement.style.removeProperty('--visual-viewport-height')
   document.documentElement.style.removeProperty('--visual-viewport-top')
 })
@@ -439,11 +453,22 @@ code, pre, .code-block { font-family: var(--font-mono); }
   background: transparent;
 }
 
+.app-aside.is-immersive-hidden {
+  width: 0 !important;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .app-main {
   background: transparent;
   padding: 32px var(--page-gutter);
   overflow-y: auto;
   overflow-x: hidden;
+}
+
+.app-main.desktop-immersive {
+  padding: 0;
+  overflow: hidden;
 }
 
 .route-stage {
@@ -462,15 +487,13 @@ code, pre, .code-block { font-family: var(--font-mono); }
 }
 .mobile-keyboard-open .app-main.native-workspace.mobile-full { padding-bottom: 0; }
 
-/* ── Page Transition — stable cross-fade, without locking navigation ── */
+/* ── Page Transition — crisp out-in fade without dual-page ghosting or transform containing-block ── */
 .page-slide-enter-active {
-  transition: opacity var(--motion-page) var(--ease-emphasized);
+  transition: opacity 160ms var(--ease-emphasized);
 }
 .page-slide-leave-active {
-  position: absolute;
-  inset: 0;
   pointer-events: none;
-  transition: opacity var(--motion-fast) var(--ease-emphasized);
+  transition: opacity 90ms var(--ease-emphasized);
 }
 .page-slide-enter-from {
   opacity: 0;

@@ -71,5 +71,5 @@ test('theme switching remains reachable on Home after removing the phone module 
   assert.ok(sidebar.includes('class="collapse-btn theme-toggle"'))
   assert.ok(sidebar.includes('@click="appStore.toggleTheme()"'))
   assert.ok(home.includes('@click="appStore.toggleTheme()"'))
-  assert.match(home, /:aria-label="`切换主题，当前\$\{themeName\}`"/)
+  assert.match(home, /:(?:aria-)?label="`切换主题，当前\$\{themeName\}`"/)
 })

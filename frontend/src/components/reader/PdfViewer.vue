@@ -4,13 +4,13 @@
       <el-icon class="is-loading" aria-hidden="true"><Loading /></el-icon>
     </div>
     <div v-else-if="error" class="pdf-state error"><el-icon aria-hidden="true"><WarningFilled /></el-icon><span>{{ error }}</span></div>
-    <div v-else ref="pagesRef" class="pdf-pages">
+    <div v-else ref="pagesRef" class="pdf-pages" :class="{ 'is-spread': spread }">
       <div
         v-for="p in pageMetas"
         :key="p.num"
         class="pdf-page-wrap"
         :data-page-num="p.num"
-        :style="{ width: p.width + 'px', height: p.height + 'px', marginLeft: Math.max(0, (fitViewportWidth - p.width) / 2) + 'px' }"
+        :style="spread ? { width: p.width + 'px', height: p.height + 'px' } : { width: p.width + 'px', height: p.height + 'px', marginLeft: Math.max(0, (fitViewportWidth - p.width) / 2) + 'px' }"
       >
         <canvas :ref="(el) => setCanvasRef(p.num, el as HTMLCanvasElement | null)" class="pdf-canvas"></canvas>
         <canvas :ref="(el) => setDetailRef(p.num, el as HTMLCanvasElement | null)" class="pdf-canvas pdf-detail-canvas" aria-hidden="true"></canvas>
@@ -42,7 +42,7 @@ import { getPdfRenderPolicy, isPhoneViewport } from '@/utils/mobileLayoutPolicy'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl
 
-const props = defineProps<{ src: string }>()
+const props = withDefaults(defineProps<{ src: string; spread?: boolean }>(), { spread: false })
 const emit = defineEmits<{
   outline: [items: { text: string; level: number; page: number }[]]
   pagechange: [page: number, src: string]
@@ -138,7 +138,12 @@ function computeFitScale(page: pdfjsLib.PDFPageProxy): number {
   const style = scrollRef.value ? getComputedStyle(scrollRef.value) : null
   const padding = Number.parseFloat(style?.paddingLeft ?? '0') + Number.parseFloat(style?.paddingRight ?? '0')
   const viewport0 = page.getViewport({ scale: 1 })
-  const scale = computePdfFitScale(root?.clientWidth ?? 800, viewport0.width, padding, isPhoneViewport(window.innerWidth) ? 0 : 2) || fitScale
+  const rawWidth = root?.clientWidth ?? 800
+  const effectiveWidth = props.spread && !isPhoneViewport(window.innerWidth)
+    ? Math.max(320, (rawWidth - padding - 20) / 2)
+    : rawWidth
+  const effectivePadding = props.spread && !isPhoneViewport(window.innerWidth) ? 0 : padding
+  const scale = computePdfFitScale(effectiveWidth, viewport0.width, effectivePadding, isPhoneViewport(window.innerWidth) ? 0 : 2) || fitScale
   fitViewportWidth.value = scale * viewport0.width
   return scale
 }
@@ -863,6 +868,7 @@ function setupResizeObserver() {
 }
 
 watch(() => props.src, () => { void load() })
+watch(() => props.spread, () => { void rerenderAll() })
 watch(() => appStore.theme, (t) => { theme.value = t })
 
 onMounted(() => {
@@ -926,6 +932,14 @@ onBeforeUnmount(() => {
   width: max-content;
   min-width: 100%;
   gap: 16px;
+}
+.pdf-pages.is-spread {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  justify-content: center;
+  align-items: start;
+  width: 100%;
+  gap: 16px 14px;
 }
 .pdf-page-wrap {
   position: relative;

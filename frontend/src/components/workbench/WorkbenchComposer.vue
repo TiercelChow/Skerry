@@ -83,7 +83,7 @@
           </el-popover>
           <el-button v-if="state.running" data-icon-only circle class="workbench-stop" :loading="state.stopping" :disabled="state.stopping || state.connection !== 'ready'" aria-label="停止本轮" @click="$emit('stop')"><span class="stop-square" aria-hidden="true" /></el-button>
           <span class="workbench-send-surface" :class="{ disabled: !canSend }">
-            <el-button class="workbench-send" data-icon-only native-type="submit" circle type="primary" :loading="state.sending" :disabled="!canSend" :aria-label="state.running ? '补充要求并排队' : '发送需求'"><el-icon><Top /></el-icon></el-button>
+            <el-button class="workbench-send" data-icon-only native-type="submit" circle :type="canSend ? 'primary' : 'default'" :loading="state.sending" :disabled="!canSend" :aria-label="state.running ? '补充要求并排队' : '发送需求'"><el-icon><Top /></el-icon></el-button>
           </span>
         </div>
       </div>

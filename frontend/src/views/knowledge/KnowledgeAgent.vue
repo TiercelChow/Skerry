@@ -2,9 +2,9 @@
   <section class="skerry-workbench" aria-label="Skerry 工作台">
     <header class="page-header knowledge-heading workbench-header">
       <div class="workbench-heading">
-        <h1 class="page-title">工作台</h1>
         <el-button data-icon-only text circle class="workbench-toggle-history" :aria-expanded="historyVisible" :aria-label="historyVisible ? '收起会话列表' : '展开会话列表'" :title="historyVisible ? '收起会话列表' : '展开会话列表'" @click="historyVisible = !historyVisible"><el-icon><Fold v-if="historyVisible" /><Expand v-else /></el-icon></el-button>
         <el-button data-icon-only text circle class="workbench-mobile-history" aria-label="打开会话列表" @click="historyOpen = true"><el-icon><ChatDotRound /></el-icon></el-button>
+        <h1 class="page-title">工作台</h1>
         <span v-if="state.sessionId" class="workbench-title-separator" aria-hidden="true">/</span><span v-if="state.sessionId" class="workbench-session-title" :title="state.title">{{ state.title || '未命名会话' }}</span>
       </div>
       <div class="header-actions workbench-header-actions">
@@ -35,7 +35,7 @@
             <div v-if="state.loadingHistory && !state.messages.length" class="workbench-loading" role="status"><el-icon class="is-loading"><Loading /></el-icon><span>正在读取会话…</span></div>
             <WorkbenchMessage v-for="entry in transcript" :key="entry.key"
               :message="entry.row" :steps="entry.steps" :phase="entry.phase"
-              @citation="openCitation" @artifact="openArtifact" @continue="continueWith" @file-back="fileBackToWiki" />
+              @citation="openCitation" @artifact="openArtifact" @continue="continueWith" @file-back="fileBackToWiki" @save-memo="saveAnswerToMemo" />
             <WorkbenchInteractions :items="currentInteractions" @approval="answerApproval" @questions="answerQuestions" />
           </div>
         </div>
@@ -86,6 +86,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElCheckbox, ElCheckboxGroup } from 'element-plus'
 import { ChatDotRound, Clock, Collection, Document, Expand, Files, Fold, Loading, Monitor, Plus, Search } from '@element-plus/icons-vue'
 import { listBookKnowledgeBases } from '@/api/knowledge'
+import { createMemo } from '@/api'
+import { ElMessage } from 'element-plus'
 import KnowledgeDialog from '@/components/knowledge/KnowledgeDialog.vue'
 import { usePhoneViewport } from '@/composables/usePhoneViewport'
 import MotionDrawer from '@/components/motion/MotionDrawer.vue'
@@ -121,7 +123,7 @@ const loadingBases = ref(false)
 const reconnecting = ref(false)
 const actionError = ref('')
 const { width } = usePhoneViewport()
-const inspectorDocked = computed(() => width.value > 1400)
+const inspectorDocked = computed(() => width.value > 1180)
 const panelOpen = ref(false)
 const panelTab = ref<'sources' | 'artifacts'>('sources')
 const historyOpen = ref(false)
@@ -235,6 +237,18 @@ function fileBackToWiki() {
   if (!inspectorDocked.value) panelOpen.value = false
   void nextTick(() => composer.value?.focus())
 }
+async function saveAnswerToMemo(message: { text: string }) {
+  const text = message.text.trim()
+  if (!text) return
+  const title = state.title ? `**${state.title}**\n\n` : ''
+  try {
+    await createMemo(`${title}${text.slice(0, 4000)}`, undefined, ['工作台沉淀'])
+    ElMessage.success('已存为时光机小记')
+    window.dispatchEvent(new CustomEvent('skerry-memo-created'))
+  } catch {
+    ElMessage.error('保存小记失败，请检查本地服务')
+  }
+}
 function rememberScroll() { const root = scrollRoot.value; if (root) autoFollow = root.scrollHeight - root.scrollTop - root.clientHeight < 96 }
 async function loadOlder() {
   const root = scrollRoot.value
@@ -263,12 +277,16 @@ watch(() => [state.messages.length, state.messages[state.messages.length - 1]?.t
   if (pendingRestore !== undefined && !state.loadingHistory) { root.scrollTop = pendingRestore; pendingRestore = undefined }
   else if (autoFollow) root.scrollTop = root.scrollHeight
 })
-// A reader deep link starts a draft, never a submission or a rebind of the last session.
-watch(() => props.active && !archiveOpen.value && route.query.base, id => {
-  if (typeof id !== 'string' || !id || state.sending) return
+// A reader deep link or Home quick-ask pre-fills a fresh draft, never auto-submitting.
+watch(() => props.active && !archiveOpen.value && (route.query.base || route.query.prompt), () => {
+  const id = typeof route.query.base === 'string' ? route.query.base : ''
+  const promptText = typeof route.query.prompt === 'string' ? route.query.prompt : ''
+  if ((!id && !promptText) || state.sending) return
   workbench.newSession()
-  draft.value.bases = [id]
+  if (id) draft.value.bases = [id]
+  if (promptText) draft.value.text = promptText
   void router.replace('/knowledge/agent')
+  void nextTick(() => composer.value?.focus())
 }, { immediate: true })
 watch(() => props.active, active => {
   if (!active) { historyOpen.value = false; panelOpen.value = false; return }

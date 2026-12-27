@@ -25,15 +25,39 @@
           <el-icon><Connection /></el-icon>
           <span class="repo-branch-name">{{ repo.current_branch }}</span>
         </div>
-        <div class="repo-path" :title="repo.path">{{ repo.path }}</div>
-        <div class="repo-meta" v-if="repo.languages && Object.keys(repo.languages).length > 0">
-          <span v-for="(ratio, lang) in repo.languages" :key="lang" class="lang-tag">
-            {{ lang }} {{ (ratio * 100).toFixed(0) }}%
-          </span>
+        <button type="button" class="repo-path" :title="`${repo.path}（点击复制）`" @click="copyRepoPath(repo.path)">
+          <span>{{ compactPath(repo.path) }}</span>
+        </button>
+        <div class="repo-lang-summary" v-if="repo.languages && Object.keys(repo.languages).length > 0">
+          <div class="lang-bar" role="img" :aria-label="`${repo.name} 语言占比`">
+            <span
+              v-for="seg in sortedLanguages(repo.languages)"
+              :key="seg.lang"
+              class="lang-bar-seg"
+              :style="{ width: `${Math.max(2, seg.pct)}%`, background: langColor(seg.lang) }"
+              :title="`${seg.lang} ${seg.pct.toFixed(1)}%`"
+            />
+          </div>
+          <div class="repo-meta">
+            <span v-for="seg in sortedLanguages(repo.languages).slice(0, 4)" :key="seg.lang" class="lang-tag">
+              <i class="lang-dot" :style="{ background: langColor(seg.lang) }" aria-hidden="true"></i>
+              {{ seg.lang }} {{ seg.pct.toFixed(0) }}%
+            </span>
+          </div>
         </div>
         <div class="repo-actions">
-          <UiAction :icon="View" label="查看仓库详情" @click="viewDetail(repo.name)" />
-          <UiAction :icon="isMobile ? CopyDocument : Monitor" :label="isMobile ? '复制仓库路径' : '在 VSCode 打开仓库'" @click="openRepo(repo)" />
+          <template v-if="!isMobile">
+            <el-button size="small" @click="viewDetail(repo.name)">
+              <el-icon><View /></el-icon><span>查看详情</span>
+            </el-button>
+            <el-button size="small" type="primary" @click="openRepo(repo)">
+              <el-icon><Monitor /></el-icon><span>VSCode 打开</span>
+            </el-button>
+          </template>
+          <template v-else>
+            <UiAction :icon="View" label="查看仓库详情" @click="viewDetail(repo.name)" />
+            <UiAction :icon="CopyDocument" label="复制仓库路径" @click="openRepo(repo)" />
+          </template>
         </div>
       </div>
     </TransitionGroup>
@@ -101,6 +125,7 @@
 
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted } from 'vue'
+import { useRoute } from 'vue-router'
 import { addCodeRepo, listCodeRepos, getRepoDetail, openInVscode } from '@/api'
 import { Refresh, Plus, Connection, View, Monitor, CopyDocument } from '@element-plus/icons-vue'
 import { freezeCollectionLeave, resetCollectionEnter } from '@/utils/collectionMotion'
@@ -132,9 +157,56 @@ const showDetailDialog = ref(false)
 const adding = ref(false)
 const selectedRepo = ref<RepoDetail | null>(null)
 const addForm = ref({ path: '', name: '' })
+const route = useRoute()
 const windowWidth = ref(window.innerWidth)
 const isMobile = computed(() => windowWidth.value <= 768)
 function onResize() { windowWidth.value = window.innerWidth }
+
+const LANG_COLORS: Record<string, string> = {
+  TypeScript: '#3178c6',
+  JavaScript: '#f1e05a',
+  Python: '#3572a5',
+  Rust: '#dea584',
+  Vue: '#41b883',
+  Go: '#00add8',
+  'C++': '#f34b7d',
+  C: '#555555',
+  Markdown: '#5c6bc0',
+  JSON: '#8c92ac',
+  Shell: '#89e051',
+  YAML: '#cb171e',
+  TOML: '#9c4221',
+  SQL: '#e38c00',
+  HTML: '#e34c26',
+  CSS: '#563d7c',
+}
+
+function langColor(lang: string) {
+  return LANG_COLORS[lang] || '#7c85a6'
+}
+
+function sortedLanguages(langs: Record<string, number>) {
+  return Object.entries(langs)
+    .map(([lang, ratio]) => ({ lang, pct: ratio * 100 }))
+    .filter(item => item.pct >= 0.5)
+    .sort((a, b) => b.pct - a.pct)
+}
+
+function compactPath(path: string) {
+  if (path.length <= 46) return path
+  const parts = path.split('/').filter(Boolean)
+  if (parts.length <= 3) return path
+  return `~/${parts.slice(-3).join('/')}`
+}
+
+async function copyRepoPath(path: string) {
+  try {
+    await navigator.clipboard.writeText(path)
+    ElMessage.success('仓库路径已复制')
+  } catch {
+    ElMessage.info(path)
+  }
+}
 
 async function loadRepos() {
   loading.value = true
@@ -200,9 +272,12 @@ async function openRepo(repo: RepoInfo) {
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
   window.addEventListener('resize', onResize)
-  loadRepos()
+  await loadRepos()
+  if (typeof route.query.repo === 'string' && route.query.repo) {
+    void viewDetail(route.query.repo)
+  }
 })
 onUnmounted(() => window.removeEventListener('resize', onResize))
 </script>
@@ -229,13 +304,40 @@ onUnmounted(() => window.removeEventListener('resize', onResize))
 .repo-branch-name { min-width: 0; overflow-wrap: anywhere; }
 .repo-branch :deep(.el-icon) { flex-shrink: 0; }
 .repo-path {
-  font-size: 12px; color: var(--text-faint); font-family: var(--font-mono); margin-bottom: 14px;
-  word-break: break-all; overflow: hidden; text-overflow: ellipsis;
-  display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; max-height: 2.8em;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-size: 12px;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  margin-bottom: 14px;
+  cursor: pointer;
 }
-.repo-meta { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
-.lang-tag { max-width: 100%; overflow-wrap: anywhere; font-size: 11px; font-weight: 550; padding: 3px 9px; border-radius: 999px; background: var(--surface-subtle); color: var(--text-secondary); }
-.repo-actions { display: flex; gap: 6px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border-faint); justify-content: flex-end; }
+.repo-path:hover { color: var(--text-secondary); }
+.repo-path span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.repo-lang-summary { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+.lang-bar {
+  display: flex;
+  height: 7px;
+  width: 100%;
+  border-radius: 999px;
+  overflow: hidden;
+  gap: 2px;
+  background: var(--surface-subtle);
+}
+.lang-bar-seg { display: block; height: 100%; border-radius: 2px; }
+.repo-meta { display: flex; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 0; }
+.lang-tag { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; overflow-wrap: anywhere; font-size: 11.5px; font-weight: 550; padding: 0; border-radius: 999px; background: transparent; color: var(--text-secondary); }
+.lang-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.repo-actions { display: flex; gap: 8px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border-faint); justify-content: flex-end; }
 
 /* Target only this dialog: Element Plus overlays may render outside the page. */
 :global(:root[data-theme] .repo-detail-dialog) {

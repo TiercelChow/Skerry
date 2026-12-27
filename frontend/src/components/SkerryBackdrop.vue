@@ -1,6 +1,13 @@
 <template>
   <!-- The reef follows the 512px app mark. Only the water extends beyond the icon. -->
-  <svg class="skerry-backdrop" viewBox="-420 145 1020 367" preserveAspectRatio="xMaxYMin meet" aria-hidden="true" focusable="false">
+  <svg
+    class="skerry-backdrop"
+    :class="{ 'is-hidden': !visible }"
+    viewBox="-420 145 1020 367"
+    preserveAspectRatio="xMaxYMin meet"
+    aria-hidden="true"
+    focusable="false"
+  >
     <g fill="currentColor">
       <path d="M30 317 64 287 103 274 128 257 189 244 213 212 219 206 327 181 376 187 393 218 416 230 429 255 449 271 471 296 482 314 491 319 362 324 200 329Z" />
       <path fill="var(--bg-base)" opacity=".38" d="M30 317 64 287 103 274 128 257 189 244 213 212 230 218 221 238 196 271 150 288 121 308 84 305Z" />
@@ -13,6 +20,10 @@
     <path fill="var(--deep)" d="M-10 518C97 451 142 453 233 448S426 387 512 371Q566 361 600 366V690H-420V630Q-140 610 -10 518Z" />
   </svg>
 </template>
+
+<script setup lang="ts">
+withDefaults(defineProps<{ visible?: boolean }>(), { visible: true })
+</script>
 
 <style scoped>
 .skerry-backdrop {
@@ -30,6 +41,10 @@
   mask-image: linear-gradient(to right, transparent 4%, #000 54%);
   pointer-events: none;
   user-select: none;
+  transition: opacity 260ms var(--ease-emphasized);
+}
+.skerry-backdrop.is-hidden {
+  opacity: 0 !important;
 }
 :root[data-theme="dark"] .skerry-backdrop {
   color: #8eb2dc;

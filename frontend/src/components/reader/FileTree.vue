@@ -1,7 +1,7 @@
 <template>
   <div ref="rootEl" class="file-tree">
-    <div v-if="!entries.length" class="ft-empty">暂无文件</div>
-    <div v-for="entry in entries" :key="entry.path" class="ft-node">
+    <div v-if="!sortedEntries.length" class="ft-empty">暂无文件</div>
+    <div v-for="entry in sortedEntries" :key="entry.path" class="ft-node">
       <!-- Directory -->
       <div
         v-if="entry.is_dir"
@@ -47,15 +47,26 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { CaretBottom, CaretRight, Folder, FolderOpened, Document, Files } from '@element-plus/icons-vue'
 import type { DirEntry } from '@/api/reader'
+import { isHiddenOrTempReaderFile, naturalCompareNames } from '@/utils/bookWheelModel'
 
 const props = withDefaults(
   defineProps<{ entries: DirEntry[]; activePath?: string; level?: number }>(),
   { activePath: '', level: 0 },
 )
 const emit = defineEmits<{ select: [path: string] }>()
+
+const sortedEntries = computed(() =>
+  props.entries
+    .filter(e => !isHiddenOrTempReaderFile(e.name))
+    .slice()
+    .sort((a, b) => {
+      if (a.is_dir !== b.is_dir) return a.is_dir ? -1 : 1
+      return naturalCompareNames(a.name, b.name)
+    }),
+)
 
 // Only the directories along the path to the active file are expanded — not
 // every top-level dir. Opening a folder used to expand everything, burying
