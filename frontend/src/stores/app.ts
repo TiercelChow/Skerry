@@ -5,7 +5,13 @@ import { applyPin, computeScrollState, rebaselinePin } from '@/utils/toolbarColl
 export interface HealthStatus {
   status: string
   version: string
+  tools_count?: number
+  uptime_seconds?: number
   components: Record<string, string>
+  storage?: {
+    path: string
+    exists: boolean
+  }
 }
 
 export const useAppStore = defineStore('app', () => {
@@ -20,8 +26,9 @@ export const useAppStore = defineStore('app', () => {
   const pinScrollTop = ref(0)
   // Reader immersive/fullscreen hides the grip even when scrolled.
   const immersiveHidden = ref(false)
-  // Desktop Command Palette (Cmd/Ctrl + K) and backdrop layering state.
+  // Desktop Command Palette (Cmd/Ctrl + K), About modal, and backdrop layering state.
   const commandPaletteOpen = ref(false)
+  const aboutOpen = ref(false)
   const readerReadingActive = ref(false)
   const desktopImmersive = ref(false)
   // Brief grace window after a pin during which the layout shift from the
@@ -118,6 +125,14 @@ export const useAppStore = defineStore('app', () => {
     commandPaletteOpen.value = !commandPaletteOpen.value
   }
 
+  function openAbout() {
+    aboutOpen.value = true
+  }
+
+  function closeAbout() {
+    aboutOpen.value = false
+  }
+
   function setReaderReadingActive(active: boolean) {
     readerReadingActive.value = active
   }
@@ -134,8 +149,8 @@ export const useAppStore = defineStore('app', () => {
 
   async function fetchHealth() {
     try {
-      const { data } = await (await import('@/api')).default.get('/health')
-      healthStatus.value = data
+      const res = await (await import('@/api')).default.get('/health') as unknown as HealthStatus | { data?: HealthStatus }
+      healthStatus.value = (res && 'status' in res ? res : res?.data) ?? null
     } catch (e) {
       console.error('健康检查失败:', e)
     }
@@ -151,6 +166,7 @@ export const useAppStore = defineStore('app', () => {
     pinScrollTop,
     immersiveHidden,
     commandPaletteOpen,
+    aboutOpen,
     readerReadingActive,
     desktopImmersive,
     toggleSidebar,
@@ -164,6 +180,8 @@ export const useAppStore = defineStore('app', () => {
     openCommandPalette,
     closeCommandPalette,
     toggleCommandPalette,
+    openAbout,
+    closeAbout,
     setReaderReadingActive,
     setDesktopImmersive,
     fetchHealth,

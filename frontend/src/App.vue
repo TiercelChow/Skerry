@@ -7,6 +7,7 @@
   >
     <SkerryBackdrop :visible="showBackdrop" />
     <CommandPalette />
+    <AboutModal />
     <!-- Mobile root header: one title. Page-level actions occupy the right slot. -->
     <div v-if="isMobile && !mobileFocusMode && !isNativeAgent" v-glass-lens="'css'" class="mobile-global-header" data-glass="scroll-edge" :class="{ 'header-scrolled': isScrolled }">
       <div class="mobile-header-spacer"></div>
@@ -64,6 +65,7 @@ import { useAppStore } from './stores/app'
 import SkerryBackdrop from './components/SkerryBackdrop.vue'
 import Sidebar from './components/Sidebar.vue'
 import CommandPalette from './components/CommandPalette.vue'
+import AboutModal from './components/AboutModal.vue'
 const KnowledgeAgent = defineAsyncComponent(() => import('./views/knowledge/KnowledgeAgent.vue'))
 import MobileDock from './components/MobileDock.vue'
 import { shouldLockMobileReaderOuterScroll, shouldLockMobileTaskOuterScroll } from './utils/mobileLayoutPolicy'
@@ -80,6 +82,14 @@ const isNativeAgent = computed(() => route.path === '/knowledge/agent' || route.
 const nativeVisited = ref(isNativeAgent.value)
 watch(isNativeAgent, active => { if (active) nativeVisited.value = true })
 const appStore = useAppStore()
+watch(() => route.query.about, val => {
+  if (val === '1') {
+    appStore.openAbout()
+    const nextQuery = { ...route.query }
+    delete nextQuery.about
+    void router.replace({ path: route.path, query: nextQuery })
+  }
+}, { immediate: true })
 // Reset scroll state when navigating between pages.
 watch(() => route.path, async path => {
   appStore.handleScroll(0)

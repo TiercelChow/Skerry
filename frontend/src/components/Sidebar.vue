@@ -1,13 +1,13 @@
 <template>
   <div class="sidebar" :class="{ collapsed: isCollapsed }">
     <!-- Logo -->
-    <div class="logo-section">
+    <button class="logo-section" type="button" aria-label="关于 Skerry" title="关于 Skerry" @click="appStore.openAbout()">
       <img class="logo-mark" src="/skerry-icon-64.png" alt="" aria-hidden="true" />
       <div class="logo-brand" :aria-hidden="isCollapsed ? true : undefined">
         <span class="logo-name">Skerry</span>
         <span class="logo-slogan">Your private sanctuary of clarity.</span>
       </div>
-    </div>
+    </button>
 
     <!-- Global Command Palette Trigger (⌘K) -->
     <button
@@ -53,6 +53,10 @@
 
     <!-- Collapse Toggle -->
     <div class="sidebar-footer">
+      <button class="collapse-btn" type="button" aria-label="关于 Skerry" title="关于 Skerry" @click="appStore.openAbout()">
+        <el-icon :size="17"><InfoFilled /></el-icon>
+        <span class="nav-label" :aria-hidden="isCollapsed ? true : undefined">关于 Skerry</span>
+      </button>
       <button class="collapse-btn theme-toggle" type="button" :aria-label="`切换主题，当前${themeName}`" :title="`切换主题，当前${themeName}`" @click="appStore.toggleTheme()">
         <el-icon :size="17"><component :is="themeIcon" /></el-icon>
         <span class="nav-label" :aria-hidden="isCollapsed ? true : undefined">外观 · {{ themeName }}</span>
@@ -83,6 +87,7 @@ import {
   Expand,
   Fold,
   Search,
+  InfoFilled,
   Sunny,
   Moon,
   View,
@@ -170,13 +175,23 @@ function isActive(path: string) {
 
 /* ── Logo ── */
 .logo-section {
+  width: 100%;
   min-height: 56px;
   display: grid;
   grid-template-columns: var(--sidebar-icon-track) minmax(0, 1fr);
   align-items: center;
   padding: 4px 0;
   margin-bottom: 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
   flex-shrink: 0;
+  transition: background-color var(--motion-fast) var(--ease-emphasized);
+}
+.logo-section:hover {
+  background: var(--bg-hover);
 }
 
 .logo-mark {

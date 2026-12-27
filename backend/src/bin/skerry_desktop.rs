@@ -405,6 +405,12 @@ fn main() {
     );
     let open_data_item = MenuItem::with_id(MenuId::new("open_data"), "打开数据目录", true, None);
     let open_log_item = MenuItem::with_id(MenuId::new("open_log"), "查看运行日志", true, None);
+    let about_item = MenuItem::with_id(
+        MenuId::new("about"),
+        format!("关于 Skerry (v{})", env!("CARGO_PKG_VERSION")),
+        true,
+        None,
+    );
     let quit_item = MenuItem::with_id(MenuId::new("quit"), "退出 Skerry", true, None);
 
     let menu = Menu::new();
@@ -421,6 +427,7 @@ fn main() {
     let _ = menu.append(&open_data_item);
     let _ = menu.append(&open_log_item);
     let _ = menu.append(&PredefinedMenuItem::separator());
+    let _ = menu.append(&about_item);
     let _ = menu.append(&quit_item);
 
     let mut tray_icon: Option<TrayIcon> = None;
@@ -513,6 +520,9 @@ fn main() {
                             let _ = OpenOptions::new().create(true).append(true).open(&log);
                         }
                         open_path(&log);
+                    }
+                    "about" => {
+                        let _ = open::that(format!("http://127.0.0.1:{port}/?about=1"));
                     }
                     "quit" => {
                         status_item.set_text("○ 正在关闭…");

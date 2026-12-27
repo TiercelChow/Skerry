@@ -100,6 +100,7 @@ import {
   Finished,
   FolderOpened,
   House,
+  InfoFilled,
   Loading,
   Notebook,
   Plus,
@@ -332,6 +333,15 @@ const quickCommands = computed<PaletteItem[]>(() => {
       icon: markRaw(Setting),
       action: () => { void router.push('/knowledge/settings') },
     },
+    {
+      id: 'act-about',
+      group: '快捷操作',
+      title: '关于 Skerry',
+      subtitle: '查看版本、运行状态、数据目录与开源仓库',
+      keywords: 'about version info github 关于 版本',
+      icon: markRaw(InfoFilled),
+      action: () => { appStore.openAbout() },
+    },
   ]
 })
 
@@ -420,7 +430,7 @@ const commandModeActions = computed<PaletteItem[]>(() => [
     icon: markRaw(Sunny),
     action: () => { appStore.setTheme('eye-care'); ElMessage.success('已切换至护眼模式') },
   },
-  ...quickCommands.value.filter(c => c.id.startsWith('nav-')),
+  ...quickCommands.value.filter(c => c.id.startsWith('nav-') || c.id === 'act-about'),
 ])
 
 const items = computed<PaletteItem[]>(() => {
