@@ -43,3 +43,7 @@ Thumbs.db
 
 # Superpowers brainstorm/plan scratch
 .superpowers/
+
+# Desktop installers and generated packaging assets
+dist/
+packaging/assets/

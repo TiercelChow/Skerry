@@ -1,92 +1,13 @@
-mod api;
-mod config;
-mod core;
-mod daemon;
-mod error;
-mod frontend_assets;
-mod infra;
-mod models;
-mod paths;
-mod startup_migration;
-mod timeline_migration;
-mod tools;
-
-use std::net::SocketAddr;
-use std::sync::Arc;
-use tokio::net::TcpListener;
-use tokio::signal;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
-use crate::config::AppConfig;
-use crate::core::book_wiki::BookWikiService;
-use crate::core::code_repo::manager::{RepoManager, RepoManagerConfig};
-use crate::core::code_repo::note_linker::NoteLinker;
-use crate::core::knowledge_mcp::KnowledgeMcpService;
-use crate::core::native_dsh::NativeDsh;
-use crate::core::native_skills::NativeSkillStore;
-use crate::core::tasks::TaskService;
-use crate::core::timeline::store::TimelineStore;
-use crate::core::timeline::{MemoManager, TimelineConfig, TimelineService};
-use crate::infra::book_wiki_store::BookWikiStore;
-use crate::infra::sqlite_store::SqliteStore;
-use crate::infra::task_index_store::SqliteTaskIndexStore;
-use crate::infra::timeline_images::{TimelineImages, DEFAULT_CACHE_BYTES};
-use crate::timeline_migration::migrate_timeline_images;
-use crate::tools::handlers::register_all_tools;
-use crate::tools::registry::ToolRegistry;
-
-/// Application shared context — injected into all handlers.
-pub struct AppContext {
-    pub config: Arc<AppConfig>,
-    pub components: Arc<std::sync::Mutex<ComponentStatus>>,
-    pub tool_registry: Arc<ToolRegistry>,
-    pub db: Arc<SqliteStore>,
-    pub repo_manager: Arc<RepoManager>,
-    pub note_linker: Arc<NoteLinker>,
-    pub timeline_service: Arc<TimelineService>,
-    pub memo_manager: Arc<MemoManager>,
-    pub task_service: Arc<TaskService>,
-    pub book_wiki_service: Arc<BookWikiService>,
-    pub native_dsh: Arc<NativeDsh>,
-    pub knowledge_mcp: Arc<KnowledgeMcpService>,
-    pub native_skills: Arc<NativeSkillStore>,
-    /// Server start time — used to compute uptime in health endpoint.
-    pub start_time: chrono::DateTime<chrono::Utc>,
-}
-
-struct NativeServices {
-    dsh: Arc<NativeDsh>,
-    mcp: Arc<KnowledgeMcpService>,
-    skills: Arc<NativeSkillStore>,
-}
-
-impl NativeServices {
-    fn new(db: Arc<SqliteStore>) -> Result<Self, error::SkerryError> {
-        let directory = db
-            .database_path()
-            .parent()
-            .ok_or_else(|| error::SkerryError::ConfigError("数据目录无效".into()))?;
-        let store = BookWikiStore::new(db.clone());
-        let skills = Arc::new(NativeSkillStore::new(directory.join("skills"))?);
-        skills.migrate_legacy(&store)?;
-        Ok(Self {
-            dsh: Arc::new(NativeDsh::new(directory)?),
-            mcp: Arc::new(KnowledgeMcpService::new(store, directory)?),
-            skills,
-        })
-    }
-}
-
-/// Tracks which components are operational.
-#[derive(Debug, Clone, Default)]
-pub struct ComponentStatus {
-    pub server: String,
-    pub sqlite: String,
-    pub timeline: String,
-    pub code_repo: String,
-}
-
-const BRAND_SLOGAN: &str = "Your private sanctuary of clarity.";
+use skerry::config::AppConfig;
+use skerry::daemon;
+use skerry::error;
+use skerry::infra::sqlite_store::SqliteStore;
+use skerry::paths;
+use skerry::startup_migration;
+use skerry::timeline_migration::migrate_timeline_images;
+use skerry::BRAND_SLOGAN;
 
 // ── CLI ───────────────────────────────────────────────────────────────
 
@@ -187,7 +108,6 @@ fn main() {
     }
     match cli.cmd {
         None => {
-            // No subcommand — default to foreground start (dev mode: `cargo run`).
             init_logging();
             run_server(cli.host, cli.port);
         }
@@ -197,16 +117,13 @@ fn main() {
             foreground,
         }) => {
             if foreground {
-                // Run in foreground — init logging to stderr, run server directly.
                 init_logging();
                 run_server(host, port);
             } else {
-                // Daemonize.
                 if daemon::is_running() {
                     eprintln!("Skerry is already running (PID: {:?})", daemon::read_pid());
                     std::process::exit(1);
                 }
-                // 端口预检：避免 daemonize 后才发现端口被占，留下孤儿 PID 文件
                 let bind_port = port
                     .or_else(|| AppConfig::load().ok().map(|config| config.server.port))
                     .unwrap_or_else(|| AppConfig::default().server.port);
@@ -216,12 +133,10 @@ fn main() {
                 }
                 match daemon::daemonize() {
                     Ok(0) => {
-                        // We're the child — init logging and run.
                         init_logging();
                         run_server(host, port);
                     }
                     Ok(child_pid) => {
-                        // We're the parent — child is running.
                         println!("Skerry started (PID: {child_pid})");
                         println!("Log: {}", paths::log_file().display());
                     }
@@ -298,274 +213,12 @@ fn init_logging() {
 fn run_server(host_override: Option<String>, port_override: Option<u16>) {
     let rt = tokio::runtime::Runtime::new().expect("failed to create Tokio runtime");
     rt.block_on(async {
-        if let Err(e) = run_server_async(host_override, port_override).await {
+        if let Err(e) = skerry::run_server_managed(host_override, port_override, None, None).await {
             tracing::error!("Fatal error: {e}");
             daemon::remove_own_pid();
             std::process::exit(1);
         }
     });
-}
-
-async fn run_server_async(
-    host_override: Option<String>,
-    port_override: Option<u16>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    tracing::info!("Skerry 启动中... ({})", BRAND_SLOGAN);
-
-    let start_time = chrono::Utc::now();
-
-    // Load config
-    let mut config = AppConfig::load().unwrap_or_else(|e| {
-        tracing::warn!("配置加载失败: {e}，使用默认配置");
-        AppConfig::default()
-    });
-
-    // CLI overrides applied later (after DB config) for highest priority.
-
-    // Initialize SQLite
-    let mut components = ComponentStatus {
-        server: "ok".to_string(),
-        sqlite: "pending".to_string(),
-        timeline: "pending".to_string(),
-        code_repo: "pending".to_string(),
-    };
-    let db = match SqliteStore::new_with_backup_retention(
-        &config.storage.db_path,
-        config.storage.backup_retention,
-    ) {
-        Ok(store) => {
-            components.sqlite = "ok".to_string();
-            tracing::info!("SQLite 初始化成功: {:?}", config.storage.db_path);
-            Arc::new(store)
-        }
-        Err(e) => {
-            tracing::error!("SQLite 初始化失败: {e}");
-            std::process::exit(1);
-        }
-    };
-
-    // Load saved config from DB
-    if let Ok(Some(saved_json)) = db.get_state("system_config") {
-        if let Ok(saved) = serde_json::from_str::<serde_json::Value>(&saved_json) {
-            // Server config (host/port) — can be set via `skerry config set server.host`
-            if let Some(srv) = saved.get("server") {
-                if let Some(h) = srv
-                    .get("host")
-                    .and_then(|v| v.as_str())
-                    .filter(|s| !s.is_empty())
-                {
-                    config.server.host = h.to_string();
-                }
-                if let Some(p) = srv.get("port").and_then(|v| v.as_u64()) {
-                    config.server.port = p as u16;
-                }
-            }
-            if let Some(llm) = saved.get("llm") {
-                if let Some(p) = llm.get("provider").and_then(|v| v.as_str()) {
-                    config.llm.provider = p.to_string();
-                }
-                if let Some(m) = llm.get("model").and_then(|v| v.as_str()) {
-                    config.llm.model = m.to_string();
-                }
-                if let Some(k) = llm
-                    .get("api_key")
-                    .and_then(|v| v.as_str())
-                    .filter(|s| !s.is_empty())
-                {
-                    config.llm.api_key = Some(k.to_string());
-                }
-                if let Some(k) = llm
-                    .get("api_key_env")
-                    .and_then(|v| v.as_str())
-                    .filter(|s| !s.is_empty())
-                {
-                    config.llm.api_key_env = Some(k.to_string());
-                }
-                if let Some(u) = llm
-                    .get("base_url")
-                    .and_then(|v| v.as_str())
-                    .filter(|s| !s.is_empty())
-                {
-                    config.llm.base_url = Some(u.to_string());
-                }
-                if let Some(t) = llm.get("max_tokens").and_then(|v| v.as_u64()) {
-                    config.llm.max_tokens = t as u32;
-                }
-                if let Some(t) = llm.get("temperature").and_then(|v| v.as_f64()) {
-                    config.llm.temperature = t;
-                }
-            }
-            tracing::info!("已从数据库加载保存的配置");
-        }
-    }
-
-    // Apply CLI overrides last (highest priority — beats DB config).
-    if let Some(h) = host_override {
-        config.server.host = h;
-    }
-    if let Some(p) = port_override {
-        config.server.port = p;
-    }
-
-    let host: std::net::IpAddr = config
-        .server
-        .host
-        .parse()
-        .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
-    let addr = SocketAddr::new(host, config.server.port);
-    tracing::info!("配置加载完成: {}:{}", addr.ip(), addr.port());
-
-    // Local assets are colocated with the configured database, including isolated tests.
-    let image_root = paths::timeline_dir(&config.storage.db_path);
-    let cache_budget = db
-        .get_state("timeline_cache_limit_bytes")?
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(DEFAULT_CACHE_BYTES);
-    let images = Arc::new(TimelineImages::new(db.clone(), image_root, cache_budget)?);
-    let legacy_directory = db
-        .get_state("timeline_legacy_directory")?
-        .or_else(|| {
-            db.get_state("system_config")
-                .ok()
-                .flatten()
-                .and_then(|value| serde_json::from_str::<serde_json::Value>(&value).ok())
-                .and_then(|v| {
-                    v.get("vault")?
-                        .get("path")?
-                        .as_str()
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_string)
-                })
-        })
-        .or_else(|| {
-            config
-                .legacy_vault
-                .path
-                .to_str()
-                .filter(|p| !p.is_empty())
-                .map(str::to_string)
-        });
-    if let Some(path) = &legacy_directory {
-        db.set_state("timeline_legacy_directory", path)?;
-    }
-    // Preserve all unrelated settings; retire credentials and live vault configuration.
-    if let Some(saved) = db.get_state("system_config")? {
-        let mut value: serde_json::Value = serde_json::from_str(&saved)?;
-        if let Some(object) = value.as_object_mut() {
-            object.remove("obsidian");
-            object.remove("vault");
-        }
-        db.set_state("system_config", &value.to_string())?;
-    }
-    let maintenance_images = images.clone();
-    tokio::spawn(async move {
-        if let Err(error) = maintenance_images.maintain().await {
-            tracing::warn!(%error,"启动图片存储维护失败，将自动重试");
-        }
-        // Maintenance only: never scan or import from the legacy vault on startup.
-        // Import requires an explicit CLI command or the storage panel's manual action.
-        let mut interval = tokio::time::interval(std::time::Duration::from_secs(300));
-        loop {
-            interval.tick().await;
-            if let Err(error) = maintenance_images.maintain().await {
-                tracing::warn!(%error,"图片存储维护失败，将自动重试");
-            }
-        }
-    });
-    // Core services
-    let repo_manager = Arc::new(RepoManager::new(db.clone(), RepoManagerConfig::default()));
-    let note_linker = Arc::new(NoteLinker::new(db.clone()));
-    let timeline_store = Arc::new(TimelineStore::new(db.clone()));
-    let timeline_service = Arc::new(TimelineService::new(
-        timeline_store,
-        TimelineConfig::default(),
-    ));
-    let memo_manager = Arc::new(MemoManager::new(db.clone(), images.clone()));
-    if let Err(error) =
-        infra::task_attachments::TaskAttachmentStore::new(db.clone()).recover_interrupted()
-    {
-        tracing::warn!(%error, "未完成附件清理稍后重试");
-    }
-    let task_service = Arc::new(TaskService::new(Arc::new(SqliteTaskIndexStore::new(
-        db.clone(),
-    ))));
-    let book_wiki_service = Arc::new(BookWikiService::new(BookWikiStore::new(db.clone())));
-    let native = NativeServices::new(db.clone())?;
-
-    // Build context + register tools
-    let tool_registry = Arc::new(ToolRegistry::new());
-    let ctx = Arc::new(AppContext {
-        config: Arc::new(config),
-        components: Arc::new(std::sync::Mutex::new(components)),
-        tool_registry: tool_registry.clone(),
-        db: db.clone(),
-        repo_manager,
-        note_linker,
-        timeline_service,
-        memo_manager,
-        task_service,
-        book_wiki_service,
-        native_dsh: native.dsh,
-        knowledge_mcp: native.mcp,
-        native_skills: native.skills,
-        start_time,
-    });
-    register_all_tools(&tool_registry, ctx.clone()).await;
-    tracing::info!("已注册 {} 个工具", ctx.tool_registry.count().await);
-
-    // Serve
-    let app = api::router::create_router(ctx);
-    let listener = match TcpListener::bind(addr).await {
-        Ok(l) => l,
-        Err(e) => {
-            tracing::error!("绑定地址失败: {e}");
-            // 清理自己留下的孤儿 PID 文件，避免 stop 之后误判「已在运行」
-            daemon::remove_own_pid();
-            std::process::exit(1);
-        }
-    };
-    tracing::info!("服务已启动: http://{}", addr);
-
-    // Write PID (in case we were daemonized, the daemon module already wrote it,
-    // but rewrite to be safe for foreground mode too).
-    let _ = daemon::write_pid();
-
-    if let Err(e) = axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-    {
-        tracing::error!("服务运行失败: {e}");
-        daemon::remove_own_pid();
-        std::process::exit(1);
-    }
-
-    daemon::remove_pid();
-    tracing::info!("Skerry 已关闭");
-    Ok(())
-}
-
-async fn shutdown_signal() {
-    let ctrl_c = async {
-        signal::ctrl_c()
-            .await
-            .expect("failed to install Ctrl+C handler");
-    };
-
-    #[cfg(unix)]
-    let terminate = async {
-        signal::unix::signal(signal::unix::SignalKind::terminate())
-            .expect("failed to install signal handler")
-            .recv()
-            .await;
-    };
-
-    #[cfg(not(unix))]
-    let terminate = std::future::pending::<()>();
-
-    tokio::select! {
-        _ = ctrl_c => tracing::info!("收到 Ctrl+C 信号"),
-        _ = terminate => tracing::info!("收到 SIGTERM 信号"),
-    }
 }
 
 // ── CLI subcommand implementations ────────────────────────────────────
@@ -574,11 +227,11 @@ fn show_status() {
     match daemon::read_pid() {
         Some(pid) if daemon::is_process_running(pid) => {
             println!("Skerry is running (PID: {pid})");
+            let port = skerry::resolve_configured_port();
 
-            // Try to reach the health endpoint.
             let rt = tokio::runtime::Runtime::new().expect("runtime");
             let health = rt.block_on(async {
-                match reqwest::get("http://127.0.0.1:9876/v1/health").await {
+                match reqwest::get(format!("http://127.0.0.1:{port}/v1/health")).await {
                     Ok(r) => r.json::<serde_json::Value>().await.ok(),
                     Err(_) => None,
                 }
@@ -615,7 +268,6 @@ fn show_status() {
 }
 
 fn config_command(action: ConfigCmd) {
-    // Open the DB directly to read/write system_config.
     let db_path = match AppConfig::load() {
         Ok(config) => config.storage.db_path,
         Err(error) => {
@@ -657,17 +309,14 @@ fn config_command(action: ConfigCmd) {
             _ => println!("No saved configuration."),
         },
         ConfigCmd::Set { key, value } => {
-            // Read existing config, update the dotted key, write back.
             let mut config: serde_json::Value = match db.get_state("system_config") {
                 Ok(Some(json)) => serde_json::from_str(&json).unwrap_or(serde_json::json!({})),
                 _ => serde_json::json!({}),
             };
 
-            // Parse value as JSON if possible, otherwise treat as string.
             let parsed_value: serde_json::Value =
                 serde_json::from_str(&value).unwrap_or(serde_json::Value::String(value.clone()));
 
-            // Navigate to the nested key and set it.
             let parts: Vec<&str> = key.split('.').collect();
             let mut current = &mut config;
             for (i, part) in parts.iter().enumerate() {
@@ -690,72 +339,12 @@ fn config_command(action: ConfigCmd) {
     }
 }
 
-// ── Test helpers ──
-
-#[cfg(test)]
-mod test_helpers {
-    use super::*;
-
-    impl AppContext {
-        pub fn for_test() -> (Arc<Self>, tempfile::TempDir, std::path::PathBuf) {
-            let dir = tempfile::tempdir().expect("tempdir creation");
-            let vault_path = dir.path().join("vault");
-            std::fs::create_dir_all(&vault_path).expect("vault dir creation");
-
-            let mut config = AppConfig::default();
-            config.storage.db_path = dir.path().join("test.db");
-            let db =
-                Arc::new(SqliteStore::new(&dir.path().join("test.db")).expect("SQLite creation"));
-            let repo_manager = Arc::new(RepoManager::new(db.clone(), RepoManagerConfig::default()));
-            let note_linker = Arc::new(NoteLinker::new(db.clone()));
-            let timeline_store = Arc::new(TimelineStore::new(db.clone()));
-            let timeline_service = Arc::new(TimelineService::new(
-                timeline_store,
-                TimelineConfig::default(),
-            ));
-            let memo_manager = Arc::new(MemoManager::new(
-                db.clone(),
-                Arc::new(
-                    TimelineImages::new(
-                        db.clone(),
-                        dir.path().join("timeline"),
-                        DEFAULT_CACHE_BYTES,
-                    )
-                    .expect("local image store"),
-                ),
-            ));
-            let task_service = Arc::new(TaskService::new(Arc::new(SqliteTaskIndexStore::new(
-                db.clone(),
-            ))));
-            let book_wiki_service = Arc::new(BookWikiService::new(BookWikiStore::new(db.clone())));
-            let native = NativeServices::new(db.clone()).expect("native integration files");
-
-            let ctx = Arc::new(AppContext {
-                config: Arc::new(config),
-                components: Arc::new(std::sync::Mutex::new(ComponentStatus::default())),
-                tool_registry: Arc::new(ToolRegistry::new()),
-                db: db.clone(),
-                repo_manager,
-                note_linker,
-                timeline_service,
-                memo_manager,
-                task_service,
-                book_wiki_service,
-                native_dsh: native.dsh,
-                knowledge_mcp: native.mcp,
-                native_skills: native.skills,
-                start_time: chrono::Utc::now(),
-            });
-
-            (ctx, dir, vault_path)
-        }
-    }
-}
-
 #[cfg(test)]
 mod cli_tests {
     use super::*;
     use clap::Parser;
+    use skerry::infra::timeline_images::TimelineImages;
+    use std::sync::Arc;
 
     #[test]
     fn test_upgrade_prepares_only_commands_that_can_open_a_database() {

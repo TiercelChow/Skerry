@@ -1,0 +1,120 @@
+name: Build & Release Desktop Installers
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-14
+            arch: arm64
+            target: aarch64-apple-darwin
+          - runner: macos-15-intel
+            arch: x86_64
+            target: x86_64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Build frontend
+        working-directory: frontend
+        run: npm ci && npm run build
+      - name: Generate icons
+        run: chmod +x packaging/generate-icons.sh packaging/macos/build-dmg.sh && ./packaging/generate-icons.sh
+      - name: Build desktop tray binary
+        working-directory: backend
+        run: cargo build --release --features desktop --bin skerry-desktop --target ${{ matrix.target }}
+      - name: Package macOS DMG
+        env:
+          SKERRY_DESKTOP_BIN: ${{ github.workspace }}/backend/target/${{ matrix.target }}/release/skerry-desktop
+        run: ./packaging/macos/build-dmg.sh ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skerry-macos-${{ matrix.arch }}
+          path: dist/*.dmg
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build frontend
+        working-directory: frontend
+        run: npm ci && npm run build
+      - name: Generate Windows icon
+        shell: bash
+        run: ./packaging/generate-icons.sh
+      - name: Build Windows desktop tray binary
+        working-directory: backend
+        run: cargo build --release --features desktop --bin skerry-desktop
+      - name: Package Windows NSIS installer and portable ZIP
+        shell: bash
+        env:
+          SKERRY_WIN_BIN: ${{ github.workspace }}/backend/target/release/skerry-desktop.exe
+        run: |
+          export PATH="/c/Program Files (x86)/NSIS:$PATH"
+          ./packaging/windows/build-windows-pkg.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skerry-windows-x64
+          path: |
+            dist/*-windows-x64-setup.exe
+            dist/*-windows-x64.zip
+
+  build-linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux tray build libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libayatana-appindicator3-dev libxdo-dev
+      - name: Build frontend
+        working-directory: frontend
+        run: npm ci && npm run build
+      - name: Build Linux desktop tray binary
+        working-directory: backend
+        run: cargo build --release --features desktop --bin skerry-desktop
+      - name: Package Linux deb and tarball
+        run: chmod +x packaging/linux/build-deb.sh && ./packaging/linux/build-deb.sh amd64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skerry-linux-amd64
+          path: |
+            dist/*.deb
+            dist/*.tar.gz
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-macos, build-windows, build-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true

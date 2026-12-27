@@ -34,11 +34,17 @@ pub fn is_running() -> bool {
     }
 }
 
-/// Identify Skerry by basename, including Cargo test binaries.
+/// Identify Skerry by basename, including desktop tray and Cargo test binaries.
 fn is_skerry_command(command: &str) -> bool {
     let name = command.rsplit(['/', '\\']).next().unwrap_or_default();
-    let name = name.strip_suffix(".exe").unwrap_or(name).replace('_', "-");
+    let name = name
+        .strip_suffix(".exe")
+        .or_else(|| name.strip_suffix(".EXE"))
+        .unwrap_or(name)
+        .to_ascii_lowercase()
+        .replace('_', "-");
     name == "skerry"
+        || name == "skerry-desktop"
         || name.strip_prefix("skerry-").is_some_and(|hash| {
             hash.len() == 16 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
         })

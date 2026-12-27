@@ -1,4 +1,4 @@
-.PHONY: build frontend backend clean install uninstall build-windows
+.PHONY: build frontend backend clean install uninstall build-windows icons package-macos package-windows package-all
 
 # User-local install prefix (~/.local/bin is on PATH, so install needs no sudo —
 # running make under sudo can leave generated assets root-owned).
@@ -49,7 +49,26 @@ build-windows: frontend
 	cd backend && $(WIN_ENV) cargo build --release --target x86_64-pc-windows-gnu
 	@echo "Windows binary: backend/target/x86_64-pc-windows-gnu/release/skerry.exe"
 
+# Generate macOS .icns and Windows .ico desktop icons from the canonical 512px asset.
+icons:
+	chmod +x packaging/generate-icons.sh packaging/macos/build-dmg.sh packaging/windows/build-windows-pkg.sh packaging/linux/build-deb.sh
+	./packaging/generate-icons.sh
+
+# Build macOS menu-bar tray app (Skerry.app) and drag-to-Applications DMG into dist/.
+package-macos: frontend icons
+	cd backend && cargo build --release --features desktop --bin skerry-desktop
+	./packaging/macos/build-dmg.sh
+
+# Cross-compile Windows tray app (Skerry.exe) and build portable ZIP + NSIS installer into dist/.
+package-windows: frontend icons
+	@test -n "$(WIN_TOOLCHAIN)" || echo "warning: no rustup toolchain has x86_64-pc-windows-gnu; run 'rustup target add x86_64-pc-windows-gnu'"
+	cd backend && $(WIN_ENV) cargo build --release --features desktop --bin skerry-desktop --target x86_64-pc-windows-gnu
+	./packaging/windows/build-windows-pkg.sh
+
+# Build all locally supported desktop packages (macOS DMG + Windows x64 package).
+package-all: package-macos package-windows
+
 # Clean build artifacts.
 clean:
-	rm -rf frontend/dist frontend/dist_new
+	rm -rf frontend/dist frontend/dist_new dist
 	cd backend && cargo clean
