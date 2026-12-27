@@ -53,6 +53,9 @@
             <span class="dates-full">{{ item.node.start_date }} – {{ item.node.end_date }}</span>
             <span class="dates-compact">{{ formatTaskDateRangeCompact(item.node.start_date, item.node.end_date) }}</span>
           </span>
+          <span v-if="!isClosed(item.node.status) && overdueDays(item.node) > 0" class="tree-overdue">
+            逾期 {{ overdueDays(item.node) }} 天
+          </span>
         </span>
       </button>
 
@@ -68,7 +71,7 @@ import { ArrowRight } from '@element-plus/icons-vue'
 import TaskStatusMark from './TaskStatusMark.vue'
 import type { TaskImportance, TaskNode, TaskStatus } from '@/api/tasks'
 import { flattenVisibleSubtasks } from '@/utils/taskHierarchy'
-import { formatTaskDateRangeCompact } from '@/utils/taskDates'
+import { formatTaskDateRangeCompact, parseLocalDate, todayLocal } from '@/utils/taskDates'
 import { freezeCollectionLeave, resetCollectionEnter } from '@/utils/collectionMotion'
 
 const props = defineProps<{
@@ -121,6 +124,15 @@ function dropOn(parentId: string) {
 
 function isClosed(status: TaskStatus) {
   return status === 'completed' || status === 'cancelled'
+}
+
+const todayStr = todayLocal()
+function overdueDays(node: TaskNode): number {
+  if (!node.end_date || node.end_date >= todayStr) return 0
+  const end = parseLocalDate(node.end_date)
+  const now = parseLocalDate(todayStr)
+  const diff = new Date(now.year, now.month - 1, now.day).getTime() - new Date(end.year, end.month - 1, end.day).getTime()
+  return Math.max(1, Math.round(diff / 86400000))
 }
 
 function statusLabel(status: TaskStatus) {
@@ -191,6 +203,14 @@ function importanceLabel(importance: TaskImportance) {
 .dates-compact { display: none; }
 .importance-high { color: var(--warning); }
 .importance-urgent { color: var(--danger); }
+.tree-overdue {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--danger) 13%, transparent);
+  color: var(--danger);
+  font-size: 11px;
+  font-weight: 650;
+}
 .tree-empty { padding: 28px; text-align: center; color: var(--text-faint); font-size: 14px; }
 
 @media (max-width: 768px) {

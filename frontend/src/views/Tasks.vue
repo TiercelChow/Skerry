@@ -177,7 +177,6 @@
               <i :class="`status-${task.status}`"></i>
             </button>
           </div>
-          <button data-icon-only type="button" class="rail-create" aria-label="新建任务" title="新建任务" @click="openCreate()"><el-icon class="ui-action-icon" aria-hidden="true"><Plus /></el-icon></button>
         </div>
       </aside>
 
@@ -819,7 +818,10 @@ async function openTask(id: string) {
   const loaded = await store.loadDetail(id).catch(() => null)
   if (!loaded || store.selectedTaskId !== loaded.root.id) return
   drawerNodeId.value = null
-  listCollapsed.value = true
+  // Keep the desktop task list rail open on wide screens (>= 1100px) so task titles remain visible.
+  if (window.innerWidth < 1100) {
+    listCollapsed.value = true
+  }
   await router.replace({ query: { ...route.query, view: 'tasks', task: loaded.root.id } })
 }
 

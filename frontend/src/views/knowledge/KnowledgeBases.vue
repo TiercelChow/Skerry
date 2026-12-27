@@ -11,7 +11,7 @@
     </div>
 
     <section v-if="cards.length" class="overview-strip knowledge-surface" data-glass="card">
-      <div><strong>{{ cards.length }}</strong><span>书架藏书</span></div>
+      <div><strong>{{ cards.length }}</strong><span>Markdown 藏书</span></div>
       <div><strong>{{ initializedCount }}</strong><span>已建知识库</span></div>
       <div><strong>{{ entryCount }}</strong><span>已索引原文章节</span></div>
       <div><strong>{{ attentionCount }}</strong><span>需要处理</span></div>
@@ -84,7 +84,7 @@
             <button v-if="isMobile" data-icon-only class="book-more" type="button" aria-label="知识库操作" :title="`${card.book.name} · 更多操作`" aria-haspopup="dialog" :aria-expanded="actionSheetVisible && actionBookId === card.book.id" @click.stop="actionBookId = card.book.id; actionSheetVisible = true"><el-icon><MoreFilled /></el-icon></button>
           </div>
           <p v-if="card.book.description" class="book-description">{{ card.book.description }}</p>
-          <p class="book-path" :title="card.book.path">{{ card.book.path }}</p>
+          <p class="book-path" :title="card.book.path">{{ compactKbPath(card.book.path) }}</p>
 
           <div v-if="card.knowledge_base" class="book-stats">
             <span><strong>{{ card.knowledge_base.source_count }}</strong> 来源</span>
@@ -121,14 +121,24 @@
               :loading="busyBookId === card.book.id"
               @click="initialize(card)"
             >建立知识库</el-button>
-            <template v-else>
+            <template v-else-if="card.topic_build?.status === 'ready'">
               <el-button
                 v-if="card.book.kind === 'folder'"
                 :icon="MagicStick"
                 :disabled="workbench.state.sending || card.knowledge_base.lifecycle !== 'active' || !card.knowledge_base.source_available"
                 @click="compileWiki(card)"
-              >编译知识库</el-button>
+              >重新编译</el-button>
               <el-button type="primary" @click="openWiki(card.knowledge_base.id)">打开 Wiki</el-button>
+            </template>
+            <template v-else>
+              <el-button @click="openWiki(card.knowledge_base.id)">查看知识库</el-button>
+              <el-button
+                v-if="card.book.kind === 'folder'"
+                type="primary"
+                :icon="MagicStick"
+                :disabled="workbench.state.sending || card.knowledge_base.lifecycle !== 'active' || !card.knowledge_base.source_available"
+                @click="compileWiki(card)"
+              >编译知识库</el-button>
             </template>
           </div>
         </footer>
@@ -225,15 +235,32 @@ const appStore = useAppStore()
 const { isMobile } = usePhoneViewport()
 const cards = ref<BookKnowledgeCard[]>([])
 const kbQuery = ref('')
-const kbStatusFilter = ref<'all' | 'compiled' | 'pending' | 'uninit'>(
+const kbStatusFilter = ref<'all' | 'compiled' | 'attention' | 'pending' | 'uninit'>(
   router.currentRoute.value.query.filter === 'review' ? 'compiled' : 'all',
 )
 const kbFilterTabs = [
   { id: 'all' as const, label: '全部' },
   { id: 'compiled' as const, label: '已编译' },
+  { id: 'attention' as const, label: '需处理' },
   { id: 'pending' as const, label: '待编译' },
   { id: 'uninit' as const, label: '未初始化' },
 ]
+
+function compactKbPath(path: string) {
+  if (path.length <= 48) return path
+  const parts = path.split('/').filter(Boolean)
+  if (parts.length <= 3) return path
+  return `~/${parts.slice(-3).join('/')}`
+}
+
+function cardSortRank(card: BookKnowledgeCard): number {
+  const base = card.knowledge_base
+  if (!base) return 4
+  const status = card.topic_build?.status
+  if (status === 'ready') return 0
+  if (status === 'partial' || status === 'failed' || status === 'running' || base.sync_state !== 'clean' || base.health_state !== 'healthy') return 1
+  return 2
+}
 
 function bookCoverStyle(card: BookKnowledgeCard) {
   const p = coverPalette(card.book.id || card.book.name, card.book.kind, appStore.theme)
@@ -257,9 +284,10 @@ const visibleCards = computed(() => cards.value.filter(card => {
 
   if (kbStatusFilter.value === 'uninit') return !base
   if (kbStatusFilter.value === 'compiled') return Boolean(base && card.topic_build && card.topic_build.status === 'ready')
+  if (kbStatusFilter.value === 'attention') return Boolean(base && (base.sync_state !== 'clean' || base.health_state !== 'healthy' || card.topic_build?.status === 'partial' || card.topic_build?.status === 'failed'))
   if (kbStatusFilter.value === 'pending') return Boolean(base && (!card.topic_build || card.topic_build.status !== 'ready'))
   return true
-}))
+}).slice().sort((a, b) => cardSortRank(a) - cardSortRank(b) || a.book.name.localeCompare(b.book.name, 'zh-CN')))
 const loading = ref(false)
 const busyBookId = ref('')
 const manageVisible = ref(false)

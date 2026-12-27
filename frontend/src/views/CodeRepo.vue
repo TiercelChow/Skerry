@@ -39,8 +39,8 @@
             />
           </div>
           <div class="repo-meta">
-            <span v-for="seg in sortedLanguages(repo.languages).slice(0, 4)" :key="seg.lang" class="lang-tag">
-              <i class="lang-dot" :style="{ background: langColor(seg.lang) }" aria-hidden="true"></i>
+            <span v-for="seg in visibleLangLegend(repo.languages)" :key="seg.lang" class="lang-tag">
+              <i class="lang-dot" :style="{ background: seg.color }" aria-hidden="true"></i>
               {{ seg.lang }} {{ seg.pct.toFixed(0) }}%
             </span>
           </div>
@@ -73,9 +73,24 @@
           <el-descriptions-item label="名称">{{ selectedRepo.name }}</el-descriptions-item>
           <el-descriptions-item label="分支">{{ selectedRepo.current_branch }}</el-descriptions-item>
           <el-descriptions-item label="HEAD">{{ selectedRepo.head_hash?.substring(0, 7) || '-' }}</el-descriptions-item>
-          <el-descriptions-item label="总提交数">{{ selectedRepo.total_commits || 0 }}</el-descriptions-item>
+          <el-descriptions-item label="总提交数">
+            <span :title="(selectedRepo.total_commits || 0) >= 1000 ? '仅统计最近 1000 次提交' : undefined">
+              {{ (selectedRepo.total_commits || 0) >= 1000 ? '1000+' : (selectedRepo.total_commits || 0) }}
+            </span>
+          </el-descriptions-item>
           <el-descriptions-item label="贡献者" :span="isMobile ? 1 : 2">
-            {{ selectedRepo.contributors?.join(', ') || '无' }}
+            <template v-if="selectedRepo.contributors?.length">
+              <span>{{ (contributorsExpanded ? selectedRepo.contributors : selectedRepo.contributors.slice(0, 8)).join(', ') }}</span>
+              <button
+                v-if="selectedRepo.contributors.length > 8"
+                type="button"
+                class="contributors-toggle"
+                @click="contributorsExpanded = !contributorsExpanded"
+              >
+                {{ contributorsExpanded ? '收起' : `展开其余 ${selectedRepo.contributors.length - 8} 位` }}
+              </button>
+            </template>
+            <template v-else>无</template>
           </el-descriptions-item>
           <el-descriptions-item label="路径" :span="isMobile ? 1 : 2">
             <span class="detail-path">{{ selectedRepo.path }}</span>
@@ -156,6 +171,7 @@ const showAddDialog = ref(false)
 const showDetailDialog = ref(false)
 const adding = ref(false)
 const selectedRepo = ref<RepoDetail | null>(null)
+const contributorsExpanded = ref(false)
 const addForm = ref({ path: '', name: '' })
 const route = useRoute()
 const windowWidth = ref(window.innerWidth)
@@ -192,6 +208,18 @@ function sortedLanguages(langs: Record<string, number>) {
     .sort((a, b) => b.pct - a.pct)
 }
 
+function visibleLangLegend(langs: Record<string, number>) {
+  const all = sortedLanguages(langs)
+  const top = all.slice(0, 4).map(seg => ({ lang: seg.lang, pct: seg.pct, color: langColor(seg.lang) }))
+  if (all.length > 4) {
+    const restPct = all.slice(4).reduce((sum, seg) => sum + seg.pct, 0)
+    if (restPct >= 0.5) {
+      top.push({ lang: '其他', pct: restPct, color: '#9ca3af' })
+    }
+  }
+  return top
+}
+
 function compactPath(path: string) {
   if (path.length <= 46) return path
   const parts = path.split('/').filter(Boolean)
@@ -201,10 +229,21 @@ function compactPath(path: string) {
 
 async function copyRepoPath(path: string) {
   try {
-    await navigator.clipboard.writeText(path)
-    ElMessage.success('仓库路径已复制')
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(path)
+    } else {
+      const ta = document.createElement('textarea')
+      ta.value = path
+      ta.style.position = 'fixed'
+      ta.style.opacity = '0'
+      document.body.appendChild(ta)
+      ta.select()
+      document.execCommand('copy')
+      document.body.removeChild(ta)
+    }
+    ElMessage.success('已复制路径')
   } catch {
-    ElMessage.info(path)
+    ElMessage.info(`路径：${path}`)
   }
 }
 
@@ -243,6 +282,7 @@ async function registerRepo() {
 async function viewDetail(name: string) {
   try {
     const res = await getRepoDetail(name) as unknown as { result: RepoDetail }
+    contributorsExpanded.value = false
     selectedRepo.value = res.result
     showDetailDialog.value = true
   } catch {
@@ -378,6 +418,19 @@ onUnmounted(() => window.removeEventListener('resize', onResize))
 .commit-author { min-width: 0; color: var(--text-faint); font-size: 12px; overflow-wrap: anywhere; }
 .no-commits { padding: 20px; text-align: center; }
 .detail-path { font-family: var(--font-mono); font-size: 12px; color: var(--accent); word-break: break-all; }
+.contributors-toggle {
+  display: inline-flex;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 560;
+  cursor: pointer;
+}
+.contributors-toggle:hover { background: var(--accent-light); border-color: var(--accent-border); }
 .language-tags { display: flex; gap: 6px; flex-wrap: wrap; }
 .language-tags :deep(.el-tag) { max-width: 100%; height: auto; min-height: 24px; white-space: normal; overflow-wrap: anywhere; }
 

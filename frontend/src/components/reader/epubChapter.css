@@ -9,13 +9,15 @@
 
   body {
     box-sizing: border-box !important;
-    margin: 0 !important;
+    margin: 0 auto !important;
     padding: 24px 28px 36px !important;
     min-height: 0 !important;
     height: auto !important;
-    max-width: 100% !important;
+    max-width: var(--epub-measure, 840px) !important;
     width: auto !important;
-    font: 17px/1.85 var(--epub-font) !important;
+    font-size: var(--epub-font-size, 17px) !important;
+    line-height: var(--epub-line-height, 1.85) !important;
+    font-family: var(--epub-font) !important;
     overflow-wrap: anywhere;
   }
 

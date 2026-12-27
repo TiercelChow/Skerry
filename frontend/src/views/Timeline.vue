@@ -159,7 +159,10 @@
         <div class="insights-head">
           <div>
             <h3>近 20 周记录足迹</h3>
-            <p>已加载 {{ filteredMemos.length }} 条小记 · 覆盖 {{ timelineMonths.reduce((acc, m) => acc + m.days.length, 0) }} 个记录日</p>
+            <p>
+              已加载 {{ filteredMemos.length }} 条小记 · 覆盖 {{ timelineMonths.reduce((acc, m) => acc + m.days.length, 0) }} 个记录日
+              <span v-if="hoveredHeatmapCell" class="heatmap-hover-tip"> · {{ hoveredHeatmapCell.date }}（{{ hoveredHeatmapCell.count }} 条）</span>
+            </p>
           </div>
           <div class="heatmap-legend">
             <span>少</span>
@@ -167,16 +170,32 @@
             <span>多</span>
           </div>
         </div>
-        <div class="heatmap-grid">
-          <button
-            v-for="cell in heatmapCells"
-            :key="cell.date"
-            type="button"
-            class="heatmap-cell"
-            :class="`lv-${cell.level}`"
-            :title="`${cell.date} · ${cell.count} 条小记`"
-            @click="jumpFromHeatmap(cell.date, cell.count)"
-          />
+        <div class="heatmap-wrap">
+          <div class="heatmap-weekdays" aria-hidden="true">
+            <span></span><span>一</span><span></span><span>三</span><span></span><span>五</span><span></span>
+          </div>
+          <div class="heatmap-main">
+            <div class="heatmap-months" aria-hidden="true">
+              <span
+                v-for="m in heatmapMonthLabels"
+                :key="m.col"
+                :style="{ gridColumnStart: m.col + 1 }"
+              >{{ m.label }}</span>
+            </div>
+            <div class="heatmap-grid">
+              <button
+                v-for="cell in heatmapCells"
+                :key="cell.date"
+                type="button"
+                class="heatmap-cell"
+                :class="[`lv-${cell.level}`, { 'is-today': cell.isToday }]"
+                :title="`${cell.date} · ${cell.count} 条小记`"
+                @mouseenter="hoveredHeatmapCell = cell"
+                @mouseleave="hoveredHeatmapCell = null"
+                @click="jumpFromHeatmap(cell.date, cell.count)"
+              />
+            </div>
+          </div>
         </div>
       </div>
       <div v-if="allTimelineTags.length" class="insights-card glass-surface" data-glass="card">
@@ -348,20 +367,6 @@
             <span></span><span></span><span></span>
           </div>
         </div>
-      </div>
-
-      <!-- Quick Tag Filter Bar -->
-      <div v-if="!isMobile && allTimelineTags.length" class="timeline-tag-bar" aria-label="标签筛选">
-        <button
-          v-for="t in allTimelineTags.slice(0, 14)"
-          :key="t.tag"
-          type="button"
-          class="timeline-tag-pill"
-          :class="{ active: searchQuery === `#${t.tag}` || searchQuery === t.tag }"
-          @click="searchByTag(t.tag)"
-        >
-          #{{ t.tag }}<span>{{ t.count }}</span>
-        </button>
       </div>
     </div>
 
@@ -660,6 +665,8 @@ const allPhotos = computed(() => {
   return out
 })
 
+const hoveredHeatmapCell = ref<{ date: string; count: number; level: number; isToday: boolean } | null>(null)
+
 const heatmapCells = computed(() => {
   const counts = new Map<string, number>()
   for (const m of memos.value) {
@@ -668,8 +675,12 @@ const heatmapCells = computed(() => {
   }
   const today = new Date()
   today.setHours(12, 0, 0, 0)
-  const cells: Array<{ date: string; count: number; level: number }> = []
-  for (let offset = 139; offset >= 0; offset--) {
+  const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+  // Align columns to Monday-Sunday weeks so weekday left axis matches every row accurately.
+  const endDow = (today.getDay() + 6) % 7 // Mon=0 .. Sun=6
+  const totalDays = 19 * 7 + endDow + 1
+  const cells: Array<{ date: string; count: number; level: number; isToday: boolean; month: number }> = []
+  for (let offset = totalDays - 1; offset >= 0; offset--) {
     const dt = new Date(today.getTime() - offset * 86400000)
     const yyyy = dt.getFullYear()
     const mm = String(dt.getMonth() + 1).padStart(2, '0')
@@ -677,9 +688,25 @@ const heatmapCells = computed(() => {
     const date = `${yyyy}-${mm}-${dd}`
     const count = counts.get(date) || 0
     const level = count === 0 ? 0 : count === 1 ? 1 : count <= 3 ? 2 : 3
-    cells.push({ date, count, level })
+    cells.push({ date, count, level, isToday: date === todayIso, month: dt.getMonth() + 1 })
   }
   return cells
+})
+
+const heatmapMonthLabels = computed(() => {
+  const labels: Array<{ col: number; label: string }> = []
+  let lastMonth = -1
+  const cells = heatmapCells.value
+  const cols = Math.ceil(cells.length / 7)
+  for (let col = 0; col < cols; col++) {
+    const topCell = cells[col * 7]
+    if (!topCell) continue
+    if (topCell.month !== lastMonth) {
+      labels.push({ col, label: `${topCell.month}月` })
+      lastMonth = topCell.month
+    }
+  }
+  return labels
 })
 
 function jumpFromHeatmap(date: string, count: number) {
@@ -1075,7 +1102,14 @@ async function loadFilteredMemos() {
   await loadMemos()
 }
 function clearSearch() { searchQuery.value = ''; void loadFilteredMemos() }
-function searchByTag(tag: string) { searchQuery.value = tag; void loadFilteredMemos() }
+function searchByTag(tag: string) {
+  timelineView.value = 'stream'
+  searchQuery.value = tag
+  void loadFilteredMemos()
+  void nextTick(() => {
+    memoScrollRef.value?.scrollTo({ top: 0, behavior: 'smooth' })
+  })
+}
 
 // ── Filter ──
 function applyPreset(preset: TimePreset) {
@@ -3214,23 +3248,59 @@ onMounted(() => { applyHomepageContext(); if (route.query.storage === '1') stora
   color: var(--text-faint);
 }
 .heatmap-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
-.heatmap-grid {
-  display: grid;
-  grid-template-rows: repeat(7, 14px);
-  grid-auto-flow: column;
-  grid-auto-columns: 14px;
-  gap: 4px;
+.heatmap-hover-tip {
+  color: var(--accent);
+  font-weight: 560;
+}
+.heatmap-wrap {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
   overflow-x: auto;
   padding-bottom: 4px;
 }
+.heatmap-weekdays {
+  display: grid;
+  grid-template-rows: repeat(7, 15px);
+  gap: 5px;
+  font-size: 10.5px;
+  color: var(--text-faint);
+  line-height: 15px;
+  padding-bottom: 4px;
+  flex: none;
+}
+.heatmap-main {
+  flex: 1;
+  min-width: 0;
+}
+.heatmap-months {
+  display: grid;
+  grid-template-columns: repeat(20, minmax(15px, 1fr));
+  gap: 5px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.heatmap-grid {
+  display: grid;
+  grid-template-rows: repeat(7, 15px);
+  grid-template-columns: repeat(20, minmax(15px, 1fr));
+  grid-auto-flow: column;
+  gap: 5px;
+  padding-bottom: 4px;
+}
 .heatmap-cell {
-  width: 14px;
-  height: 14px;
+  width: 100%;
+  max-width: 24px;
+  height: 15px;
   padding: 0;
   border: 0;
-  border-radius: 3.5px;
+  border-radius: 4px;
   cursor: pointer;
   transition: transform var(--motion-instant) ease;
+}
+.heatmap-cell.is-today {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 .heatmap-cell:hover { transform: scale(1.2); }
 .heatmap-cell.lv-0, .heatmap-legend .lv-0 { background: var(--surface-subtle); }

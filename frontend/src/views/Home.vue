@@ -6,16 +6,6 @@
         <p class="page-subtitle">{{ dateLabel }}</p>
       </div>
       <div v-if="!isMobile" class="header-actions">
-        <button
-          type="button"
-          class="home-cmd-pill"
-          aria-label="全局搜索与快速指令"
-          @click="appStore.openCommandPalette()"
-        >
-          <el-icon><Search /></el-icon>
-          <span>全局搜索</span>
-          <kbd>{{ isMac ? '⌘K' : 'Ctrl K' }}</kbd>
-        </button>
         <el-button data-icon-only class="ui-icon-action" @click="loadOverview()" :loading="loading" aria-label="刷新工作台" title="刷新工作台">
           <el-icon v-if="!loading"><Refresh /></el-icon>
         </el-button>
@@ -30,32 +20,43 @@
     />
 
     <!-- 1-Second Quick Capture & Ask Bar -->
-    <form class="sanctuary-capture glass-surface" data-glass="search" data-glass-rim @submit.prevent="submitQuickMemo">
-      <el-icon class="capture-icon"><EditPen /></el-icon>
+    <form class="sanctuary-capture glass-surface" data-glass="search" data-glass-rim @submit.prevent="submitQuickBar">
+      <div class="capture-mode-switch" data-glass="inset" role="tablist" aria-label="快捷栏模式">
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="captureMode === 'memo'"
+          :class="{ active: captureMode === 'memo' }"
+          @click="captureMode = 'memo'"
+        >
+          <el-icon><EditPen /></el-icon><span>记小记</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="captureMode === 'ask'"
+          :class="{ active: captureMode === 'ask' }"
+          @click="captureMode = 'ask'"
+        >
+          <el-icon><ChatDotRound /></el-icon><span>问工作台</span>
+        </button>
+      </div>
       <input
         v-model="quickDraft"
         type="text"
         class="capture-input"
-        placeholder="记下一闪而过的念头，按回车存入时光机，或直接向工作台提问…"
+        :placeholder="captureMode === 'memo' ? '记下一闪而过的念头，按回车存入时光机…' : '向知识工作台提问，按回车直接发起研究…'"
         :disabled="quickSaving"
-        @keydown.meta.enter.prevent="submitQuickMemo"
-        @keydown.ctrl.enter.prevent="submitQuickMemo"
+        @keydown.meta.enter.prevent="submitQuickBar"
+        @keydown.ctrl.enter.prevent="submitQuickBar"
       />
       <div class="capture-actions">
-        <button
-          v-if="quickDraft.trim()"
-          type="button"
-          class="capture-ask-btn"
-          @click="askWorkbench"
-        >
-          <el-icon><ChatDotRound /></el-icon><span>问工作台</span>
-        </button>
         <button
           type="submit"
           class="capture-submit-btn"
           :disabled="!quickDraft.trim() || quickSaving"
         >
-          {{ quickSaving ? '保存中…' : '记一笔' }}
+          {{ quickSaving ? '保存中…' : captureMode === 'memo' ? '记一笔' : '去提问' }}
         </button>
       </div>
     </form>
@@ -159,23 +160,6 @@
           <div v-else class="panel-empty"><el-icon><CircleCheck /></el-icon><p>没有未关闭的任务</p><RouterLink to="/tasks">去安排下一件事</RouterLink></div>
         </HomePanel>
 
-        <HomePanel class="reading-panel" title="最近阅读" :to="{ path: '/reader', query: { view: 'shelf' } }" :loading="loading" :ready="!!overview?.reading.data" :error="overview?.reading.error" @retry="loadOverview()">
-          <div v-if="overview?.reading.data?.length" class="home-list">
-            <RouterLink v-for="book in shownBooks" :key="book.id" class="home-row" :to="{ path: '/reader', query: { book: book.id } }">
-              <span class="book-spine"><el-icon><component :is="book.kind === 'pdf' ? Document : Reading" /></el-icon></span>
-              <span class="row-content">
-                <strong>{{ book.name }}</strong>
-                <span class="row-meta reading-position">{{ readingPosition(book) }}</span>
-                <small>{{ recentReadLabel(book.read_at) }}阅读 · {{ book.kind === 'pdf' ? 'PDF' : book.kind === 'epub' ? 'EPUB' : 'Markdown 文集' }}</small>
-              </span>
-              <el-icon class="entry-chevron"><ArrowRight /></el-icon>
-            </RouterLink>
-          </div>
-          <div v-else class="panel-empty"><el-icon><Reading /></el-icon><p>还没有阅读记录</p><RouterLink :to="{ path: '/reader', query: { view: 'shelf' } }">从书架选一本书</RouterLink></div>
-        </HomePanel>
-      </div>
-
-      <div class="workbench-side">
         <HomePanel class="wiki-panel" title="Wiki 动态" to="/knowledge" :loading="loading" :ready="!!overview?.wiki.data" :error="overview?.wiki.error" @retry="loadOverview()">
           <div v-if="overview?.wiki.data?.items.length" class="home-list">
             <RouterLink v-for="item in overview.wiki.data.items" :key="`${item.kind}-${item.id}`" class="home-row wiki-row" :to="wikiItemRoute(item)">
@@ -189,6 +173,12 @@
             </RouterLink>
           </div>
           <div v-else class="panel-empty"><el-icon><Collection /></el-icon><p>暂时没有 Wiki 动态</p><RouterLink to="/knowledge">查看书籍知识库</RouterLink></div>
+        </HomePanel>
+      </div>
+
+      <div class="workbench-side">
+        <HomePanel v-if="!heroBook" class="reading-panel" title="最近阅读" :to="{ path: '/reader', query: { view: 'shelf' } }" :loading="loading" :ready="!!overview?.reading.data" :error="overview?.reading.error" @retry="loadOverview()">
+          <div class="panel-empty"><el-icon><Reading /></el-icon><p>还没有阅读记录</p><RouterLink :to="{ path: '/reader', query: { view: 'shelf' } }">从书架选一本书</RouterLink></div>
         </HomePanel>
 
         <HomePanel class="memo-panel" title="最近小记" to="/timeline" :loading="loading" :ready="!!overview?.memos.data" :error="overview?.memos.error" @retry="loadOverview()">
@@ -244,13 +234,11 @@ import {
   CircleCheck,
   Collection,
   DataAnalysis,
-  Document,
   EditPen,
   Flag,
   Moon,
   Reading,
   Refresh,
-  Search,
   Sunny,
   View,
   Warning,
@@ -279,7 +267,6 @@ import {
 const appStore = useAppStore()
 const router = useRouter()
 const { isMobile } = usePhoneViewport()
-const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent)
 const themeName = computed(() => ({ light: '浅色', dark: '深色', 'eye-care': '护眼' }[appStore.theme]))
 const themeIcon = computed(() => (appStore.theme === 'dark' ? Moon : appStore.theme === 'eye-care' ? View : Sunny))
 const snapshot = homeSnapshot()
@@ -291,6 +278,7 @@ const pageRef = ref<HTMLElement | null>(null)
 const failedImages = reactive(new Set<string>())
 const quickDraft = ref('')
 const quickSaving = ref(false)
+const captureMode = ref<'memo' | 'ask'>('memo')
 let controller: AbortController | null = null
 let active = true
 let request = 0
@@ -306,7 +294,6 @@ const greetingLabel = computed(() => {
 const dateLabel = computed(() => new Date(`${today.value}T12:00:00`).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' }))
 const updatedLabel = computed(() => (overview.value ? new Date(overview.value.generated_at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : ''))
 const shownTasks = computed(() => overview.value?.tasks.data?.items.slice(0, isMobile.value ? 3 : 4) || [])
-const shownBooks = computed(() => overview.value?.reading.data?.slice(0, isMobile.value ? 3 : 4) || [])
 const heroBook = computed(() => overview.value?.reading.data?.[0] || null)
 const secondaryBooks = computed(() => overview.value?.reading.data?.slice(1, 4) || [])
 const systemProblem = computed(() => !!overview.value && Object.values(overview.value.system.components).some(status => status !== 'ok'))
@@ -358,6 +345,14 @@ function memoTime(value: string) {
 }
 function plainExcerpt(value: string) {
   return value.replace(/!\[[^\]]*\]\([^)]*\)|!\[\[[^\]]*\]\]/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[#>*`_~]/g, '').replace(/\s+/g, ' ').trim()
+}
+
+function submitQuickBar() {
+  if (captureMode.value === 'ask') {
+    askWorkbench()
+    return
+  }
+  void submitQuickMemo()
 }
 
 async function submitQuickMemo() {
@@ -454,18 +449,25 @@ onBeforeUnmount(() => {
 
 /* 1-Second Quick Capture Bar */
 .sanctuary-capture {
-  height:52px; min-height:52px; padding:0 10px 0 16px; margin-bottom:20px;
+  height:52px; min-height:52px; padding:0 10px 0 8px; margin-bottom:20px;
   border-radius:16px !important; gap:10px;
 }
-.capture-icon { color:var(--accent); font-size:17px; flex:none; }
+.capture-mode-switch {
+  display:inline-flex; align-items:center; gap:2px; padding:3px; border-radius:11px; flex:none;
+}
+.capture-mode-switch button {
+  display:inline-flex; align-items:center; gap:5px; height:30px; padding:0 10px;
+  border:0; border-radius:8px; background:transparent; color:var(--text-muted);
+  font-size:12.5px; font-weight:560; cursor:pointer;
+  transition:background-color var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+.capture-mode-switch button:hover { color:var(--text-primary); }
+.capture-mode-switch button.active {
+  background:var(--surface-card); color:var(--accent); font-weight:640;
+  box-shadow:0 1px 3px rgba(0, 0, 0, 0.08);
+}
 .capture-input { flex:1; min-width:0; border:0; background:transparent; color:var(--text-primary); font-size:14px; }
 .capture-actions { display:flex; align-items:center; gap:6px; flex:none; }
-.capture-ask-btn {
-  display:inline-flex; align-items:center; gap:5px; height:32px; padding:0 12px;
-  border-radius:10px; border:1px solid var(--border-subtle); background:var(--surface-subtle);
-  color:var(--text-secondary); font-size:12.5px; font-weight:560; cursor:pointer;
-}
-.capture-ask-btn:hover { background:var(--bg-hover); color:var(--text-primary); }
 .capture-submit-btn {
   height:32px; padding:0 14px; border-radius:10px; border:0;
   background:var(--accent); color:var(--accent-contrast); font-size:12.5px; font-weight:600; cursor:pointer;
@@ -510,7 +512,7 @@ onBeforeUnmount(() => {
   display:flex; align-items:center; gap:20px; text-decoration:none; color:inherit; min-width:0;
 }
 .hero-book-cover {
-  position:relative; width:88px; height:124px; flex:none; padding:12px 10px 12px 16px;
+  position:relative; width:96px; height:128px; flex:none; padding:11px 9px 11px 15px;
   border-radius:5px 12px 12px 5px; display:flex; flex-direction:column; justify-content:space-between;
   box-shadow:0 12px 24px -8px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.22);
   overflow:hidden; transition:transform var(--motion-fast) var(--ease-spring-snappy);
@@ -521,7 +523,7 @@ onBeforeUnmount(() => {
   background:linear-gradient(90deg, var(--spine-color), rgba(0,0,0,0.08) 65%, rgba(255,255,255,0.22) 88%, transparent);
 }
 .hero-book-kind { font-size:10px; font-weight:650; opacity:0.82; letter-spacing:0.04em; }
-.hero-book-title { font-size:12.5px; font-weight:700; line-height:1.3; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
+.hero-book-title { font-size:11.5px; font-weight:700; line-height:1.3; overflow-wrap:anywhere; word-break:break-word; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
 .now-focus-body { flex:1; min-width:0; display:flex; flex-direction:column; gap:6px; }
 .now-focus-eyebrow { font-size:12px; font-weight:600; color:var(--accent); }
 .now-focus-title { font-family:var(--font-display); font-size:20px; font-weight:700; line-height:1.25; margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

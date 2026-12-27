@@ -546,8 +546,11 @@ onUnmounted(() => {
 .agenda-item-enter-active, .agenda-item-leave-active { transition: opacity var(--motion-normal) ease, transform var(--motion-normal) var(--ease-spring-gentle); }
 .agenda-item-enter-from, .agenda-item-leave-to { opacity: 0; transform: translateY(6px); }
 
-@media (max-width: 1050px) {
-  .agenda { width: 300px; }
+@media (max-width: 1180px) {
+  .task-calendar { height: auto; min-height: calc(100dvh - 208px); }
+  .calendar-body { flex-direction: column; gap: 14px; }
+  .calendar-grid { min-height: 440px; }
+  .agenda { width: 100%; max-height: 240px; }
 }
 
 @media (max-width: 768px) {

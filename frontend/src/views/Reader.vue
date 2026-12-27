@@ -54,10 +54,10 @@
           <el-icon><FolderOpened /></el-icon>
         </button>
 
-        <div v-if="!isMobile && currentBookTitle" class="reader-breadcrumb" :title="`${currentBookTitle} · ${mobileDocumentLabel}`">
+        <div v-if="!isMobile && currentBookTitle" class="reader-breadcrumb" :title="desktopBreadcrumbTooltip">
           <strong class="bc-book">{{ currentBookTitle }}</strong>
-          <span v-if="displayedFile && mobileDocumentLabel !== currentBookTitle" class="bc-sep">/</span>
-          <span v-if="displayedFile && mobileDocumentLabel !== currentBookTitle" class="bc-file">{{ mobileDocumentLabel }}</span>
+          <span v-if="desktopBreadcrumbFile" class="bc-sep">/</span>
+          <span v-if="desktopBreadcrumbFile" class="bc-file">{{ desktopBreadcrumbFile }}</span>
         </div>
 
         <button
@@ -101,7 +101,7 @@
           <button data-icon-only type="button" class="icon-btn" aria-label="放大 PDF" :disabled="pdfZoomRatio >= 4" @click="setPdfZoom(1)"><el-icon><Plus /></el-icon></button>
         </div>
 
-        <div v-if="!isMobile && fileKind === 'md' && displayedFile" ref="typoWrapRef" class="typo-popover-wrap">
+        <div v-if="!isMobile && (fileKind === 'md' || fileKind === 'epub') && displayedFile" ref="typoWrapRef" class="typo-popover-wrap">
           <button
             type="button"
             class="reader-aa-btn"
@@ -266,8 +266,9 @@
       </aside>
 
       <!-- Center: rendered content (page-turn transition on file switch) -->
-      <main
+      <section
         ref="contentRef"
+        aria-label="阅读正文"
         class="pane pane-center"
         data-glass="card"
         :style="markdownTypoStyle"
@@ -284,7 +285,7 @@
           @enter="onArticleEnter"
           @after-leave="onContentAfterLeave"
         >
-          <EpubViewer v-if="fileKind==='epub' && displayedFile" ref="epubViewerRef" :key="displayedFile" :file="displayedFile" :book-id="currentShelfBookId || ''" :initial-position="epubInitialPosition" @outline="onEpubOutline" @ready="onEpubReady" @loaderror="onEpubError" @point="rememberEpubPoint" @interact="stopBookmarkHold" @beforechange="captureProgressNow" @location="onEpubLocation" />
+          <EpubViewer v-if="fileKind==='epub' && displayedFile" ref="epubViewerRef" :key="displayedFile" :file="displayedFile" :book-id="currentShelfBookId || ''" :initial-position="epubInitialPosition" :typo="typo" @outline="onEpubOutline" @ready="onEpubReady" @loaderror="onEpubError" @point="rememberEpubPoint" @interact="stopBookmarkHold" @beforechange="captureProgressNow" @location="onEpubLocation" />
           <PdfViewer
             v-else-if="fileKind === 'pdf' && renderedHtml === ''"
             ref="pdfViewerRef"
@@ -314,7 +315,7 @@
         <div v-if="fileLoading" class="loadbar"><span></span></div>
         <!-- error banner (old content remains behind) -->
         <div v-if="error" class="error-banner"><el-icon aria-hidden="true"><WarningFilled /></el-icon><span>{{ error }}</span></div>
-      </main>
+      </section>
 
       <!-- Right: TOC -->
       <aside v-show="showRightPane && !isDesktopImmersive" class="pane pane-right" data-glass="structural">
@@ -540,6 +541,7 @@ interface TocItem { id: string; text: string; level: number; page?: number; html
 // Per-browser "last session" (folder + file to reopen).
 const LAST_FOLDER_KEY = 'reader.lastFolder'
 const LAST_FILE_KEY = 'reader.lastFile'
+const LAST_BOOK_KEY = 'reader.lastBookId'
 
 const tree = ref<DirEntry[]>([])
 const rootPath = ref('')          // the currently opened folder (absolute)
@@ -611,6 +613,20 @@ function currentSourcePath() {
   const file = displayedFile.value.replace(/\\/g, '/')
   return file.startsWith(`${root}/`) ? file.slice(root.length + 1) : file
 }
+
+const desktopBreadcrumbFile = computed(() => {
+  if (!displayedFile.value) return ''
+  if (fileKind.value === 'md' && rootPath.value) {
+    const rel = currentSourcePath()
+    if (rel && rel !== currentBookTitle.value) return rel.replace(/\//g, ' / ')
+  }
+  return mobileDocumentLabel.value !== currentBookTitle.value ? mobileDocumentLabel.value : ''
+})
+
+const desktopBreadcrumbTooltip = computed(() => {
+  if (!currentBookTitle.value) return ''
+  return desktopBreadcrumbFile.value ? `${currentBookTitle.value} / ${desktopBreadcrumbFile.value}` : currentBookTitle.value
+})
 
 async function currentKnowledgeBaseId() {
   const bookId = currentShelfBookId.value
@@ -803,6 +819,7 @@ function changeView(mode: ReaderView, recordOpen = true) {
 async function openBook(book: ReaderBook) {
   flushProgressNow()
   activeReadingBookId.value = book.id
+  try { localStorage.setItem(LAST_BOOK_KEY, book.id) } catch {}
   changeView('read', false)
   const state = shelf.getFileProgressState(book.id)
   if (book.kind === 'pdf' || book.kind === 'epub') {
@@ -1686,7 +1703,13 @@ onMounted(async () => {
     }
     return
   }
-  // Restore last opened folder + file (per-browser).
+  // Restore last opened book (per-browser) so returning to /reader?view=read never drops the active document.
+  const lastBookId = localStorage.getItem(LAST_BOOK_KEY)
+  const lastBook = lastBookId ? shelf.books.value.find(book => book.id === lastBookId) : undefined
+  if (lastBook) {
+    await openBook(lastBook)
+    return
+  }
   const lastFolder = localStorage.getItem(LAST_FOLDER_KEY)
   const lastFile = localStorage.getItem(LAST_FILE_KEY)
   if (lastFolder) {

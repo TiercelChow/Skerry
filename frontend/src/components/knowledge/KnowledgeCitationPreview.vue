@@ -77,6 +77,7 @@ onBeforeUnmount(() => { ++requestId })
 
 <style scoped>
 .citation-preview { height: min(720px, calc(100dvh - 48px)); }
+.citation-preview .knowledge-modal-body { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; }
 .knowledge-modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .knowledge-modal-head > div { min-width: 0; }
 .knowledge-modal-head span { color: var(--accent); font-size: 11px; font-weight: 650; }

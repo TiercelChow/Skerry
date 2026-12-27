@@ -59,11 +59,28 @@
                 <el-icon><MagicStick /></el-icon><span>{{ skillLabel(skill) || '技能' }}</span>
               </button>
             </template>
-            <div class="composer-menu">
-              <button type="button" :aria-pressed="!skill" @click="selectSkill('')">自动选择</button>
-              <button v-for="item in state.skills" :key="item.name" type="button" :title="item.description" :aria-pressed="item.name === skill" @click="selectSkill(item.name)">
-                <span>{{ skillLabel(item.name) }}</span><el-icon v-if="item.name === skill"><Check /></el-icon>
+            <div class="composer-menu composer-skill-menu">
+              <button type="button" :aria-pressed="!skill" @click="selectSkill('')">
+                <span>自动选择</span><el-icon v-if="!skill"><Check /></el-icon>
               </button>
+              <strong v-if="builtInSkills.length" class="skill-group-title">Skerry 内置能力</strong>
+              <button v-for="item in builtInSkills" :key="item.name" type="button" :title="item.description" :aria-pressed="item.name === skill" @click="selectSkill(item.name)">
+                <span class="skill-item-copy">
+                  <span>{{ skillLabel(item.name) }}</span>
+                  <small v-if="skillHint(item.name, item.description)">{{ skillHint(item.name, item.description) }}</small>
+                </span>
+                <el-icon v-if="item.name === skill"><Check /></el-icon>
+              </button>
+              <template v-if="extraSkills.length">
+                <button type="button" class="skill-extra-toggle" @click.stop="showExtraSkills = !showExtraSkills">
+                  <span>{{ showExtraSkills ? '收起扩展技能' : `更多扩展技能 (${extraSkills.length})` }}</span>
+                </button>
+                <template v-if="showExtraSkills">
+                  <button v-for="item in extraSkills" :key="item.name" type="button" :title="item.description" :aria-pressed="item.name === skill" @click="selectSkill(item.name)">
+                    <span>{{ skillLabel(item.name) }}</span><el-icon v-if="item.name === skill"><Check /></el-icon>
+                  </button>
+                </template>
+              </template>
             </div>
           </el-popover>
         </div>
@@ -120,6 +137,7 @@ const emit = defineEmits<{
   'reload-bases': []
 }>()
 const skillOpen = ref(false)
+const showExtraSkills = ref(false)
 const modelOpen = ref(false)
 const filter = ref('')
 const filteredBases = computed(() => props.bases.filter(base => base.title.toLocaleLowerCase().includes(filter.value.trim().toLocaleLowerCase())))
@@ -152,6 +170,44 @@ function selectFiles(event: Event) {
 function removeFile(index: number) { emit('update:files', props.files.filter((_, position) => index !== position)) }
 function formatSize(bytes: number) { return bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB` }
 const skillNames: Record<string, string> = { 'skerry-knowledge': '知识问答', 'skerry-research': '研究与报告', 'skerry-ingest': '知识编译', 'skerry-lint': '知识体检', 'skerry-presentation': '演示文稿' }
+const skillHints: Record<string, string> = {
+  'skerry-knowledge': '检索主题目录与原文并带来源作答',
+  'skerry-research': '多视角取证与深度研究报告',
+  'skerry-ingest': '编译跨章节互联主题 Wiki 草稿',
+  'skerry-lint': '检查知识库断链、缺口与过期来源',
+  'skerry-presentation': '生成故事板与原生可编辑 PPTX',
+}
+const builtInSkills = computed(() => props.state.skills.filter(s => s.name in skillNames))
+const extraSkills = computed(() => props.state.skills.filter(s => !(s.name in skillNames)))
 function skillLabel(name: string) { return skillNames[name] || name }
+function skillHint(name: string, fallback?: string) { return skillHints[name] || (fallback ? fallback.slice(0, 28) : '') }
 defineExpose({ focus: () => textInput.value?.focus() })
 </script>
+
+<style scoped>
+.composer-skill-menu .skill-group-title {
+  margin-top: 6px;
+  padding: 4px 10px 2px;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.composer-skill-menu .skill-item-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+}
+.composer-skill-menu .skill-item-copy small {
+  font-size: 11px;
+  color: var(--text-faint);
+  font-weight: 400;
+  line-height: 1.35;
+}
+.composer-skill-menu .skill-extra-toggle {
+  margin-top: 4px;
+  border-top: 1px solid var(--border-faint);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+</style>

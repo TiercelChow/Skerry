@@ -105,8 +105,22 @@ export function computeDesktopWheelPose(delta: number, stageWidth: number): Desk
 
 const zhNumericCollator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
 
-/** Natural sorting so "第 2 讲" always sorts before "第 10 讲", and directories precede files. */
+function extractLeadingOrdinal(name: string): number | null {
+  const m = name.match(/^\s*(?:第\s*(\d+)\s*(?:[讲章节回篇课卷册]|部分)?|(\d+)(?:[\s._\-:：]|$))/)
+  if (!m) return null
+  const num = Number(m[1] ?? m[2])
+  return Number.isFinite(num) ? num : null
+}
+
+/** Natural sorting so "第 1 讲 .. 第 13 讲" align smoothly with "14_clm.md, 15.md". */
 export function naturalCompareNames(a: string, b: string): number {
+  const numA = extractLeadingOrdinal(a)
+  const numB = extractLeadingOrdinal(b)
+  if (numA !== null && numB !== null && numA !== numB) {
+    return numA - numB
+  }
+  if (numA !== null && numB === null) return -1
+  if (numA === null && numB !== null) return 1
   return zhNumericCollator.compare(a, b)
 }
 

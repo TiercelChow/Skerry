@@ -7,7 +7,7 @@
       <div class="header-actions"><slot name="actions" /></div>
     </header>
 
-    <main class="knowledge-content"><slot /></main>
+    <section class="knowledge-content" aria-label="知识库内容"><slot /></section>
   </div>
 </template>
 

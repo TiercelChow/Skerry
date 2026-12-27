@@ -5,6 +5,14 @@ export function readingPosition(book: HomeBook): string {
     const page = Math.max(1, Math.floor(book.position || 1))
     return book.page_count && book.page_count > 0 ? `第 ${Math.min(page, book.page_count)} / ${book.page_count} 页` : `第 ${page} 页`
   }
+  if (book.kind === 'epub' || /\.epub$/i.test(book.last_file || '')) {
+    const raw = Number(book.position || 0)
+    if (raw > 0) {
+      const pct = raw <= 1 ? Math.round(raw * 100) : Math.round(raw)
+      return `已读 ${Math.max(1, Math.min(100, pct))}%`
+    }
+    return '继续上次阅读'
+  }
   return book.last_file?.split(/[\\/]/).pop()?.replace(/\.md$/i, '') || '继续上次阅读'
 }
 export function wikiItemRoute(item: HomeWikiItem) {

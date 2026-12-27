@@ -6,22 +6,10 @@
     <p v-if="error" class="epub-error" role="alert">{{ error }}</p>
     <template v-if="book">
       <nav class="epub-chapter-bar" aria-label="EPUB 章节">
-        <UiAction
-          :icon="ArrowLeft"
-          label="上一章"
-          :disabled="index === 0 || chapterLoading"
-          @click="change(index - 1)"
-        />
         <span
           ><strong>{{ book.chapters[index]?.title }}</strong
           ><small>{{ index + 1 }} / {{ book.chapters.length }}</small></span
         >
-        <UiAction
-          :icon="ArrowRight"
-          label="下一章"
-          :disabled="index === book.chapters.length - 1 || chapterLoading"
-          @click="change(index + 1)"
-        />
       </nav>
       <div
         v-if="chapterLoading"
@@ -62,9 +50,8 @@
   </section>
 </template>
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowLeft, ArrowRight, Loading } from '@element-plus/icons-vue'
-import UiAction from '@/components/motion/UiAction'
 import { epubPosition, epubRestore, epubResourceUrl } from '@/utils/epub'
 import { normalizeEpubInlinePaint, syncEpubPalette } from '@/utils/epubChapterTheme'
 import chapterCss from './epubChapter.css?inline'
@@ -81,6 +68,7 @@ const props = defineProps<{
   file: string
   bookId: string
   initialPosition: number
+  typo?: { fontSize: number; lineHeight: number; measure: number; serif: boolean }
 }>()
 const emit = defineEmits<{
   outline: [toc: Chapter[], file: string]
@@ -224,7 +212,27 @@ function layout() {
 }
 function updatePalette(doc: Document) {
   syncEpubPalette(doc, getComputedStyle(document.documentElement))
+  const t = props.typo
+  if (t) {
+    doc.documentElement.style.setProperty('--epub-font-size', `${t.fontSize}px`)
+    doc.documentElement.style.setProperty('--epub-line-height', String(t.lineHeight))
+    doc.documentElement.style.setProperty('--epub-measure', `${t.measure}px`)
+    if (t.serif) {
+      doc.documentElement.style.setProperty('--epub-font', '"Songti SC", "Noto Serif SC", Georgia, serif')
+    }
+  }
 }
+
+watch(
+  () => props.typo,
+  () => {
+    const doc = frame.value?.contentDocument
+    if (!doc) return
+    updatePalette(doc)
+    layout()
+  },
+  { deep: true },
+)
 async function loaded() {
   if (disposed) return
   const doc = frame.value?.contentDocument,

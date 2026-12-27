@@ -6,11 +6,17 @@
     </nav>
 
     <section v-show="activeSection === 'connection'" class="settings-card knowledge-surface" data-glass="card" aria-labelledby="native-settings-title">
-      <header class="settings-section-heading"><div><h2 id="native-settings-title">工作台连接</h2><p>检查服务与登录；会话连接状态以工作台为准。</p></div><span class="connection-status" :class="{ connected: status?.connected }" role="status"><i aria-hidden="true" />{{ nativeConnectionLabel(status) }}</span></header>
-      <div v-if="status?.configured" class="current-connection"><div><span>当前实例</span><code>{{ safeUrl }}</code></div><div class="settings-actions"><el-button :loading="busy" @click="refreshStatus">检查连接</el-button><RouterLink v-if="status.connected" to="/knowledge/agent" class="primary-link">进入工作台 <span aria-hidden="true">↗</span></RouterLink></div></div>
-      <div v-if="status?.workspace_directory" class="endpoint-row"><span>Skerry 工作区</span><code>{{ status.workspace_directory }}</code></div>
-      <p v-else-if="status?.connected" class="settings-error" role="alert">无法准备 Skerry 工作区，请检查数据目录权限和服务端版本。</p>
+      <header class="settings-section-heading"><div><h2 id="native-settings-title">本地服务状态</h2><p>检查本机 AI 工作台运行状态与登录授权；实时会话以工作台页面为准。</p></div><span class="connection-status" :class="{ connected: status?.connected }" role="status"><i aria-hidden="true" />{{ nativeConnectionLabel(status) }}</span></header>
+      <div v-if="status?.configured" class="current-connection"><div><span>知识工作区</span><strong>{{ status?.connected ? '已就绪 · 本地服务正常运行中' : '等待连接本地服务' }}</strong></div><div class="settings-actions"><el-button :loading="busy" @click="refreshStatus">检查连接</el-button><RouterLink v-if="status.connected" to="/knowledge/agent" class="primary-link">进入工作台 <span aria-hidden="true">↗</span></RouterLink></div></div>
+      <p v-if="!status?.workspace_directory && status?.connected" class="settings-error" role="alert">无法准备 Skerry 工作区，请检查数据目录权限和服务端版本。</p>
       <p v-if="status?.configured && status.message" class="connection-detail" role="status">{{ status.message }}</p>
+      <details v-if="status?.configured || status?.workspace_directory" class="connection-method">
+        <summary>高级详情（本地地址与工作区路径）</summary>
+        <div class="connect-form">
+          <div v-if="status?.configured" class="endpoint-row"><span>当前实例地址</span><code>{{ safeUrl }}</code></div>
+          <div v-if="status?.workspace_directory" class="endpoint-row"><span>本地工作区目录</span><code>{{ status.workspace_directory }}</code></div>
+        </div>
+      </details>
       <details class="connection-method" :open="!status?.configured || status.connection_state === 'auth_required'"><summary>{{ status?.connection_state === 'auth_required' ? '更新登录链接' : status?.configured ? '更换连接' : '连接已有本地 AI 服务' }}</summary><form class="connect-form" @submit.prevent="connect"><label for="native-host-url">实例地址或登录链接</label><div class="connection-input-row"><el-input id="native-host-url" v-model="hostUrl" type="password" autocomplete="off" placeholder="http://127.0.0.1:…/" :disabled="busy" /><el-button native-type="submit" type="primary" :disabled="!hostUrl.trim()" :loading="busy">连接</el-button></div><small>粘贴本机 AI 服务地址；带令牌的登录链接也可直接使用。</small></form></details>
       <div v-if="!(status?.reachable ?? status?.connected) && status?.connection_state !== 'starting'" class="launch-method"><div><h3>还没有运行中的实例？</h3><p>在本机一键启动 AI 服务，自动接入知识库与 Skills。</p></div><el-button :loading="starting" :disabled="busy" @click="start">启动本地服务</el-button></div>
       <p v-if="connectionError" class="settings-error" role="alert">{{ connectionError }}</p><p v-if="connectionMessage" class="connection-detail" role="status">{{ connectionMessage }}</p>
@@ -33,8 +39,14 @@
     </section>
 
     <section v-show="activeSection === 'clients'" class="settings-card knowledge-surface" data-glass="card" aria-labelledby="mcp-settings-title">
-      <header class="settings-section-heading"><div><h2 id="mcp-settings-title">接入其他客户端</h2><p>让独立运行的 dsh 使用 Skerry 的知识检索与 Skills。</p></div></header>
-      <div class="endpoint-row"><span>知识 MCP 地址</span><code>{{ status?.mcp_url }}</code></div><p class="connection-detail">在当前生效的 dsh 预设中追加插件，保留原有工具与目录。</p>
+      <header class="settings-section-heading"><div><h2 id="mcp-settings-title">外部扩展接入</h2><p>将 Skerry 的本地知识检索与技能插件开放给其他桌面 AI 客户端。</p></div></header>
+      <details class="connection-method">
+        <summary>查看本地 MCP 服务地址</summary>
+        <div class="connect-form">
+          <div class="endpoint-row"><span>知识 MCP 地址</span><code>{{ status?.mcp_url }}</code></div>
+        </div>
+      </details>
+      <p class="connection-detail">在外部客户端的插件配置中追加以下片段即可接入，不会覆盖原有工具与目录。</p>
       <div class="settings-actions"><el-button :loading="mcpLoading" @click="showMcp">{{ mcpConfig ? '重新生成配置' : '显示连接配置' }}</el-button><el-button v-if="mcpConfig" @click="mcpConfig = ''; skillsPluginConfig = ''">隐藏配置</el-button><span v-if="copyNotice" class="copy-notice" role="status">{{ copyNotice }}</span></div>
       <p v-if="mcpError" class="settings-error" role="alert">{{ mcpError }}</p>
       <template v-if="mcpConfig"><p class="connection-detail">配置包含本地连接凭据，请只复制到信任的客户端。</p><div class="plugin-config"><div class="config-heading"><h3>知识检索插件</h3><el-button text @click="copyMcp">复制</el-button></div><pre>{{ mcpConfig }}</pre></div><div v-if="skillsPluginConfig" class="plugin-config"><div class="config-heading"><h3>Skill 目录插件</h3><el-button text @click="copyConfig(skillsPluginConfig)">复制</el-button></div><pre>{{ skillsPluginConfig }}</pre></div></template>

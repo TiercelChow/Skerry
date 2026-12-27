@@ -335,7 +335,14 @@ function closeContextMenu() {
   contextMenu.book = null
 }
 function onWindowKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && contextMenu.book) closeContextMenu()
+  if (e.key !== 'Escape') return
+  if (contextMenu.book) {
+    closeContextMenu()
+    return
+  }
+  if (formVisible.value && !pickerVisible.value && !saving.value) {
+    formVisible.value = false
+  }
 }
 onMounted(() => window.addEventListener('keydown', onWindowKeydown))
 onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKeydown))
