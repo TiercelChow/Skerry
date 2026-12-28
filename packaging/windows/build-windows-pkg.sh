@@ -54,12 +54,19 @@ rm -rf "$STAGE_DIR"
 echo "Built Windows portable archive: $ZIP_PATH"
 
 if command -v makensis >/dev/null 2>&1; then
+  win_path() {
+    if command -v cygpath >/dev/null 2>&1; then
+      cygpath -w "$1"
+    else
+      printf '%s' "$1"
+    fi
+  }
   makensis \
     -DVERSION="$VERSION" \
-    -DBINARY_PATH="$BIN_PATH" \
-    -DICON_PATH="$ROOT_DIR/packaging/assets/skerry.ico" \
-    -DOUT_FILE="$SETUP_PATH" \
-    "$ROOT_DIR/packaging/windows/skerry.nsi"
+    -DBINARY_PATH="$(win_path "$BIN_PATH")" \
+    -DICON_PATH="$(win_path "$ROOT_DIR/packaging/assets/skerry.ico")" \
+    -DOUT_FILE="$(win_path "$SETUP_PATH")" \
+    "$(win_path "$ROOT_DIR/packaging/windows/skerry.nsi")"
   echo "Built Windows NSIS installer: $SETUP_PATH"
 else
   echo "Note: makensis not installed — skipped NSIS .exe installer (install with 'brew install nsis' or build via GitHub Actions Release)."

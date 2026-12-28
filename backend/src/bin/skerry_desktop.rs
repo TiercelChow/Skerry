@@ -498,15 +498,13 @@ fn main() {
         match event {
             Event::NewEvents(tao::event::StartCause::Init) => {
                 let icon = build_tray_icon();
-                let mut builder = TrayIconBuilder::new()
+                let builder = TrayIconBuilder::new()
                     .with_menu(Box::new(menu.clone()))
                     .with_tooltip(format!("Skerry · 127.0.0.1:{initial_port}"))
                     .with_icon(icon)
                     .with_menu_on_left_click(true);
                 #[cfg(target_os = "macos")]
-                {
-                    builder = builder.with_icon_as_template(true);
-                }
+                let builder = builder.with_icon_as_template(true);
                 match builder.build() {
                     Ok(tray) => {
                         tray_icon = Some(tray);

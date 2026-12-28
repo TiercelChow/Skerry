@@ -279,7 +279,7 @@ mod platform {
             .status()?;
 
         if !status.success() {
-            return Err(io::Error::new(io::ErrorKind::Other, "taskkill failed"));
+            return Err(io::Error::other("taskkill failed"));
         }
 
         remove_pid();
