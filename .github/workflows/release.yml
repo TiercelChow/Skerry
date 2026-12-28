@@ -11,7 +11,9 @@ permissions:
 
 jobs:
   build-macos:
-    runs-on: macos-15
+    runs-on: macos-latest
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -135,7 +137,7 @@ jobs:
             dist/*.tar.gz
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.build-windows.result == 'success' && needs.build-linux.result == 'success'
     needs: [build-macos, build-windows, build-linux]
     runs-on: ubuntu-latest
     steps:
@@ -144,6 +146,44 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
+      - name: Verify all platform release assets
+        env:
+          BUILD_MACOS_RESULT: ${{ needs.build-macos.result }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          VERSION="$(awk -F'"' '/^version =/{print $2; exit}' backend/Cargo.toml)"
+          MACOS_ASSETS=(
+            "Skerry-${VERSION}-macos-arm64.dmg"
+            "Skerry-${VERSION}-macos-x64.dmg"
+            "Skerry-${VERSION}-cli-macos-arm64.tar.gz"
+            "Skerry-${VERSION}-cli-macos-x64.tar.gz"
+          )
+          if [[ "$BUILD_MACOS_RESULT" != "success" ]]; then
+            echo "build-macos did not succeed ($BUILD_MACOS_RESULT); checking for existing macOS assets on release $RELEASE_TAG..."
+            for asset in "${MACOS_ASSETS[@]}"; do
+              if [[ ! -f "artifacts/${asset}" ]]; then
+                curl -fsSL "https://github.com/${REPO}/releases/download/${RELEASE_TAG}/${asset}" -o "artifacts/${asset}"
+              fi
+            done
+          fi
+          EXPECTED_ASSETS=(
+            "${MACOS_ASSETS[@]}"
+            "Skerry-${VERSION}-windows-x64-setup.exe"
+            "Skerry-${VERSION}-windows-x64.zip"
+            "Skerry-${VERSION}-cli-windows-x64.zip"
+            "skerry_${VERSION}_amd64.deb"
+            "Skerry-${VERSION}-linux-amd64.tar.gz"
+            "Skerry-${VERSION}-cli-linux-amd64.tar.gz"
+          )
+          for asset in "${EXPECTED_ASSETS[@]}"; do
+            if [[ ! -s "artifacts/${asset}" ]]; then
+              echo "Missing required release asset: ${asset}" >&2
+              exit 1
+            fi
+          done
+          ls -lh artifacts/
       - name: Prepare release notes from CHANGELOG.md
         run: python3 packaging/extract-release-notes.py "${{ github.ref_name }}" CHANGELOG.md release-notes.md
       - name: Generate SHA-256 checksums
