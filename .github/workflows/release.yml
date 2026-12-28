@@ -12,16 +12,6 @@ permissions:
 jobs:
   build-macos:
     runs-on: macos-15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: arm64
-            dmg_arch: arm64
-            target: aarch64-apple-darwin
-          - arch: x64
-            dmg_arch: x86_64
-            target: x86_64-apple-darwin
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -29,7 +19,7 @@ jobs:
           node-version: 22
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
       - name: Install Pillow for icon generation
         run: python3 -m pip install --quiet pillow numpy || true
       - name: Build frontend
@@ -37,20 +27,25 @@ jobs:
         run: npm ci && npm run build
       - name: Generate icons
         run: chmod +x packaging/generate-icons.sh packaging/macos/build-dmg.sh && ./packaging/generate-icons.sh
-      - name: Build macOS ${{ matrix.arch }} desktop and CLI binaries
+      - name: Build macOS arm64 and x64 desktop and CLI binaries
         working-directory: backend
         run: |
-          cargo build --release --features desktop --bin skerry-desktop --target ${{ matrix.target }}
-          cargo build --release --bin skerry --target ${{ matrix.target }}
-      - name: Package macOS ${{ matrix.arch }} DMG and CLI archive
+          cargo build --release --features desktop --bin skerry-desktop --target aarch64-apple-darwin
+          cargo build --release --bin skerry --target aarch64-apple-darwin
+          cargo build --release --features desktop --bin skerry-desktop --target x86_64-apple-darwin
+          cargo build --release --bin skerry --target x86_64-apple-darwin
+      - name: Package macOS arm64 and x64 DMGs and CLI archives
         run: |
           VERSION="$(awk -F'"' '/^version =/{print $2; exit}' backend/Cargo.toml)"
-          SKERRY_DESKTOP_BIN="${{ github.workspace }}/backend/target/${{ matrix.target }}/release/skerry-desktop" \
-            ./packaging/macos/build-dmg.sh "${{ matrix.dmg_arch }}"
-          tar -C "backend/target/${{ matrix.target }}/release" -czf "dist/Skerry-${VERSION}-cli-macos-${{ matrix.arch }}.tar.gz" skerry
+          SKERRY_DESKTOP_BIN="${{ github.workspace }}/backend/target/aarch64-apple-darwin/release/skerry-desktop" \
+            ./packaging/macos/build-dmg.sh arm64
+          tar -C "backend/target/aarch64-apple-darwin/release" -czf "dist/Skerry-${VERSION}-cli-macos-arm64.tar.gz" skerry
+          SKERRY_DESKTOP_BIN="${{ github.workspace }}/backend/target/x86_64-apple-darwin/release/skerry-desktop" \
+            ./packaging/macos/build-dmg.sh x86_64
+          tar -C "backend/target/x86_64-apple-darwin/release" -czf "dist/Skerry-${VERSION}-cli-macos-x64.tar.gz" skerry
       - uses: actions/upload-artifact@v4
         with:
-          name: skerry-macos-${{ matrix.arch }}
+          name: skerry-macos
           path: |
             dist/*.dmg
             dist/*-cli-*.tar.gz
