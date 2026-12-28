@@ -46,7 +46,9 @@ fn is_skerry_command(command: &str) -> bool {
     name == "skerry"
         || name == "skerry-desktop"
         || name.strip_prefix("skerry-").is_some_and(|hash| {
-            hash.len() == 16 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+            // Cargo test binaries are `skerry-<16hex>`; Linux `ps -o comm=` truncates
+            // process names to 15 bytes (`TASK_COMM_LEN - 1`), leaving `skerry-<8hex>`.
+            (8..=16).contains(&hash.len()) && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
         })
 }
 
@@ -157,6 +159,14 @@ mod platform {
     }
 
     fn process_command(pid: i32) -> Option<String> {
+        #[cfg(target_os = "linux")]
+        if let Ok(exe) = fs::read_link(format!("/proc/{pid}/exe")) {
+            let path = exe.to_string_lossy();
+            let trimmed = path.strip_suffix(" (deleted)").unwrap_or(&path).trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
         let output = std::process::Command::new("ps")
             .arg("-p")
             .arg(pid.to_string())
@@ -301,6 +311,9 @@ mod tests {
         assert!(is_skerry_command("/Users/person/.local/bin/skerry"));
         assert!(is_skerry_command("C:\\Apps\\skerry.exe"));
         assert!(is_skerry_command("skerry-63508b9f40434a21"));
+        assert!(is_skerry_command("skerry-63508b9f"));
+        assert!(is_skerry_command("skerry_desktop"));
+        assert!(!is_skerry_command("skerry-1234"));
         assert!(!is_skerry_command("obsidian-brain"));
         assert!(!is_skerry_command("obsidian_brain-63508b9f40434a21"));
         assert!(!is_skerry_command("nginx"));
