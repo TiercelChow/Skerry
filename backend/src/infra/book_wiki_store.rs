@@ -380,7 +380,8 @@ impl BookWikiStore {
                 .map(|row| {
                     let (id, path, kind, name, description, category, added_at, progress_json) =
                         row?;
-                    let kind = BookKind::try_from(kind.as_str())
+                    let kind = kind
+                        .parse::<BookKind>()
                         .map_err(SkerryError::KnowledgeValidation)?;
                     let progress = progress_json
                         .map(|raw| serde_json::from_str(&raw))

@@ -24,10 +24,10 @@ impl BookKind {
     }
 }
 
-impl TryFrom<&str> for BookKind {
-    type Error = String;
+impl std::str::FromStr for BookKind {
+    type Err = String;
 
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
             "folder" => Ok(Self::Folder),
             "pdf" => Ok(Self::Pdf),
@@ -436,53 +436,6 @@ impl ResearchPreflight {
             return Err("研究预分析提示超出长度限制".into());
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod research_brief_tests {
-    use super::{PresentationPagination, ResearchBrief};
-
-    #[test]
-    fn test_research_brief_rejects_unknown_presentation_theme() {
-        let brief = ResearchBrief {
-            presentation_theme: "neon".into(),
-            ..ResearchBrief::default()
-        };
-        assert!(brief.validate().is_err());
-    }
-
-    #[test]
-    fn test_research_brief_presentation_format_is_explicit_and_legacy_safe() {
-        let old: ResearchBrief = serde_json::from_value(serde_json::json!({
-            "confirmed":true,"audience":"general","purpose":"understand",
-            "tone":"analytical","depth":"standard","presentation_theme":"editorial",
-            "emphasis":""
-        }))
-        .unwrap();
-        assert_eq!(old.presentation_format, "narrative");
-        assert_eq!(old.presentation_pagination, PresentationPagination::Auto);
-        let mut brief = old;
-        brief.presentation_format = "qa".into();
-        assert!(brief.validate().is_ok());
-        brief.presentation_format = "unknown".into();
-        assert!(brief.validate().is_err());
-    }
-
-    #[test]
-    fn test_research_brief_accepts_bounded_user_preferences() {
-        let brief = ResearchBrief {
-            confirmed: true,
-            audience: "specialist".into(),
-            purpose: "decision".into(),
-            tone: "technical".into(),
-            depth: "deep".into(),
-            presentation_theme: "midnight".into(),
-            presentation_format: "narrative".into(),
-            presentation_pagination: PresentationPagination::Fixed { total_slides: 3 },
-            emphasis: "优先比较方案的适用边界".into(),
-        };
-        assert!(brief.validate().is_ok());
     }
 }
 
@@ -1087,4 +1040,51 @@ pub struct KnowledgeArtifact {
     pub validation_message: String,
     pub validation_details: Value,
     pub created_at: String,
+}
+
+#[cfg(test)]
+mod research_brief_tests {
+    use super::{PresentationPagination, ResearchBrief};
+
+    #[test]
+    fn test_research_brief_rejects_unknown_presentation_theme() {
+        let brief = ResearchBrief {
+            presentation_theme: "neon".into(),
+            ..ResearchBrief::default()
+        };
+        assert!(brief.validate().is_err());
+    }
+
+    #[test]
+    fn test_research_brief_presentation_format_is_explicit_and_legacy_safe() {
+        let old: ResearchBrief = serde_json::from_value(serde_json::json!({
+            "confirmed":true,"audience":"general","purpose":"understand",
+            "tone":"analytical","depth":"standard","presentation_theme":"editorial",
+            "emphasis":""
+        }))
+        .unwrap();
+        assert_eq!(old.presentation_format, "narrative");
+        assert_eq!(old.presentation_pagination, PresentationPagination::Auto);
+        let mut brief = old;
+        brief.presentation_format = "qa".into();
+        assert!(brief.validate().is_ok());
+        brief.presentation_format = "unknown".into();
+        assert!(brief.validate().is_err());
+    }
+
+    #[test]
+    fn test_research_brief_accepts_bounded_user_preferences() {
+        let brief = ResearchBrief {
+            confirmed: true,
+            audience: "specialist".into(),
+            purpose: "decision".into(),
+            tone: "technical".into(),
+            depth: "deep".into(),
+            presentation_theme: "midnight".into(),
+            presentation_format: "narrative".into(),
+            presentation_pagination: PresentationPagination::Fixed { total_slides: 3 },
+            emphasis: "优先比较方案的适用边界".into(),
+        };
+        assert!(brief.validate().is_ok());
+    }
 }
