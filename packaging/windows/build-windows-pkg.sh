@@ -61,12 +61,26 @@ if command -v makensis >/dev/null 2>&1; then
       printf '%s' "$1"
     fi
   }
-  makensis \
-    -DVERSION="$VERSION" \
-    -DBINARY_PATH="$(win_path "$BIN_PATH")" \
-    -DICON_PATH="$(win_path "$ROOT_DIR/packaging/assets/skerry.ico")" \
-    -DOUT_FILE="$(win_path "$SETUP_PATH")" \
-    "$(win_path "$ROOT_DIR/packaging/windows/skerry.nsi")"
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+      MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL="*" makensis \
+        /INPUTCHARSET UTF8 \
+        "/DVERSION=$VERSION" \
+        "/DBINARY_PATH=$(win_path "$BIN_PATH")" \
+        "/DICON_PATH=$(win_path "$ROOT_DIR/packaging/assets/skerry.ico")" \
+        "/DOUT_FILE=$(win_path "$SETUP_PATH")" \
+        "$(win_path "$ROOT_DIR/packaging/windows/skerry.nsi")"
+      ;;
+    *)
+      makensis \
+        -INPUTCHARSET UTF8 \
+        -DVERSION="$VERSION" \
+        -DBINARY_PATH="$BIN_PATH" \
+        -DICON_PATH="$ROOT_DIR/packaging/assets/skerry.ico" \
+        -DOUT_FILE="$SETUP_PATH" \
+        "$ROOT_DIR/packaging/windows/skerry.nsi"
+      ;;
+  esac
   echo "Built Windows NSIS installer: $SETUP_PATH"
 else
   echo "Note: makensis not installed — skipped NSIS .exe installer (install with 'brew install nsis' or build via GitHub Actions Release)."

@@ -12,6 +12,16 @@ permissions:
 jobs:
   build-macos:
     runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            dmg_arch: arm64
+            target: aarch64-apple-darwin
+          - arch: x64
+            dmg_arch: x86_64
+            target: x86_64-apple-darwin
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -19,7 +29,7 @@ jobs:
           node-version: 22
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: ${{ matrix.target }}
       - name: Install Pillow for icon generation
         run: python3 -m pip install --quiet pillow numpy || true
       - name: Build frontend
@@ -27,25 +37,20 @@ jobs:
         run: npm ci && npm run build
       - name: Generate icons
         run: chmod +x packaging/generate-icons.sh packaging/macos/build-dmg.sh && ./packaging/generate-icons.sh
-      - name: Build macOS arm64 and x64 desktop and CLI binaries
+      - name: Build macOS ${{ matrix.arch }} desktop and CLI binaries
         working-directory: backend
         run: |
-          cargo build --release --features desktop --bin skerry-desktop --target aarch64-apple-darwin
-          cargo build --release --bin skerry --target aarch64-apple-darwin
-          cargo build --release --features desktop --bin skerry-desktop --target x86_64-apple-darwin
-          cargo build --release --bin skerry --target x86_64-apple-darwin
-      - name: Package macOS arm64 and x64 DMGs and CLI archives
+          cargo build --release --features desktop --bin skerry-desktop --target ${{ matrix.target }}
+          cargo build --release --bin skerry --target ${{ matrix.target }}
+      - name: Package macOS ${{ matrix.arch }} DMG and CLI archive
         run: |
           VERSION="$(awk -F'"' '/^version =/{print $2; exit}' backend/Cargo.toml)"
-          SKERRY_DESKTOP_BIN="${{ github.workspace }}/backend/target/aarch64-apple-darwin/release/skerry-desktop" \
-            ./packaging/macos/build-dmg.sh arm64
-          tar -C "backend/target/aarch64-apple-darwin/release" -czf "dist/Skerry-${VERSION}-cli-macos-arm64.tar.gz" skerry
-          SKERRY_DESKTOP_BIN="${{ github.workspace }}/backend/target/x86_64-apple-darwin/release/skerry-desktop" \
-            ./packaging/macos/build-dmg.sh x86_64
-          tar -C "backend/target/x86_64-apple-darwin/release" -czf "dist/Skerry-${VERSION}-cli-macos-x64.tar.gz" skerry
+          SKERRY_DESKTOP_BIN="${{ github.workspace }}/backend/target/${{ matrix.target }}/release/skerry-desktop" \
+            ./packaging/macos/build-dmg.sh "${{ matrix.dmg_arch }}"
+          tar -C "backend/target/${{ matrix.target }}/release" -czf "dist/Skerry-${VERSION}-cli-macos-${{ matrix.arch }}.tar.gz" skerry
       - uses: actions/upload-artifact@v4
         with:
-          name: skerry-macos
+          name: skerry-macos-${{ matrix.arch }}
           path: |
             dist/*.dmg
             dist/*-cli-*.tar.gz
@@ -74,13 +79,24 @@ jobs:
         run: |
           cargo build --release --features desktop --bin skerry-desktop
           cargo build --release --bin skerry
+      - name: Ensure NSIS is installed
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue) -and -not (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe") -and -not (Test-Path "C:\Program Files\NSIS\makensis.exe")) {
+            choco install nsis --no-progress -y
+          }
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue) -and -not (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe") -and -not (Test-Path "C:\Program Files\NSIS\makensis.exe")) {
+            winget install --id NSIS.NSIS -e --silent --accept-package-agreements --accept-source-agreements
+          }
       - name: Package Windows NSIS installer, portable ZIP, and CLI archive
         shell: bash
         run: |
-          export PATH="/c/Program Files (x86)/NSIS:$PATH"
+          export PATH="/c/Program Files (x86)/NSIS:/c/Program Files/NSIS:$PATH"
+          command -v makensis
           export SKERRY_WIN_BIN="$(pwd)/backend/target/release/skerry-desktop.exe"
           ./packaging/windows/build-windows-pkg.sh
           VERSION="$(awk -F'"' '/^version =/{print $2; exit}' backend/Cargo.toml)"
+          test -f "dist/Skerry-${VERSION}-windows-x64-setup.exe"
           python -c "import os, sys, zipfile; z=zipfile.ZipFile(sys.argv[2],'w',zipfile.ZIP_DEFLATED); z.write(sys.argv[1], os.path.basename(sys.argv[1])); z.close()" "backend/target/release/skerry.exe" "dist/Skerry-${VERSION}-cli-windows-x64.zip"
       - uses: actions/upload-artifact@v4
         with:
@@ -133,12 +149,17 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
+      - name: Prepare release notes from CHANGELOG.md
+        run: python3 packaging/extract-release-notes.py "${{ github.ref_name }}" CHANGELOG.md release-notes.md
       - name: Generate SHA-256 checksums
         run: |
           cd artifacts
-          sha256sum * > SHA256SUMS.txt
+          rm -f SHA256SUMS.txt
+          LC_ALL=C sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
+          name: "Skerry ${{ github.ref_name }}"
+          body_path: release-notes.md
           files: artifacts/*
-          generate_release_notes: true
+          generate_release_notes: false

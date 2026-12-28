@@ -81,4 +81,4 @@ jobs:
       - name: Backend Node & Python scripts check
         run: |
           node --test backend/scripts/*.test.mjs
-          python3 -m py_compile backend/skills/native/*/scripts/*.py
+          python3 -m py_compile backend/skills/native/*/scripts/*.py packaging/extract-release-notes.py
