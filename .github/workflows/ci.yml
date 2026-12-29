@@ -105,4 +105,6 @@ jobs:
           cargo clippy --all-targets --features desktop -- -D warnings
       - name: Rust tests on Windows
         working-directory: backend
-        run: cargo test
+        run: cargo test --no-fail-fast
+      - name: Python scripts syntax check on Windows
+        run: python -m py_compile backend/skills/native/*/scripts/*.py packaging/extract-release-notes.py

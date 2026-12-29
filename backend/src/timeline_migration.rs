@@ -30,8 +30,8 @@ pub async fn migrate_timeline_images(
             "必须指定已存在的数据库文件和旧图片根目录".into(),
         ));
     }
-    let database = database.canonicalize()?;
-    let source = source.canonicalize()?;
+    let database = crate::paths::canonicalize_clean(database)?;
+    let source = crate::paths::canonicalize_clean(source)?;
     let conn = Connection::open_with_flags(&database, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     conn.busy_timeout(std::time::Duration::from_secs(5))?;
     let _: i64 = conn.query_row("SELECT COUNT(*) FROM memos", [], |row| row.get(0))?;

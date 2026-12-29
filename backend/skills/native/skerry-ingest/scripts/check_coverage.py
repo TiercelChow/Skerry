@@ -168,6 +168,9 @@ def render_markdown(report: dict[str, Any], documents: list[dict[str, Any]]) -> 
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description="Audit Skerry wiki manifest coverage.")
     parser.add_argument("manifest", help="Path to manifest.json or workspace directory containing manifest.json")
     parser.add_argument("--format", choices=["markdown", "json"], default="markdown")

@@ -56,7 +56,7 @@ impl TimelineImages {
         }
         Ok(Self {
             db,
-            root: root.canonicalize()?,
+            root: crate::paths::canonicalize_clean(&root)?,
             budget: AtomicU64::new(budget),
             mutation: Mutex::new(()),
             cache_lock: Mutex::new(()),
@@ -747,7 +747,10 @@ mod tests {
         let (store, dir) = store(1024);
         let legacy = dir.path().join("old-vault");
         std::fs::create_dir_all(legacy.join("Timeline/images")).unwrap();
+        #[cfg(unix)]
         let path = "Timeline/images/中文 #问号?.png";
+        #[cfg(not(unix))]
+        let path = "Timeline/images/中文 #井号.png";
         std::fs::write(legacy.join(path), png()).unwrap();
         store.import_one(&legacy, path).await.unwrap();
         store.import_one(&legacy, path).await.unwrap();

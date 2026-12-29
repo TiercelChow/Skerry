@@ -42,6 +42,17 @@ pub struct FileWatcher {
     pub rx: Arc<Mutex<Option<mpsc::Receiver<FileChangeEvent>>>>,
 }
 
+fn path_matches_exclude(path: &Path, exclude: &[String]) -> bool {
+    if exclude.is_empty() {
+        return false;
+    }
+    let normalized = path.to_string_lossy().replace('\\', "/");
+    exclude.iter().any(|pattern| {
+        let pat = pattern.replace('\\', "/");
+        !pat.is_empty() && normalized.contains(&pat)
+    })
+}
+
 #[allow(dead_code)] // Public API for future tasks (Phase 1+)
 impl FileWatcher {
     /// Start watching `vault_path`. Events arrive on the returned receiver.
@@ -98,10 +109,8 @@ impl FileWatcher {
         let mut watcher = notify::recommended_watcher(move |res: Result<Event, notify::Error>| {
             if let Ok(event) = res {
                 for path in &event.paths {
-                    let path_str = path.to_string_lossy();
-
-                    // Skip excluded
-                    if exclude.iter().any(|p| path_str.contains(p.as_str())) {
+                    // Skip excluded (normalize separators so forward-slash patterns match on Windows)
+                    if path_matches_exclude(path, &exclude) {
                         continue;
                     }
 
@@ -218,5 +227,17 @@ mod tests {
             result.is_err(),
             "Should not receive event for excluded path"
         );
+    }
+
+    #[test]
+    fn test_path_matches_exclude_handles_windows_backslashes() {
+        assert!(path_matches_exclude(
+            Path::new(r"C:\Users\demo\vault\.trash\deleted.md"),
+            &[".trash/".to_string()]
+        ));
+        assert!(!path_matches_exclude(
+            Path::new(r"C:\Users\demo\vault\notes\active.md"),
+            &[".trash/".to_string()]
+        ));
     }
 }

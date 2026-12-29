@@ -453,6 +453,9 @@ def find_cjk_font() -> str | None:
         "/Library/Fonts/Arial Unicode.ttf",
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
         "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+        "C:/Windows/Fonts/msyh.ttc",
+        "C:/Windows/Fonts/simhei.ttf",
+        "C:/Windows/Fonts/simsun.ttc",
     ]
     for path in candidates:
         if Path(path).is_file():
@@ -478,6 +481,8 @@ def render_contact_sheet(
                 [soffice, "--headless", "--convert-to", "pdf", "--outdir", str(tdir), str(pptx_path)],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
             )
             pdf_file = tdir / f"{pptx_path.stem}.pdf"
             if proc.returncode == 0 and pdf_file.is_file():
@@ -485,6 +490,8 @@ def render_contact_sheet(
                     [pdftoppm, "-png", "-r", "120", str(pdf_file), str(tdir / "slide")],
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                 )
                 if p2.returncode == 0:
                     pngs = sorted(tdir.glob("slide-*.png"))
@@ -624,6 +631,9 @@ def render_markdown(report: dict[str, Any]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description="Audit a .pptx file for geometry, CJK overflow, and slide quality.")
     parser.add_argument("pptx", help="Path to .pptx file")
     parser.add_argument("--spec", help="Optional path to source deck-spec.json for pacing/evidence audit")

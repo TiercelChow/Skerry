@@ -2,19 +2,22 @@
 
 use std::path::PathBuf;
 
+/// Returns the current user's home directory, preferring USERPROFILE over HOME
+/// on Windows (Git Bash / MSYS2 often sets POSIX-style HOME).
+pub fn home_dir() -> PathBuf {
+    PathBuf::from(resolve_home_dir(
+        std::env::var("HOME").ok().as_deref(),
+        std::env::var("USERPROFILE").ok().as_deref(),
+        cfg!(windows),
+    ))
+}
+
 /// Returns SKERRY_DATA_DIR when set, otherwise ~/.skerry.
 ///
 /// Resolution is read-only; startup prepares directories after any one-time import.
 pub fn data_dir() -> PathBuf {
-    let home = resolve_home_dir(
-        std::env::var("HOME").ok().as_deref(),
-        std::env::var("USERPROFILE").ok().as_deref(),
-        cfg!(windows),
-    );
-    resolve_data_dir(
-        std::path::Path::new(&home),
-        std::env::var("SKERRY_DATA_DIR").ok().as_deref(),
-    )
+    let home = home_dir();
+    resolve_data_dir(&home, std::env::var("SKERRY_DATA_DIR").ok().as_deref())
 }
 
 fn non_empty_trimmed(v: Option<&str>) -> Option<&str> {

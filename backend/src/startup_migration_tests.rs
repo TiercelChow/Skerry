@@ -134,7 +134,7 @@ fn test_upgrade_includes_wal_only_records() {
 #[test]
 fn test_upgrade_relocates_paths_and_json_keys_but_preserves_prose() {
     let (_root, source, target) = fixture();
-    let source = source.canonicalize().unwrap();
+    let source = crate::paths::canonicalize_clean(&source).unwrap();
     let old_file = source.join("book.md").to_string_lossy().into_owned();
     fs::write(&old_file, b"book").unwrap();
     let db = Connection::open(source.join("brain.db")).unwrap();
@@ -149,7 +149,7 @@ fn test_upgrade_relocates_paths_and_json_keys_but_preserves_prose() {
     db.execute("INSERT INTO app_state VALUES('system_config',?1)",[serde_json::json!({"storage":{"db_path":source.join("brain.db")},"description":format!("notes about {}",source.display())}).to_string()]).unwrap();
     drop(db);
     run(&source, &target).unwrap();
-    let target = target.canonicalize().unwrap();
+    let target = crate::paths::canonicalize_clean(&target).unwrap();
     let db = Connection::open(target.join("skerry.db")).unwrap();
     let (path, progress): (String, String) = db
         .query_row("SELECT path,progress_json FROM reader_books", [], |r| {
@@ -303,8 +303,10 @@ fn test_upgrade_new_source_file_during_copy_is_not_lost() {
 #[test]
 fn test_upgrade_json_key_collision_refuses_instead_of_losing_progress() {
     let (_root, source, target) = fixture();
-    let source = source.canonicalize().unwrap();
-    let target = target.parent().unwrap().canonicalize().unwrap().join("new");
+    let source = crate::paths::canonicalize_clean(&source).unwrap();
+    let target = crate::paths::canonicalize_clean(target.parent().unwrap())
+        .unwrap()
+        .join("new");
     let old = source.join("book.md").to_string_lossy().into_owned();
     let new = target.join("book.md").to_string_lossy().into_owned();
     let db = Connection::open(source.join("brain.db")).unwrap();
@@ -351,7 +353,9 @@ fn test_upgrade_corrupted_staging_after_crash_restores_original_source() {
             Ok(())
         })
     });
-    let target_canonical = target.parent().unwrap().canonicalize().unwrap().join("new");
+    let target_canonical = crate::paths::canonicalize_clean(target.parent().unwrap())
+        .unwrap()
+        .join("new");
     let pending: Pending = read_json(&control_path(&target_canonical, "json").unwrap()).unwrap();
     fs::write(pending.stage.join("timeline/images/photo.png"), b"corrupt").unwrap();
     assert!(run(&source, &target).is_err());
@@ -436,7 +440,7 @@ fn test_upgrade_legacy_database_override_cannot_silently_open_an_empty_library()
 #[test]
 fn test_upgrade_does_not_rewrite_user_text_that_is_itself_an_old_path() {
     let (_root, source, target) = fixture();
-    let source = source.canonicalize().unwrap();
+    let source = crate::paths::canonicalize_clean(&source).unwrap();
     let old = source.join("book.md").to_string_lossy().into_owned();
     let db = Connection::open(source.join("brain.db")).unwrap();
     db.execute(
@@ -446,7 +450,7 @@ fn test_upgrade_does_not_rewrite_user_text_that_is_itself_an_old_path() {
     .unwrap();
     drop(db);
     run(&source, &target).unwrap();
-    let target = target.canonicalize().unwrap();
+    let target = crate::paths::canonicalize_clean(&target).unwrap();
     let db = Connection::open(target.join("skerry.db")).unwrap();
     let raw: String = db
         .query_row("SELECT value FROM app_state", [], |r| r.get(0))

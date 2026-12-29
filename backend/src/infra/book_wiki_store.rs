@@ -6174,7 +6174,12 @@ fn build_skill_document(
 }
 
 fn extract_skill_instructions(content: &str) -> String {
-    let mut body = content.trim();
+    let normalized = if content.contains("\r\n") {
+        std::borrow::Cow::Owned(content.replace("\r\n", "\n"))
+    } else {
+        std::borrow::Cow::Borrowed(content)
+    };
+    let mut body = normalized.trim();
     if let Some(frontmatter) = body.strip_prefix("---\n") {
         if let Some((_, remainder)) = frontmatter.split_once("\n---\n") {
             body = remainder.trim();
@@ -7392,6 +7397,12 @@ mod tests {
             )
             .unwrap();
         assert_eq!(unchanged.revision, 2);
+    }
+
+    #[test]
+    fn test_extract_skill_instructions_handles_crlf_frontmatter() {
+        let crlf = "---\r\nname: demo\r\ndescription: test\r\n---\r\n\r\n# 标题\r\n\r\n正文第一行\r\n正文第二行\r\n";
+        assert_eq!(extract_skill_instructions(crlf), "正文第一行\n正文第二行");
     }
 
     #[test]

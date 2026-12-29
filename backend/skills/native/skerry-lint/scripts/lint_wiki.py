@@ -268,6 +268,9 @@ def render_markdown(report: dict[str, Any]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description="Run deterministic structural lint on a Skerry Wiki snapshot.")
     parser.add_argument("workspace", help="Path to lint-work/<base_id> directory")
     parser.add_argument("--json", action="store_true")

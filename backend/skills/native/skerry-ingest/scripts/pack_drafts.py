@@ -610,6 +610,9 @@ def pack_workspace(workspace: Path) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description="Validate and pack Skerry Wiki drafts.")
     parser.add_argument("workspace", help="Path to wiki-work/<base_id> directory")
     parser.add_argument("--json", action="store_true", help="Print JSON summary to stdout")

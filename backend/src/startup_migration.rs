@@ -69,6 +69,40 @@ fn private_dir(path: &Path) -> Result<(), SkerryError> {
     }
     Ok(())
 }
+#[cfg(windows)]
+#[allow(clippy::permissions_set_readonly_false)]
+fn sync_file(path: &Path) -> Result<(), SkerryError> {
+    // Win32 FlushFileBuffers requires GENERIC_WRITE; File::open (read-only) fails with
+    // ERROR_ACCESS_DENIED on Windows.
+    match OpenOptions::new().read(true).write(true).open(path) {
+        Ok(file) => file.sync_all()?,
+        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
+            let mut perms = fs::metadata(path)?.permissions();
+            if perms.readonly() {
+                perms.set_readonly(false);
+                fs::set_permissions(path, perms)?;
+                let flush_result = OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(path)
+                    .and_then(|file| file.sync_all());
+                let mut readonly = fs::metadata(path)?.permissions();
+                readonly.set_readonly(true);
+                let _ = fs::set_permissions(path, readonly);
+                flush_result?;
+            } else {
+                return Err(err.into());
+            }
+        }
+        Err(err) => return Err(err.into()),
+    }
+    Ok(())
+}
+#[cfg(not(windows))]
+fn sync_file(path: &Path) -> Result<(), SkerryError> {
+    File::open(path)?.sync_all()?;
+    Ok(())
+}
 fn sync_dir(path: &Path) -> Result<(), SkerryError> {
     #[cfg(unix)]
     {
@@ -282,7 +316,7 @@ fn copy_tree(
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(stage.join(&dest), fs::Permissions::from_mode(0o600))?;
         }
-        File::open(stage.join(&dest))?.sync_all()?;
+        sync_file(&stage.join(&dest))?;
         let entry = CopiedFile {
             source: rel,
             target: dest.clone(),
@@ -553,14 +587,13 @@ fn restore_unpublished(pending: &Pending) -> Result<(), SkerryError> {
 
 fn source_location(source: &Path) -> Result<PathBuf, SkerryError> {
     if source.exists() {
-        return Ok(source.canonicalize()?);
+        return Ok(crate::paths::canonicalize_clean(source)?);
     }
     let parent = source
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    Ok(parent
-        .canonicalize()?
+    Ok(crate::paths::canonicalize_clean(parent)?
         .join(source.file_name().ok_or_else(|| invalid("来源目录无效"))?))
 }
 fn finish_or_restore(
@@ -627,8 +660,7 @@ fn migrate_with(
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     fs::create_dir_all(parent)?;
-    let target = parent
-        .canonicalize()?
+    let target = crate::paths::canonicalize_clean(parent)?
         .join(target.file_name().ok_or_else(|| invalid("迁移目标无效"))?);
     let lock = private_options().open(control_path(&target, "lock")?)?;
     lock.try_lock()
@@ -670,8 +702,8 @@ fn migrate_with(
     if !source.is_dir() || fs::symlink_metadata(source)?.file_type().is_symlink() {
         return Err(invalid("迁移来源必须是已存在的普通目录"));
     }
-    let source_alias = std::path::absolute(source)?;
-    let source = source.canonicalize()?;
+    let source_alias = crate::paths::strip_windows_verbatim(std::path::absolute(source)?);
+    let source = crate::paths::canonicalize_clean(source)?;
     if target.starts_with(&source) || source.starts_with(&target) {
         return Err(invalid("迁移来源与目标不能相同或相互嵌套"));
     }
@@ -748,7 +780,7 @@ fn migrate_with(
         database_hash: hash(&destination)?,
     };
     write_json(&staging.path().join(REPORT), &report)?;
-    File::open(&destination)?.sync_all()?;
+    sync_file(&destination)?;
     sync_dir(staging.path())?;
     let pending = Pending {
         report,
@@ -770,10 +802,7 @@ pub fn prepare_startup(
     let target = crate::paths::data_dir();
     let explicit =
         std::env::var_os("SKERRY_DATA_DIR").is_some_and(|v| !v.to_string_lossy().trim().is_empty());
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
+    let home = crate::paths::home_dir();
     let legacy = std::env::var_os("OBRAIN_DATA_DIR")
         .filter(|v| !v.to_string_lossy().trim().is_empty())
         .map(PathBuf::from);
@@ -819,12 +848,11 @@ fn prepare_at_home(
 fn validate_legacy_database(source: &Path, configured: Option<&Path>) -> Result<(), SkerryError> {
     if let Some(database) = configured {
         let expected = source.join("brain.db");
-        let actual = database
-            .canonicalize()
-            .or_else(|_| std::path::absolute(database))?;
-        let expected = expected
-            .canonicalize()
-            .or_else(|_| std::path::absolute(&expected))?;
+        let actual = crate::paths::canonicalize_clean(database)
+            .or_else(|_| std::path::absolute(database).map(crate::paths::strip_windows_verbatim))?;
+        let expected = crate::paths::canonicalize_clean(&expected).or_else(|_| {
+            std::path::absolute(&expected).map(crate::paths::strip_windows_verbatim)
+        })?;
         if actual != expected {
             return Err(invalid("检测到旧版自定义数据库位置，无法安全自动归并；请先备份并人工确认来源，再使用 migrate-data。尚未创建新数据库"));
         }

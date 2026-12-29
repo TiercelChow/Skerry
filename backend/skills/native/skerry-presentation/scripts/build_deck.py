@@ -1452,6 +1452,9 @@ def write_pptx(spec: dict[str, Any], out_path: Path, spec_dir: Path) -> list[str
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description="Compile a Skerry deck-spec.json into a native editable .pptx.")
     parser.add_argument("spec", help="Path to deck-spec.json")
     parser.add_argument("-o", "--output", required=True, help="Output .pptx path")

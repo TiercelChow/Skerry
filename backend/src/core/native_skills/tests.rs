@@ -43,14 +43,14 @@ fn test_bundle_roundtrip_preserves_binary_scripts_and_history() {
         std::fs::read(store.root().join("demo/assets/pixel.bin")).unwrap(),
         vec![0, 255, 1, 128]
     );
-    assert!(
-        updated
-            .files
-            .iter()
-            .find(|f| f.path == "scripts/build.sh")
-            .unwrap()
-            .executable
-    );
+    let build_script = updated
+        .files
+        .iter()
+        .find(|f| f.path == "scripts/build.sh")
+        .unwrap();
+    assert!(!build_script.path.contains('\\'));
+    #[cfg(unix)]
+    assert!(build_script.executable);
     assert!(
         !updated
             .files
