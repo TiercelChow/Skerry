@@ -35,6 +35,7 @@ pub fn is_running() -> bool {
 }
 
 /// Identify Skerry by basename, including desktop tray and Cargo test binaries.
+#[cfg(any(unix, test))]
 fn is_skerry_command(command: &str) -> bool {
     let name = command.rsplit(['/', '\\']).next().unwrap_or_default();
     let name = name
@@ -53,6 +54,7 @@ fn is_skerry_command(command: &str) -> bool {
 }
 
 /// Skerry listener PIDs, used when the PID file is missing.
+#[cfg(unix)]
 fn skerry_listener_pids(port: u16) -> Vec<i32> {
     port_listeners(port)
         .into_iter()
@@ -63,6 +65,7 @@ fn skerry_listener_pids(port: u16) -> Vec<i32> {
 
 /// stop 的目标进程：PID 文件指向存活进程时优先信任它；
 /// 文件缺失或指向死进程时回退到端口发现（只匹配 Skerry）。
+#[cfg(unix)]
 fn stop_targets(pid: Option<i32>, port: u16) -> Vec<i32> {
     match pid.filter(|pid| is_process_running(*pid)) {
         Some(pid) => vec![pid],

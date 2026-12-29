@@ -260,7 +260,8 @@ mod tests {
 
     #[test]
     fn test_validate_path_rejects_missing() {
-        let err = validate_path("/nonexistent/absolute/path/file.pdf").unwrap_err();
+        let missing = std::env::temp_dir().join("skerry-nonexistent-file-12345.pdf");
+        let err = validate_path(&missing.to_string_lossy()).unwrap_err();
         assert_eq!(err.0, StatusCode::NOT_FOUND);
     }
 

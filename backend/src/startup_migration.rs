@@ -275,14 +275,12 @@ fn copy_tree(
                 entry.path().display()
             ))
         })?;
+        #[cfg(unix)]
         if dest == Path::new("model-credentials.json")
             || dest == Path::new("model-credentials.lock")
         {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                fs::set_permissions(stage.join(&dest), fs::Permissions::from_mode(0o600))?;
-            }
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(stage.join(&dest), fs::Permissions::from_mode(0o600))?;
         }
         File::open(stage.join(&dest))?.sync_all()?;
         let entry = CopiedFile {

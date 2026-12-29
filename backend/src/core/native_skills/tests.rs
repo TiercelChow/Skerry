@@ -254,6 +254,7 @@ fn test_install_builtins_sets_executable_scripts_and_includes_skerry_lint() {
             .iter()
             .find(|f| f.path == script)
             .unwrap_or_else(|| panic!("missing {script}"));
+        assert!(!file.path.contains('\\'));
         #[cfg(unix)]
         assert!(file.executable, "{script} should be executable");
     }
@@ -268,6 +269,7 @@ fn test_install_builtins_sets_executable_scripts_and_includes_skerry_lint() {
         .iter()
         .find(|f| f.path == "scripts/audit_report.py")
         .unwrap();
+    assert!(!audit.path.contains('\\'));
     #[cfg(unix)]
     assert!(audit.executable);
 
@@ -277,6 +279,7 @@ fn test_install_builtins_sets_executable_scripts_and_includes_skerry_lint() {
         .iter()
         .find(|f| f.path == "scripts/lint_wiki.py")
         .unwrap();
+    assert!(!lint_script.path.contains('\\'));
     #[cfg(unix)]
     assert!(lint_script.executable);
 
@@ -287,6 +290,7 @@ fn test_install_builtins_sets_executable_scripts_and_includes_skerry_lint() {
             .iter()
             .find(|f| f.path == script)
             .unwrap_or_else(|| panic!("missing {script}"));
+        assert!(!file.path.contains('\\'));
         #[cfg(unix)]
         assert!(file.executable, "{script} should be executable");
     }

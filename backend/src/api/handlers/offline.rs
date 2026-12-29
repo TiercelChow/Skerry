@@ -123,6 +123,7 @@ struct FrozenResource {
 }
 
 #[derive(PartialEq, Eq)]
+#[cfg_attr(not(unix), allow(dead_code))]
 struct SourceStamp {
     path: PathBuf,
     device: u64,
