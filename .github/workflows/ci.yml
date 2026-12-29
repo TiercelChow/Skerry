@@ -105,6 +105,35 @@ jobs:
           cargo clippy --all-targets --features desktop -- -D warnings
       - name: Rust tests on Windows
         working-directory: backend
-        run: cargo test --no-fail-fast
+        shell: bash
+        run: |
+          python - <<'PY'
+          import re, subprocess, sys
+          for stream in (sys.stdout, sys.stderr):
+              if hasattr(stream, "reconfigure"):
+                  stream.reconfigure(encoding="utf-8", errors="replace")
+          proc = subprocess.run(
+              ["cargo", "test", "--no-fail-fast"],
+              capture_output=True,
+              text=True,
+              encoding="utf-8",
+              errors="replace",
+          )
+          sys.stdout.write(proc.stdout)
+          sys.stderr.write(proc.stderr)
+          if proc.returncode != 0:
+              failed = re.findall(r"^test\s+(\S+)\s+\.\.\.\s+FAILED$", proc.stdout, re.M)
+              if failed:
+                  print(f"::error::Windows tests failed ({len(failed)}): " + ", ".join(failed[:20]))
+              m = re.search(r"^failures:\s*\r?\n(.*?)^failures:\s*$", proc.stdout, re.S | re.M)
+              if m:
+                  for block in re.split(r"\r?\n(?=---- )", m.group(1).strip())[:8]:
+                      summary = " | ".join(line.strip() for line in block.splitlines()[:6] if line.strip())
+                      print(f"::error::{summary[:400]}")
+              elif not failed:
+                  tail = " | ".join(line.strip() for line in (proc.stderr or proc.stdout).splitlines()[-10:] if line.strip())
+                  print(f"::error::{tail[:400]}")
+          sys.exit(proc.returncode)
+          PY
       - name: Python scripts syntax check on Windows
         run: python -m py_compile backend/skills/native/*/scripts/*.py packaging/extract-release-notes.py
