@@ -6,13 +6,60 @@ use std::path::PathBuf;
 ///
 /// Resolution is read-only; startup prepares directories after any one-time import.
 pub fn data_dir() -> PathBuf {
-    let home = std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .unwrap_or_else(|_| ".".to_string());
+    let home = resolve_home_dir(
+        std::env::var("HOME").ok().as_deref(),
+        std::env::var("USERPROFILE").ok().as_deref(),
+        cfg!(windows),
+    );
     resolve_data_dir(
         std::path::Path::new(&home),
         std::env::var("SKERRY_DATA_DIR").ok().as_deref(),
     )
+}
+
+fn non_empty_trimmed(v: Option<&str>) -> Option<&str> {
+    v.map(str::trim).filter(|s| !s.is_empty())
+}
+
+fn resolve_home_dir(home: Option<&str>, userprofile: Option<&str>, is_windows: bool) -> String {
+    if is_windows {
+        non_empty_trimmed(userprofile)
+            .or_else(|| non_empty_trimmed(home))
+            .unwrap_or(".")
+            .to_string()
+    } else {
+        non_empty_trimmed(home)
+            .or_else(|| non_empty_trimmed(userprofile))
+            .unwrap_or(".")
+            .to_string()
+    }
+}
+
+/// Strip Windows extended-length verbatim prefixes (`\\?\C:\...` -> `C:\...`,
+/// `\\?\UNC\server\share\...` -> `\\server\share\...`) returned by `std::fs::canonicalize`
+/// on Windows, keeping paths compatible with UI display and Node.js / dsh.
+pub fn strip_windows_verbatim(path: PathBuf) -> PathBuf {
+    let Some(raw) = path.to_str() else {
+        return path;
+    };
+    if let Some(unc) = raw
+        .strip_prefix(r"\\?\UNC\")
+        .or_else(|| raw.strip_prefix(r"\\?\unc\"))
+    {
+        return PathBuf::from(format!(r"\\{unc}"));
+    }
+    if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        let bytes = rest.as_bytes();
+        if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            return PathBuf::from(rest);
+        }
+    }
+    path
+}
+
+/// Canonicalize an existing path and strip Windows `\\?\` verbatim prefixes.
+pub fn canonicalize_clean(path: &std::path::Path) -> std::io::Result<PathBuf> {
+    std::fs::canonicalize(path).map(strip_windows_verbatim)
 }
 
 fn resolve_data_dir(home: &std::path::Path, current: Option<&str>) -> PathBuf {
@@ -138,5 +185,44 @@ mod tests {
             timeline_dir(std::path::Path::new("preview.db")).parent(),
             Some(std::path::Path::new("."))
         );
+    }
+
+    #[test]
+    fn test_strip_windows_verbatim_removes_drive_and_unc_prefixes_only() {
+        assert_eq!(
+            strip_windows_verbatim(PathBuf::from(
+                r"\\?\C:\Users\demo\.skerry\workspaces\Skerry"
+            )),
+            PathBuf::from(r"C:\Users\demo\.skerry\workspaces\Skerry")
+        );
+        assert_eq!(
+            strip_windows_verbatim(PathBuf::from(r"\\?\UNC\server\share\docs")),
+            PathBuf::from(r"\\server\share\docs")
+        );
+        assert_eq!(
+            strip_windows_verbatim(PathBuf::from(r"\\?\Volume{1234}\foo")),
+            PathBuf::from(r"\\?\Volume{1234}\foo")
+        );
+        assert_eq!(
+            strip_windows_verbatim(PathBuf::from("/Users/demo/.skerry/workspaces/Skerry")),
+            PathBuf::from("/Users/demo/.skerry/workspaces/Skerry")
+        );
+    }
+
+    #[test]
+    fn test_resolve_home_dir_prefers_userprofile_on_windows() {
+        assert_eq!(
+            resolve_home_dir(Some("/c/Users/demo"), Some(r"C:\Users\demo"), true),
+            r"C:\Users\demo"
+        );
+        assert_eq!(
+            resolve_home_dir(Some("/Users/demo"), Some(r"C:\Users\demo"), false),
+            "/Users/demo"
+        );
+        assert_eq!(
+            resolve_home_dir(Some("  "), Some(r"C:\Users\demo"), false),
+            r"C:\Users\demo"
+        );
+        assert_eq!(resolve_home_dir(None, None, true), ".");
     }
 }

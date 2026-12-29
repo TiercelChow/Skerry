@@ -108,3 +108,38 @@ test('unreachable service does not attempt login or create any session', async (
   assert.equal((await client.status()).connected, false)
   assert.deepEqual(calls, ['/v1/dsh'])
 })
+
+test('server-diagnosed unavailable state is preserved instead of overwritten by /dsh/ 200', async () => {
+  const calls: string[] = []
+  const client = createDshClient(async (url) => {
+    calls.push(String(url))
+    return String(url) === '/dsh/'
+      ? new Response('native index', { status: 200 })
+      : new Response(JSON.stringify({
+          configured: true,
+          connected: false,
+          reachable: true,
+          managed: true,
+          connection_state: 'unavailable',
+          message: '工作台核心服务未完整激活，请升级 Node.js >= 24.9.0',
+        }))
+  })
+  const status = await client.status()
+  assert.equal(status.connected, false)
+  assert.equal(status.connection_state, 'unavailable')
+  assert.match(status.message!, /24\.9\.0/)
+  assert.deepEqual(calls, ['/v1/dsh'])
+})
+
+test('restart posts to /v1/dsh/restart and re-checks browser login', async () => {
+  const calls: Array<[string, string]> = []
+  const client = createDshClient(async (url, init) => {
+    calls.push([String(url), init?.method ?? 'GET'])
+    return String(url) === '/dsh/'
+      ? new Response('ok', { status: 200 })
+      : new Response(JSON.stringify({ configured: true, connected: true, reachable: true, managed: true, connection_state: 'ready', message: null }))
+  })
+  const status = await client.restart()
+  assert.equal(status.connected, true)
+  assert.deepEqual(calls, [['/v1/dsh/restart', 'POST'], ['/dsh/', 'GET']])
+})

@@ -195,7 +195,7 @@ impl RepoManager {
             branches,
             remote_urls,
             working_dir_status,
-            vscode_uri: format!("vscode://file{}", repo_path.display()),
+            vscode_uri: crate::core::code_repo::vscode::VscodeOpener::make_uri(&repo_path),
             head_hash,
             total_commits,
             contributors,

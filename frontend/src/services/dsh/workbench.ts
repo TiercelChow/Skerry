@@ -1,6 +1,6 @@
 import { reactive, watch } from 'vue'
 import { dsh } from '@/api/dsh'
-import { WorkbenchScope, newSessionId } from './scope'
+import { WorkbenchScope, newSessionId, normalizeWorkspacePath, sameWorkspacePath } from './scope'
 import { followWorkspaces, getNativeContext, unwrap, type NativeContext } from './native'
 import { installInteractions } from './interactions'
 import { LibraryBindings, composePrompt, lastRecordedBases } from './libraries'
@@ -19,7 +19,13 @@ let workspaceStream: ReturnType<typeof followWorkspaces>
 let workspaceReady = false
 let restorePending = true
 let allInteractions: WorkbenchState['interactions'] = []
-const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error)
+const errorMessage = (error: unknown) => {
+  const raw = error instanceof Error ? error.message : String(error)
+  if (/(?:workspaceController|sessionController)\b.*is unavailable/i.test(raw)) {
+    return `工作台核心服务未激活（workspaceController / sessionController 不可用）。常见原因：本机 Node.js 版本低于 24.9.0 或 dsh 插件初始化失败。请确认 Node.js >= 24.9.0 后前往「Wiki 配置」重启或重新连接工作台服务（${raw}）。`
+  }
+  return raw
+}
 const sessionRow = (row: any): WorkbenchSession => ({ id: row.id, baseIds: bindings.get(row.id), title: row.displayTitle || row.title || '未命名会话', updatedAt: row.updatedAt, running: row.running, cwd: row.cwd, parentId: row.parentId, child: row.origin === 'subagent' })
 function syncInteractions() {
   state.interactions = allInteractions.filter(i => {
@@ -156,7 +162,7 @@ async function connect() {
     const status = await dsh.status()
     if (!status.connected) throw new Error(status.message || '请先连接执行服务')
     if (!status.workspace_directory) throw new Error('无法准备 Skerry 工作区，请检查数据目录权限和服务端版本。')
-    state.workspacePath = status.workspace_directory
+    state.workspacePath = normalizeWorkspacePath(status.workspace_directory)
     scope = new WorkbenchScope(state.workspacePath)
     bindings = new LibraryBindings(state.workspacePath, localStorage)
     ctx = await getNativeContext()
@@ -242,7 +248,7 @@ const controller: WorkbenchController = {
         let workspaceId = scope.workspaceId
         if (!workspaceId) {
           const workspace = unwrap<any>(await ctx.remote.workspace.create({ path })).workspace
-          if (workspace.path !== path || !workspace.workspaceId) throw new Error('工作区路径不一致，已中止发送。')
+          if (!sameWorkspacePath(workspace.path, path) || !workspace.workspaceId) throw new Error('工作区路径不一致，已中止发送。')
           workspaceId = workspace.workspaceId
         }
         const requested = newSessionId()

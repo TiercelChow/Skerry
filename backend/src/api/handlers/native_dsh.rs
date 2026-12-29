@@ -123,6 +123,38 @@ pub async fn start(
     ))
 }
 
+pub async fn restart(
+    State(ctx): State<Arc<AppContext>>,
+    headers: HeaderMap,
+) -> Result<Json<DshStatus>, SkerryError> {
+    local_mutation(&headers)?;
+    let endpoint = format!(
+        "http://127.0.0.1:{}/v1/mcp/knowledge",
+        ctx.config.server.port
+    );
+    let connection = ctx.knowledge_mcp.bootstrap_native_connection(&endpoint)?;
+    let data_dir = ctx
+        .db
+        .database_path()
+        .parent()
+        .ok_or_else(|| SkerryError::ConfigError("数据目录无效".into()))?;
+    let import_patch = crate::core::native_model_import::prepare_native_model_import(
+        ctx.book_wiki_service.store(),
+        data_dir,
+    )?;
+    Ok(Json(
+        ctx.native_dsh
+            .restart(
+                ctx.config.server.port,
+                ctx.native_skills.root(),
+                &connection.url,
+                &connection.headers,
+                import_patch.as_deref(),
+            )
+            .await?,
+    ))
+}
+
 /// Credentials are returned only on this explicit setup action, never with passive status checks.
 pub async fn mcp_config(
     State(ctx): State<Arc<AppContext>>,

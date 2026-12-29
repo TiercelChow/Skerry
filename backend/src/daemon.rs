@@ -201,6 +201,27 @@ mod platform {
         Ok(())
     }
 
+    /// Best-effort termination of a managed subprocess group (spawned with `process_group(0)`).
+    pub fn terminate_process_tree(pid: i32) {
+        if pid <= 0 {
+            return;
+        }
+        unsafe {
+            libc::kill(-pid, libc::SIGTERM);
+            libc::kill(pid, libc::SIGTERM);
+        }
+        for _ in 0..30 {
+            if !is_process_running(pid) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        unsafe {
+            libc::kill(-pid, libc::SIGKILL);
+            libc::kill(pid, libc::SIGKILL);
+        }
+    }
+
     pub fn stop() -> io::Result<()> {
         let port = crate::resolve_configured_port();
         let targets = stop_targets(read_pid(), port);
@@ -228,16 +249,34 @@ mod platform {
 #[cfg(windows)]
 mod platform {
     use super::*;
+    use std::os::windows::process::CommandExt;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     pub fn is_process_running(pid: i32) -> bool {
-        // On Windows, use tasklist to check if a PID exists.
+        if pid <= 0 {
+            return false;
+        }
+        // On Windows, query tasklist in CSV mode without flashing a console window.
         let output = std::process::Command::new("tasklist")
-            .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+            .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
+            .creation_flags(CREATE_NO_WINDOW)
             .output();
         match output {
-            Ok(o) => String::from_utf8_lossy(&o.stdout).contains(&pid.to_string()),
+            Ok(o) => tasklist_csv_contains_pid(&String::from_utf8_lossy(&o.stdout), pid),
             Err(_) => false,
         }
+    }
+
+    /// Best-effort termination of a managed process tree on Windows without flashing a console.
+    pub fn terminate_process_tree(pid: i32) {
+        if pid <= 0 {
+            return;
+        }
+        let _ = std::process::Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
     }
 
     /// Windows 暂不支持端口发现（stop 回退与 start 预检将自动跳过）。
@@ -258,6 +297,7 @@ mod platform {
         let child = std::process::Command::new(&exe)
             .arg("start")
             .arg("--foreground")
+            .creation_flags(CREATE_NO_WINDOW)
             .stdout(std::process::Stdio::from(log_file.try_clone()?))
             .stderr(std::process::Stdio::from(log_file))
             .stdin(std::process::Stdio::null())
@@ -286,6 +326,7 @@ mod platform {
         // taskkill /PID {pid} /T /F — kill the process tree.
         let status = std::process::Command::new("taskkill")
             .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .creation_flags(CREATE_NO_WINDOW)
             .status()?;
 
         if !status.success() {
@@ -295,6 +336,19 @@ mod platform {
         remove_pid();
         Ok(())
     }
+}
+
+#[cfg(any(windows, test))]
+fn tasklist_csv_contains_pid(stdout: &str, pid: i32) -> bool {
+    let target = pid.to_string();
+    stdout.lines().any(|line| {
+        let mut fields = line.split(',');
+        let _image = fields.next();
+        fields
+            .next()
+            .map(|field| field.trim().trim_matches('"'))
+            .is_some_and(|value| value == target)
+    })
 }
 
 // ── Public API (delegates to platform module) ──────────────────────────
@@ -323,6 +377,18 @@ mod tests {
         assert!(!is_skerry_command("not-skerry"));
         assert!(!is_skerry_command("skerry-helper"));
         assert!(!is_skerry_command("not-obsidian-brain"));
+    }
+
+    #[test]
+    fn test_tasklist_csv_contains_pid_matches_exact_pid_column_only() {
+        let sample = "\"node.exe\",\"1234\",\"Console\",\"1\",\"42,000 K\"\r\n";
+        assert!(tasklist_csv_contains_pid(sample, 1234));
+        assert!(!tasklist_csv_contains_pid(sample, 12));
+        assert!(!tasklist_csv_contains_pid(sample, 1));
+        assert!(!tasklist_csv_contains_pid(
+            "INFO: No tasks are running which match the specified criteria.\r\n",
+            1
+        ));
     }
 
     #[cfg(unix)]

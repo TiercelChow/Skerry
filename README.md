@@ -80,7 +80,7 @@ Skerry 选择更清晰的分工与本地边界：
 
 ## 快速安装（推荐：桌面一键安装包）
 
-直接从 [**GitHub Releases**](https://github.com/TiercelChow/Skerry/releases/latest) 下载对应平台的桌面安装包（内含嵌入前端的单二进制服务与系统托盘宿主，**基础功能无需安装 Rust、Node.js 或 Python**，并附 `SHA256SUMS.txt` 校验文件）：
+直接从 [**GitHub Releases**](https://github.com/TiercelChow/Skerry/releases/latest) 下载对应平台的桌面安装包（内含嵌入前端的单二进制服务与系统托盘宿主，**基础功能（阅读、时光机、任务、代码仓）无需安装 Rust、Node.js 或 Python**；若需一键启动原生 AI 工作台 `dsh Web`，需本机已安装 **Node.js >= 24.9.0**；运行内置 Skills 配套脚本需 Python 3，并附 `SHA256SUMS.txt` 校验文件）：
 
 | 平台 | 架构 | 推荐安装包 | 说明 |
 | :--- | :--- | :--- | :--- |

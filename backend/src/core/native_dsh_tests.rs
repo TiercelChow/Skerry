@@ -309,6 +309,7 @@ fn test_native_readiness_can_recover_after_skerry_request_or_process_ends() {
             managed: true,
             launcher_pid: Some(123),
             startup_log: Some(name.into()),
+            stderr_log: None,
         })
         .unwrap();
     drop(native);
@@ -469,7 +470,10 @@ fn test_native_workspace_is_stable_and_separate_from_dsh_config() {
     assert!(path.is_dir());
     assert_eq!(
         path,
-        dir.path().canonicalize().unwrap().join("workspaces/Skerry")
+        crate::paths::canonicalize_clean(dir.path())
+            .unwrap()
+            .join("workspaces")
+            .join("Skerry")
     );
     assert_eq!(host.describe(false).workspace_directory, Some(path));
     assert!(!dir.path().join("sessions").exists());
@@ -598,4 +602,101 @@ async fn test_native_proxy_lan_round_trip_and_cross_origin_403() {
         .unwrap();
     assert_eq!(host.proxy(denied).await.status(), StatusCode::FORBIDDEN);
     task.abort();
+}
+
+#[test]
+fn test_parse_and_validate_node_version_enforces_dsh_minimum() {
+    assert_eq!(parse_node_version("v24.9.0\n"), Some((24, 9, 0)));
+    assert_eq!(parse_node_version("v26.14.0-rc.1"), Some((26, 14, 0)));
+    assert_eq!(parse_node_version("not-a-version"), None);
+
+    assert!(validate_node_version("v24.9.0").is_ok());
+    assert!(validate_node_version("v24.10.1").is_ok());
+    assert!(validate_node_version("v26.14.0").is_ok());
+
+    for old in ["v18.20.0", "v20.18.1", "v22.14.0", "v24.8.9"] {
+        let err = validate_node_version(old).unwrap_err().to_string();
+        assert!(err.contains("24.9.0"), "{old} => {err}");
+    }
+    assert!(validate_node_version("invalid").is_err());
+}
+
+#[test]
+fn test_diagnose_startup_stderr_detects_zstd_and_controller_failures() {
+    let zstd_err = "SyntaxError: The requested module 'node:zlib' does not provide an export named 'createZstdCompress'";
+    let diagnosed = diagnose_startup_stderr(zstd_err).expect("should diagnose zstd error");
+    assert!(diagnosed.contains("24.9.0"));
+
+    let controller_err = "dsh web: inactive entries:\n  - workspace-controller (@deepseek-ai/dsh-api-workspace-controller): pending\n  - session-persistence-jsonl: failed with Error: koffi failed";
+    let diagnosed =
+        diagnose_startup_stderr(controller_err).expect("should diagnose controller failure");
+    assert!(diagnosed.contains("workspaceController"));
+
+    let benign =
+        "[llm-deepseek-account] model listing from https://api.deepseek.com/models loaded 2 model(s)\n";
+    assert!(diagnose_startup_stderr(benign).is_none());
+}
+
+#[tokio::test]
+async fn test_managed_status_surfaces_stderr_plugin_failure_even_when_root_returns_200() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let task = tokio::spawn(async move {
+        axum::serve(
+            listener,
+            axum::Router::new().fallback(|| async { StatusCode::OK }),
+        )
+        .await
+        .unwrap();
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let native = NativeDsh::new(dir.path()).unwrap();
+    let stderr_name = "startup-test1234.private.stderr.log";
+    std::fs::write(
+        dir.path().join("dsh").join(stderr_name),
+        "SyntaxError: The requested module 'node:zlib' does not provide an export named 'createZstdCompress'\n",
+    )
+    .unwrap();
+    native
+        .persist(ConnectionConfig {
+            upstream_url: Some(format!("http://127.0.0.1:{port}/")),
+            login_token: Some("tok".into()),
+            managed: true,
+            launcher_pid: None,
+            startup_log: None,
+            stderr_log: Some(stderr_name.into()),
+        })
+        .unwrap();
+
+    let status = native.status(9876).await;
+    assert!(!status.connected);
+    assert!(status.reachable);
+    assert_eq!(status.connection_state, DshConnectionState::Unavailable);
+    assert!(status
+        .message
+        .as_deref()
+        .unwrap_or_default()
+        .contains("24.9.0"));
+    task.abort();
+}
+
+#[tokio::test]
+async fn test_restart_refuses_external_unmanaged_dsh_instance() {
+    let dir = tempfile::tempdir().unwrap();
+    let native = NativeDsh::new(dir.path()).unwrap();
+    native
+        .save_connection("http://127.0.0.1:3080/?token=ext")
+        .unwrap();
+    let err = native
+        .restart(
+            9876,
+            dir.path(),
+            "http://127.0.0.1:9876/v1/mcp/knowledge",
+            &BTreeMap::new(),
+            None,
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("外部 dsh 实例"));
 }

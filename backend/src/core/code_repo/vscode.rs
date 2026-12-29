@@ -8,9 +8,15 @@ use crate::models::repo::VscodeResult;
 pub struct VscodeOpener;
 
 impl VscodeOpener {
-    /// 生成 vscode:// URI
+    /// 生成 vscode:// URI（兼容 Unix 路径、Windows 盘符路径与 `\\?\` 扩展路径）
     pub fn make_uri(repo_path: &Path) -> String {
-        format!("vscode://file{}", repo_path.display())
+        let cleaned = crate::paths::strip_windows_verbatim(repo_path.to_path_buf());
+        let raw = cleaned.to_string_lossy().replace('\\', "/");
+        if raw.starts_with('/') {
+            format!("vscode://file{raw}")
+        } else {
+            format!("vscode://file/{raw}")
+        }
     }
 
     /// 打开仓库（返回 URI，实际打开是 best-effort）
@@ -28,10 +34,15 @@ impl VscodeOpener {
             .is_ok();
 
         #[cfg(target_os = "windows")]
-        let opened = std::process::Command::new("cmd")
-            .args(["/C", "start", &uri])
-            .spawn()
-            .is_ok();
+        let opened = {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x08000000;
+            std::process::Command::new("cmd")
+                .args(["/C", "start", "", &uri])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .is_ok()
+        };
 
         #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
         let opened = false;
@@ -59,5 +70,17 @@ mod tests {
         let path = PathBuf::from("/Users/test/project");
         let uri = VscodeOpener::make_uri(&path);
         assert_eq!(uri, "vscode://file/Users/test/project");
+    }
+
+    #[test]
+    fn test_make_uri_windows_drive_and_verbatim_paths() {
+        assert_eq!(
+            VscodeOpener::make_uri(Path::new(r"C:\Users\demo\Skerry")),
+            "vscode://file/C:/Users/demo/Skerry"
+        );
+        assert_eq!(
+            VscodeOpener::make_uri(Path::new(r"\\?\D:\Code\Skerry")),
+            "vscode://file/D:/Code/Skerry"
+        );
     }
 }

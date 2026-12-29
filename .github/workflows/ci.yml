@@ -82,3 +82,27 @@ jobs:
         run: |
           node --test backend/scripts/*.test.mjs
           python3 -m py_compile backend/skills/native/*/scripts/*.py packaging/extract-release-notes.py
+
+  backend-windows:
+    needs: [frontend]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+      - name: Rust clippy check on Windows (default + desktop)
+        working-directory: backend
+        run: |
+          cargo clippy --all-targets -- -D warnings
+          cargo clippy --all-targets --features desktop -- -D warnings
+      - name: Rust tests on Windows
+        working-directory: backend
+        run: cargo test

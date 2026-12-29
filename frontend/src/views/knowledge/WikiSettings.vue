@@ -42,6 +42,16 @@
             >
               启动本地服务
             </el-button>
+            <el-button
+              v-else-if="status?.managed && status?.connection_state !== 'starting'"
+              :type="status?.connection_state === 'unavailable' ? 'primary' : 'default'"
+              size="small"
+              :loading="starting"
+              :disabled="busy"
+              @click="restart"
+            >
+              重启服务
+            </el-button>
           </div>
 
           <p v-if="!status?.workspace_directory && status?.connected" class="settings-error" role="alert">
@@ -443,6 +453,19 @@ async function start() {
   try {
     status.value = await dsh.start()
     connectionMessage.value = status.value.connected ? 'dsh Web 已启动。' : '启动请求已完成，请检查连接状态。'
+  } catch (error) {
+    connectionError.value = (error as Error).message; connectionMessage.value = ''
+  } finally {
+    busy.value = false; starting.value = false
+  }
+}
+
+async function restart() {
+  starting.value = true; busy.value = true; connectionError.value = ''
+  connectionMessage.value = '正在重启本地 dsh Web 服务…'
+  try {
+    status.value = await dsh.restart()
+    connectionMessage.value = status.value.connected ? 'dsh Web 已重启并就绪。' : '重启已完成，请检查上方连接状态。'
   } catch (error) {
     connectionError.value = (error as Error).message; connectionMessage.value = ''
   } finally {

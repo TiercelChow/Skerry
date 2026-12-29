@@ -202,6 +202,7 @@ pub fn create_router(ctx: Arc<AppContext>) -> Router {
         )
         .route("/dsh", get(native_dsh::status).put(native_dsh::connect))
         .route("/dsh/start", post(native_dsh::start))
+        .route("/dsh/restart", post(native_dsh::restart))
         .route("/dsh/mcp-config", get(native_dsh::mcp_config))
         .route("/dsh/skills", get(native_skills::list))
         .route(

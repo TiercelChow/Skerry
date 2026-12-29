@@ -911,12 +911,13 @@ fn test_pack_drafts_script_end_to_end_with_rust_batch_importer_and_mcp_graph() {
     // 3. Run real pack_drafts.py script
     let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("skills/native/skerry-ingest/scripts/pack_drafts.py");
-    let output = std::process::Command::new("python3")
+    let python = if cfg!(windows) { "python" } else { "python3" };
+    let output = std::process::Command::new(python)
         .arg(&script)
         .arg(&ws)
         .arg("--strict")
         .output()
-        .expect("python3 must run pack_drafts.py");
+        .expect("python must run pack_drafts.py");
     assert!(
         output.status.success(),
         "pack_drafts.py failed: stdout={} stderr={}",

@@ -72,7 +72,7 @@ async function checkNativeLogin(fetcher: typeof fetch): Promise<NativeLoginResul
 export function createDshClient(fetcher: typeof fetch = (...args) => fetch(...args)) {
   async function request<T>(path = '', init?: RequestInit): Promise<T> {
     let response: Response
-    try { response = await fetcher(`/v1/dsh${path}`, { ...init, signal: AbortSignal.timeout(path === '/start' ? 180000 : 30000) }) }
+    try { response = await fetcher(`/v1/dsh${path}`, { ...init, signal: AbortSignal.timeout(path === '/start' || path === '/restart' ? 180000 : 30000) }) }
     catch { throw new Error('无法连接原生工作台服务，请检查 Skerry 是否运行') }
     if (!response.ok) {
       const fallback = `原生工作台请求未完成（${response.status}）`
@@ -99,6 +99,7 @@ export function createDshClient(fetcher: typeof fetch = (...args) => fetch(...ar
   }
   async function checkedStatus(status: DshStatus): Promise<DshStatus> {
     if (!(status.reachable ?? status.connected)) return status
+    if (status.connection_state === 'unavailable') return status
     const login = await checkNativeLogin(fetcher)
     return { ...status, ...login, message: login.connected ? (status.connected ? status.message : null) : login.message }
   }
@@ -109,6 +110,7 @@ export function createDshClient(fetcher: typeof fetch = (...args) => fetch(...ar
     login: () => checkNativeLogin(fetcher),
     connect: (url: string) => request<DshStatus>('', json('PUT', { url })).then(checkedStatus),
     start: () => request<DshStatus>('/start', json('POST', {})).then(checkedStatus),
+    restart: () => request<DshStatus>('/restart', json('POST', {})).then(checkedStatus),
     mcpConfig: () => request<DshMcpConfig>('/mcp-config'),
     skills: () => request<{ skills: NativeSkill[]; root: string }>('/skills'),
     skill: (slug: string) => request<NativeSkillDetail>(skillPath(slug)),

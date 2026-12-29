@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { WorkbenchScope, newSessionId } from '../src/services/dsh/scope.ts'
+import { WorkbenchScope, newSessionId, normalizeWorkspacePath, sameWorkspacePath } from '../src/services/dsh/scope.ts'
 
 const path = '/store/workspaces/Skerry'
 const workspace = (ids: string[]) => ({ path, workspaceId: 'owned', sessionIds: ids })
@@ -39,4 +39,34 @@ test('native children inherit only their own root, cyclic or unrelated parents a
   for (const key of ['other', 'loop', 'fork']) assert.equal(scope.includes(key, catalog), false)
   scope.accept({ type: 'archived', archivedSessionIds: [id] })
   assert.equal(scope.includes('b', catalog), false)
+})
+
+test('windows verbatim and mixed-case workspace paths match dsh realpath output', () => {
+  assert.equal(
+    normalizeWorkspacePath('\\\\?\\C:\\Users\\demo\\.skerry\\workspaces\\Skerry\\'),
+    'C:\\Users\\demo\\.skerry\\workspaces\\Skerry',
+  )
+  assert.equal(
+    normalizeWorkspacePath('/C:/Users/demo/.skerry/workspaces/Skerry/'),
+    'C:\\Users\\demo\\.skerry\\workspaces\\Skerry',
+  )
+  assert.equal(
+    normalizeWorkspacePath('\\\\?\\UNC\\server\\share\\Skerry\\'),
+    '\\\\server\\share\\Skerry',
+  )
+  assert.equal(
+    sameWorkspacePath('\\\\?\\C:\\Users\\demo\\.skerry\\workspaces\\Skerry', 'c:\\Users\\demo\\.skerry\\workspaces\\Skerry'),
+    true,
+  )
+  const scope = new WorkbenchScope('\\\\?\\C:\\Users\\demo\\.skerry\\workspaces\\Skerry')
+  const id = newSessionId()
+  scope.accept({
+    type: 'baseline',
+    value: {
+      items: [{ workspaceId: 'win-ws', path: 'C:\\Users\\demo\\.skerry\\workspaces\\Skerry', sessionIds: [id] }],
+      archivedSessionIds: [],
+    },
+  })
+  assert.equal(scope.workspaceId, 'win-ws')
+  assert.equal(scope.owns(id), true)
 })

@@ -20,6 +20,7 @@ use crate::error::SkerryError;
 
 pub const DSH_PACKAGE: &str = "@deepseek-ai/dsh@0.2.2-rc.5";
 const DSH_VERSION: &str = "0.2.2-rc.5";
+const MIN_NODE_VERSION: (u64, u64, u64) = (24, 9, 0);
 
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -30,6 +31,8 @@ struct ConnectionConfig {
     launcher_pid: Option<u32>,
     #[serde(default)]
     startup_log: Option<String>,
+    #[serde(default)]
+    stderr_log: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -177,7 +180,7 @@ impl NativeDsh {
         private_directory(&root)?;
         let workspace = root.join("Skerry");
         private_directory(&workspace)?;
-        Ok(std::fs::canonicalize(workspace)?)
+        Ok(crate::paths::canonicalize_clean(&workspace)?)
     }
 
     fn connection(&self) -> Result<ConnectionConfig, SkerryError> {
@@ -212,6 +215,7 @@ impl NativeDsh {
             managed: false,
             launcher_pid: None,
             startup_log: None,
+            stderr_log: None,
         })
     }
 
@@ -275,11 +279,12 @@ impl NativeDsh {
             },
             version: config.managed.then_some(DSH_VERSION),
             workspace_directory: self.workspace_directory().ok(),
-            skills_directory: self
-                .directory
-                .parent()
-                .unwrap_or(&self.directory)
-                .join("skills"),
+            skills_directory: crate::paths::strip_windows_verbatim(
+                self.directory
+                    .parent()
+                    .unwrap_or(&self.directory)
+                    .join("skills"),
+            ),
             mcp_url: String::new(),
         }
     }
@@ -341,13 +346,43 @@ impl NativeDsh {
         (DshConnectionState::Unavailable, Some(code.as_u16()))
     }
 
+    fn read_managed_stderr(&self, config: &ConnectionConfig) -> Option<String> {
+        let name = config.stderr_log.as_deref().filter(|_| config.managed)?;
+        if Path::new(name).components().count() != 1
+            || !name.starts_with("startup-")
+            || !name.ends_with(".private.stderr.log")
+        {
+            return None;
+        }
+        let path = self.directory.join(name);
+        if std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_symlink()) {
+            return None;
+        }
+        let bytes = std::fs::read(&path).ok()?;
+        let slice = if bytes.len() > 65_536 {
+            &bytes[..65_536]
+        } else {
+            &bytes
+        };
+        Some(String::from_utf8_lossy(slice).into_owned())
+    }
+
     pub async fn status(&self, server_port: u16) -> DshStatus {
         let config = self.refresh_pending().unwrap_or_default();
-        let (state, http_status) = if config.managed && config.startup_log.is_some() {
+        let (mut state, http_status) = if config.managed && config.startup_log.is_some() {
             (DshConnectionState::Starting, None)
         } else {
             self.probe_login(&config).await
         };
+        let startup_issue = if state == DshConnectionState::Ready && config.managed {
+            self.read_managed_stderr(&config)
+                .and_then(|stderr| diagnose_startup_stderr(&stderr))
+        } else {
+            None
+        };
+        if startup_issue.is_some() {
+            state = DshConnectionState::Unavailable;
+        }
         let connected = state == DshConnectionState::Ready;
         let mut status = self.describe(connected);
         status.connection_state = state;
@@ -358,25 +393,26 @@ impl NativeDsh {
                 | DshConnectionState::AuthRequired
                 | DshConnectionState::Unavailable
         );
-        status.message = match state {
-            DshConnectionState::Ready => None,
-            DshConnectionState::AuthRequired => Some(format!(
+        status.message =
+            match state {
+                DshConnectionState::Ready => None,
+                DshConnectionState::AuthRequired => Some(format!(
                 "服务正在运行，但当前登录未通过（{}）；请在连接设置中重新填写有效的 dsh 登录链接。",
                 http_status.unwrap_or(401)
             )),
-            DshConnectionState::Starting => {
-                Some("原生 dsh 仍在启动，请稍后检查连接；不会重复启动或中止该实例。".into())
-            }
-            DshConnectionState::Unavailable => {
-                Some("服务有响应，但工作台登录入口不可用；请检查当前实例。".into())
-            }
-            DshConnectionState::Unreachable => {
-                Some("无法连接 dsh 服务，请检查现有实例是否正在运行。".into())
-            }
-            DshConnectionState::Unconfigured => {
-                Some("尚未设置 dsh 连接，请填写实例地址或登录链接。".into())
-            }
-        };
+                DshConnectionState::Starting => {
+                    Some("原生 dsh 仍在启动，请稍后检查连接；不会重复启动或中止该实例。".into())
+                }
+                DshConnectionState::Unavailable => Some(startup_issue.unwrap_or_else(|| {
+                    "服务有响应，但工作台登录入口不可用；请检查当前实例。".into()
+                })),
+                DshConnectionState::Unreachable => {
+                    Some("无法连接 dsh 服务，请检查现有实例是否正在运行。".into())
+                }
+                DshConnectionState::Unconfigured => {
+                    Some("尚未设置 dsh 连接，请填写实例地址或登录链接。".into())
+                }
+            };
         let imported = self.directory.join("model-import.done.json");
         if connected
             && !imported.exists()
@@ -407,6 +443,58 @@ impl NativeDsh {
         model_import_patch: Option<&Path>,
     ) -> Result<DshStatus, SkerryError> {
         let _launch = self.launch_lock.lock().await;
+        self.start_locked(
+            server_port,
+            skills_root,
+            mcp_url,
+            mcp_headers,
+            model_import_patch,
+        )
+        .await
+    }
+
+    /// Stop a Skerry-managed dsh instance (if running) and launch a fresh one.
+    /// External user-managed instances are never terminated by Skerry.
+    pub async fn restart(
+        &self,
+        server_port: u16,
+        skills_root: &Path,
+        mcp_url: &str,
+        mcp_headers: &BTreeMap<String, String>,
+        model_import_patch: Option<&Path>,
+    ) -> Result<DshStatus, SkerryError> {
+        let _launch = self.launch_lock.lock().await;
+        let existing = self.connection()?;
+        if existing.upstream_url.is_some() && !existing.managed {
+            return Err(invalid(
+                "当前配置的是外部 dsh 实例，请在外部自行重启或重新设置连接地址；不会另建替代会话",
+            ));
+        }
+        if let Some(pid) = existing.launcher_pid.filter(|_| existing.managed) {
+            let _ = tokio::task::spawn_blocking(move || {
+                crate::daemon::terminate_process_tree(pid as i32);
+            })
+            .await;
+        }
+        self.persist(ConnectionConfig::default())?;
+        self.start_locked(
+            server_port,
+            skills_root,
+            mcp_url,
+            mcp_headers,
+            model_import_patch,
+        )
+        .await
+    }
+
+    async fn start_locked(
+        &self,
+        server_port: u16,
+        skills_root: &Path,
+        mcp_url: &str,
+        mcp_headers: &BTreeMap<String, String>,
+        model_import_patch: Option<&Path>,
+    ) -> Result<DshStatus, SkerryError> {
         let current = self.status(server_port).await;
         if current.reachable {
             return Ok(current);
@@ -425,6 +513,7 @@ impl NativeDsh {
                 "当前配置的是外部 dsh 实例，请先启动该实例或重新设置地址；不会另建替代会话",
             ));
         }
+        check_local_node_runtime()?;
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
             .await
             .map_err(|_| invalid("无法为 dsh 分配本机端口"))?;
@@ -433,6 +522,7 @@ impl NativeDsh {
             .map_err(|_| invalid("无法读取 dsh 本机端口"))?
             .port();
         drop(listener);
+        let clean_skills_root = crate::paths::strip_windows_verbatim(skills_root.to_path_buf());
         // An additional host-level provider joins native preset catalogs without replacing their roots.
         let patch = self.directory.join("native.patch.json");
         let body = json!([{"insert":[
@@ -441,7 +531,7 @@ impl NativeDsh {
                 "headers":mcp_headers,"reconnect":{"enabled":true},"toolCallTimeoutMs":60000
             }},
             {"id":"skerry-native-skills","name":"@deepseek-ai/dsh-skill-filesystem","config":{
-                "providerName":"skerry","includeDefaultRoots":false,"customSkillDirs":[skills_root],"watch":true
+                "providerName":"skerry","includeDefaultRoots":false,"customSkillDirs":[clean_skills_root],"watch":true
             }}
         ]}]);
         private_write(
@@ -449,10 +539,10 @@ impl NativeDsh {
             &serde_json::to_vec_pretty(&body).map_err(|_| invalid("无法生成 dsh 知识服务配置"))?,
         )?;
         let nonce = uuid::Uuid::new_v4().simple().to_string();
-        let output = self.directory.join(format!("startup-{nonce}.private.log"));
-        let error_output = self
-            .directory
-            .join(format!("startup-{nonce}.private.stderr.log"));
+        let startup_log_name = format!("startup-{nonce}.private.log");
+        let stderr_log_name = format!("startup-{nonce}.private.stderr.log");
+        let output = self.directory.join(&startup_log_name);
+        let error_output = self.directory.join(&stderr_log_name);
         private_write(&output, b"")?;
         private_write(&error_output, b"")?;
         let log = std::fs::OpenOptions::new().append(true).open(&output)?;
@@ -460,6 +550,9 @@ impl NativeDsh {
             .append(true)
             .open(&error_output)?;
         let mut command = std::process::Command::new(if cfg!(windows) { "npx.cmd" } else { "npx" });
+        if let Ok(workspace) = self.workspace_directory() {
+            command.current_dir(workspace);
+        }
         // Launcher overlays must precede the Web application's passthrough flags.
         command
             .args(["-y", DSH_PACKAGE, "--profile", "web", "--patch"])
@@ -485,16 +578,23 @@ impl NativeDsh {
             use std::os::unix::process::CommandExt;
             command.process_group(0);
         }
-        let mut process = command
-            .spawn()
-            .map_err(|_| invalid("无法启动 dsh；请确认 Node.js 与 npx 已安装并可访问软件源"))?;
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
+            command.creation_flags(0x0800_0000 | 0x0000_0200);
+        }
+        let mut process = command.spawn().map_err(|_| {
+            invalid("无法启动 dsh；请确认 Node.js (>= 24.9.0) 与 npx 已安装并可访问软件源")
+        })?;
         let pid = process.id();
         self.persist(ConnectionConfig {
             upstream_url: Some(format!("http://127.0.0.1:{managed_port}/")),
             login_token: None,
             managed: true,
             launcher_pid: Some(pid),
-            startup_log: Some(format!("startup-{nonce}.private.log")),
+            startup_log: Some(startup_log_name),
+            stderr_log: Some(stderr_log_name),
         })?;
         let _ = std::thread::Builder::new()
             .name("dsh-native-reaper".into())
@@ -504,7 +604,13 @@ impl NativeDsh {
         for _ in 0..600 {
             tokio::time::sleep(Duration::from_millis(200)).await;
             if !crate::daemon::is_process_running(pid as i32) {
-                return Err(invalid("dsh 启动失败。请使用原生启动命令核对安装及配置；私有启动日志保存在数据目录的 dsh/，未提交任何对话"));
+                let stderr_hint = std::fs::read_to_string(&error_output)
+                    .ok()
+                    .and_then(|text| diagnose_startup_stderr(&text));
+                return Err(invalid(&match stderr_hint {
+                    Some(hint) => format!("dsh 启动失败：{hint}"),
+                    None => "dsh 启动失败。请确认本机已安装 Node.js >= 24.9.0 并能访问 npm 源；私有启动日志保存在数据目录的 dsh/，未提交任何对话".into(),
+                }));
             }
             if self.refresh_pending()?.login_token.is_some() {
                 return Ok(self.status(server_port).await);
@@ -638,6 +744,116 @@ impl NativeDsh {
         *response.headers_mut() = outgoing;
         Ok(response)
     }
+}
+
+fn parse_node_version(raw: &str) -> Option<(u64, u64, u64)> {
+    let trimmed = raw.trim().trim_start_matches(['v', 'V']);
+    let core = trimmed.split(['-', '+']).next()?;
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    let patch = parts.next()?.parse().ok()?;
+    Some((major, minor, patch))
+}
+
+fn validate_node_version(raw: &str) -> Result<(), SkerryError> {
+    let Some((major, minor, patch)) = parse_node_version(raw) else {
+        return Err(invalid(
+            "无法识别本机 Node.js 版本；请确认已安装 Node.js >= 24.9.0 并将其加入 PATH",
+        ));
+    };
+    if (major, minor, patch) < MIN_NODE_VERSION {
+        return Err(invalid(&format!(
+            "当前 Node.js 版本为 v{major}.{minor}.{patch}，原生工作台 dsh 需要 Node.js >= {}.{}.{}；请升级 Node.js 后点击「重启服务」或重新启动 Skerry",
+            MIN_NODE_VERSION.0, MIN_NODE_VERSION.1, MIN_NODE_VERSION.2
+        )));
+    }
+    Ok(())
+}
+
+fn check_local_node_runtime() -> Result<(), SkerryError> {
+    let mut cmd = std::process::Command::new("node");
+    cmd.arg("-v");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let output = cmd.output().map_err(|_| {
+        invalid("未检测到 Node.js；原生工作台 dsh 需要 Node.js >= 24.9.0，请先安装 Node.js 并重启 Skerry")
+    })?;
+    if !output.status.success() {
+        return Err(invalid(
+            "Node.js 运行异常；请确认已正确安装 Node.js >= 24.9.0 并将其加入 PATH",
+        ));
+    }
+    validate_node_version(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// Inspect managed dsh startup stderr for fatal or partial plugin activation failures
+/// that leave `workspaceController` / `sessionController` unavailable even when HTTP `/` returns 200.
+fn diagnose_startup_stderr(stderr: &str) -> Option<String> {
+    let lower = stderr.to_ascii_lowercase();
+    if lower.contains("createzstdcompress")
+        || lower.contains("zstdcompress")
+        || lower.contains("zstddecompress")
+    {
+        return Some(format!(
+            "工作台核心持久化插件启动失败（当前 Node.js 不支持 node:zlib 的 zstd 压缩）。请升级 Node.js 至 >= {}.{}.{}，然后点击「重启服务」。",
+            MIN_NODE_VERSION.0, MIN_NODE_VERSION.1, MIN_NODE_VERSION.2
+        ));
+    }
+    let mentions_core_plugin = [
+        "workspace-controller",
+        "session-controller",
+        "session-persistence-jsonl",
+        "workspaceregistry",
+        "workspacecontroller",
+        "sessioncontroller",
+        "dsh-workspace",
+        "skipping profile bundle",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle));
+    let mentions_failure = [
+        "error",
+        "failed",
+        "inactive",
+        "pending",
+        "syntaxerror",
+        "koffi",
+        "unsupported",
+        "skipping profile bundle",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle));
+    if mentions_core_plugin && mentions_failure {
+        let excerpt = stderr
+            .lines()
+            .map(str::trim)
+            .find(|line| {
+                let l = line.to_ascii_lowercase();
+                !line.is_empty()
+                    && (l.contains("error")
+                        || l.contains("failed")
+                        || l.contains("workspace-controller")
+                        || l.contains("session-controller")
+                        || l.contains("session-persistence-jsonl")
+                        || l.contains("skipping profile bundle"))
+            })
+            .unwrap_or("核心工作台插件未能完成初始化");
+        let safe_excerpt: String = excerpt
+            .chars()
+            .take(180)
+            .collect::<String>()
+            .replace("http://", "")
+            .replace("https://", "");
+        return Some(format!(
+            "工作台核心服务未完整激活（workspaceController / sessionController 不可用）：{safe_excerpt}。请确认本机 Node.js >= {}.{}.{} 后点击「重启服务」，完整日志位于数据目录 dsh/。",
+            MIN_NODE_VERSION.0, MIN_NODE_VERSION.1, MIN_NODE_VERSION.2
+        ));
+    }
+    None
 }
 
 fn readiness_token(output: &str) -> Option<String> {

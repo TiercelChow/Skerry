@@ -193,10 +193,19 @@ fn copy_bundle(from: &Path, to: &Path) -> Result<(), SkerryError> {
     }
     Ok(())
 }
+fn posix_relative_path(path: &Path) -> String {
+    path.components()
+        .filter_map(|part| match part {
+            Component::Normal(segment) => Some(segment.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
 fn digest(root: &Path) -> Result<String, SkerryError> {
     let mut hash = Sha256::new();
     for path in files_at(root)? {
-        let name = path.to_string_lossy();
+        let name = posix_relative_path(&path);
         let bytes = fs::read(root.join(&path))?;
         hash.update((name.len() as u64).to_le_bytes());
         hash.update(name.as_bytes());
@@ -254,7 +263,7 @@ impl NativeSkillStore {
             .and_then(|name| name.to_str())
             .ok_or_else(|| invalid("Skill root needs a directory name"))?
             .to_string();
-        let root = fs::canonicalize(&root)?;
+        let root = crate::paths::canonicalize_clean(&root)?;
         let state = root.with_file_name(format!("{name}.state"));
         create_dir(&state)?;
         create_dir(&state.join("history"))?;
@@ -364,7 +373,7 @@ impl NativeSkillStore {
                 None
             };
             files.push(NativeSkillFile {
-                path: path.to_string_lossy().into_owned(),
+                path: posix_relative_path(&path),
                 size_bytes: bytes.len() as u64,
                 media_type: mime_guess::from_path(&path)
                     .first_or_octet_stream()
@@ -572,7 +581,7 @@ impl NativeSkillStore {
             let absolute = bundle.join(&path);
             archive
                 .start_file(
-                    format!("{slug}/{}", path.to_string_lossy()),
+                    format!("{slug}/{}", posix_relative_path(&path)),
                     zip::write::SimpleFileOptions::default()
                         .unix_permissions(if executable(&absolute)? { 0o755 } else { 0o644 }),
                 )
