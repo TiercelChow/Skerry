@@ -720,7 +720,8 @@ fn overwrite_selected_harness_wiki_skills(
                 [&current_version_id],
                 |row| row.get(0),
             )?;
-            hex::encode(Sha256::digest(body.as_bytes()))
+            let normalized = body.replace("\r\n", "\n");
+            hex::encode(Sha256::digest(normalized.as_bytes()))
                 == "0341b7fd4fc46c812ca9f78fbaffb442d3f89f7bee0c7a553e3311c151052d52"
         } else {
             false
@@ -2163,11 +2164,12 @@ mod tests {
 
     #[test]
     fn test_migration_070_upgrades_known_stock_research_v4_and_preserves_custom_v4() {
+        let stock_lf = include_str!("../../tests/fixtures/research-skill-stock-legacy.md")
+            .replace("\r\n", "\n");
+        let stock_crlf = stock_lf.replace('\n', "\r\n");
         for (body, stock) in [
-            (
-                include_str!("../../tests/fixtures/research-skill-stock-legacy.md"),
-                true,
-            ),
+            (stock_lf.as_str(), true),
+            (stock_crlf.as_str(), true),
             ("用户已经发布的研究指引，必须保留。", false),
         ] {
             let dir = TempDir::new().unwrap();
