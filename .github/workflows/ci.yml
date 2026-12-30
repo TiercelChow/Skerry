@@ -136,4 +136,5 @@ jobs:
           sys.exit(proc.returncode)
           PY
       - name: Python scripts syntax check on Windows
+        shell: bash
         run: python -m py_compile backend/skills/native/*/scripts/*.py packaging/extract-release-notes.py
