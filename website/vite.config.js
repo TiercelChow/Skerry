@@ -11,6 +11,7 @@ export default defineConfig({
         demo: fileURLToPath(new URL('./demo/index.html', import.meta.url)),
         manual: fileURLToPath(new URL('./manual/index.html', import.meta.url)),
         llmWiki: fileURLToPath(new URL('./llm-wiki/index.html', import.meta.url)),
+        terms: fileURLToPath(new URL('./terms/index.html', import.meta.url)),
       },
     },
   },
