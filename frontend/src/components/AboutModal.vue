@@ -173,7 +173,7 @@ const originUrl = typeof window !== 'undefined' ? window.location.origin : 'http
 
 const health = computed(() => appStore.healthStatus)
 const isOnline = computed(() => health.value?.status === 'ok')
-const versionLabel = computed(() => health.value?.version || '1.0.0')
+const versionLabel = computed(() => health.value?.version || '1.0.1')
 const dataPath = computed(() => health.value?.storage?.path || '')
 
 const uptimeLabel = computed(() => {

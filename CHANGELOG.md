@@ -5,6 +5,36 @@ All notable changes to **Skerry** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-30
+
+Windows 平台专项修复与大屏视觉体验升级版本。
+
+### Fixed
+
+- **Windows 路径与文件系统兼容性全面修复**
+  - 移除 `canonicalize()` 产生的 Windows 扩展路径前缀（`\\?\C:\...`），消除工作区、阅读器、代码仓、路径选择器及 `file://` URI 中 `C:` 前多余斜杠或前缀的问题。
+  - 修复前端工作区路径规范化对 Windows 盘符路径的误处理，支持 `C:\...` / `C:/...` 正常读写与 VSCode 一键打开。
+  - 修复 Windows 数据目录检测（优先回退 `USERPROFILE` / `HOMEDRIVE+HOMEPATH`）、文件监听排除规则反斜杠匹配、Skills 相对路径规范化、升级迁移文件落盘权限（`ERROR_ACCESS_DENIED`）、SQLite 内置技能迁移哈希 CRLF 归一化，以及 CLI `daemon` 子进程后台无黑窗运行与 `tasklist` CSV 状态解析。
+  - 修复全部 6 个内置 Python 技能脚本在 Windows GBK/CP1252 控制台下的 UTF-8 输出乱码问题，并补充 PPTX 视觉审计脚本的 Windows 中文字体回退。
+- **Windows 原生工作台（`dsh`）连接诊断与恢复**
+  - 针对 Windows 环境下因 Node.js 版本不足或子进程启动失败引发的 `workspaceController / sessionController is unavailable` 错误：增加明确的 **Node.js `>= 24.9.0`** 预检与中文提示、完整透出 `dsh` 启动 stderr 诊断日志、启动前自动清理僵尸进程，并在 Wiki 配置页提供「重启工作台」一键恢复按钮。
+
+### Improved
+
+- **Windows 文字渲染与材质清晰度优化**
+  - 自动识别运行平台并写入 `data-os` 渲染提示，保持 macOS 原生液态玻璃视觉不变。
+  - 补齐 `--font-display`、`--font-sans`、`--font-mono` 及衬线阅读模式的 Windows 字体栈（优先 `Microsoft YaHei UI` / `Cascadia Mono`），修复中文标题与代码内中文回退为宋体的问题。
+  - 在 Windows 与低 DPI（`< 1.5dppx`）屏幕下对主内容卡片关闭 `backdrop-filter` 并切换为高清晰卡片层，同时恢复 `-webkit-font-smoothing: auto`、整数基础字号与 1px 像素对齐边线，全面恢复原生 **ClearType** 亚像素文字锐度、增强标准 sRGB 屏层次对比并显著提升 2K/4K 滚动流畅度。
+  - 移除覆盖自定义滚动条的 `scrollbar-width: thin`，优化 Windows 半透明胶囊滚动条观感。
+  - 为 Windows 桌面程序嵌入 **Per-Monitor V2 高 DPI 感知清单**（含长路径支持），并将 Windows/Linux 托盘图标采样提升至 64×64，消除高缩放任务栏下图标与右键菜单模糊。
+- **2K / 4K / 带鱼屏大屏布局与比例升级**
+  - 新增 `>= 1680px` 与 `>= 2160px` 大屏响应阶梯，平滑扩展侧边栏宽度（`232px` → `248px` → `260px`）、正文基础字号与页边距，并修复 `App.vue` 侧边栏内联宽度未消费 `--sidebar-width` 的问题。
+  - 统一首页、书架、知识库、代码仓、Wiki 配置、任务中枢与时光机的大屏居中容器宽度：修复 Wiki 配置页标题与内容错位及右侧大片留白，限制 Wiki 专题文章单行阅读宽为 `900px`，大屏下同步放大书架封面与扩展 AI 工作台对话/输入框栏宽（`800px` → `920px` → `980px`）及多栏工作区比例。
+
+### Engineering
+
+- 新增 GitHub Actions `backend-windows`（`windows-latest`）常驻 CI 门禁，持续验证 Windows 编译、desktop clippy、全部 531 项 Rust 单元测试与 Python 脚本语法检查。
+
 ## [1.0.0] - 2026-12-28
 
 Skerry 首个正式稳定版本发布 —— **Your private sanctuary of clarity.**

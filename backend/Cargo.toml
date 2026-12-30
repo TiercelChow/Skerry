@@ -1,6 +1,6 @@
 [package]
 name = "skerry"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2021"
 description = "Your private sanctuary of clarity. Local-first knowledge engine and personal workspace with LLM Tool API."
 license = "MIT"
