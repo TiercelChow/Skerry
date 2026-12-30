@@ -23,10 +23,12 @@ import './styles/syntax-highlight.css'
 import App from './App.vue'
 import router from './router'
 import { attachGlassLens, detachGlassLens } from './utils/glassOptics'
+import { applyDisplayPlatform } from './utils/displayPlatform'
 
-// Apply saved theme BEFORE app mount to prevent flash of wrong theme
+// Apply saved theme and OS rendering hint BEFORE app mount to prevent visual flash
 const savedTheme = localStorage.getItem('theme') as 'light' | 'dark' | 'eye-care' | null
 document.documentElement.setAttribute('data-theme', savedTheme || 'light')
+applyDisplayPlatform(document, navigator)
 
 const app = createApp(App)
 

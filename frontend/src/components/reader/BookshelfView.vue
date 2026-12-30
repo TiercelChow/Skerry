@@ -672,6 +672,13 @@ async function confirmRemove(b: ReaderBook) {
   gap: 20px;
   padding-bottom: 24px;
 }
+@media (min-width: 1680px) {
+  .recent-strip { gap: 14px; }
+  .shelf-grid {
+    grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+    gap: 24px;
+  }
+}
 .book-cover {
   position: relative;
   width: 100%;

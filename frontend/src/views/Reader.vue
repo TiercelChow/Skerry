@@ -1839,6 +1839,11 @@ onBeforeUnmount(()=>{bookmarkRequest++;stopBookmarkHold()})
   height: calc(100dvh - 64px);
   gap: 10px;
 }
+.reader-page:not(.is-read-view):not(.is-desktop-immersive) {
+  width: 100%;
+  max-width: var(--page-wide-max-width);
+  margin: 0 auto;
+}
 .reader-page.is-desktop-immersive {
   height: 100vh;
   height: 100dvh;
@@ -2365,6 +2370,10 @@ onBeforeUnmount(()=>{bookmarkRequest++;stopBookmarkHold()})
 
 .pane-left { width: 224px; flex-shrink: 0; }
 .pane-right { width: 196px; flex-shrink: 0; }
+@media (min-width: 1680px) {
+  .pane-left { width: 264px; }
+  .pane-right { width: 232px; }
+}
 .pane-center {
   flex: 1; min-width: 0; overflow-y: auto;
   padding: 0; /* .markdown-body has its own padding */
@@ -2668,8 +2677,11 @@ onBeforeUnmount(()=>{bookmarkRequest++;stopBookmarkHold()})
   overflow-wrap: anywhere;
   word-break: normal;
 }
+@media (min-width: 1680px) {
+  .markdown-body { padding: 28px 44px 140px; }
+}
 .markdown-body.is-serif {
-  font-family: 'Songti SC', 'Noto Serif SC', 'Source Han Serif SC', Georgia, serif;
+  font-family: 'Songti SC', 'Noto Serif SC', 'Source Han Serif SC', 'STSong', 'NSimSun', Georgia, serif;
 }
 .markdown-body > * { max-width: 100%; }
 .markdown-body > *:first-child { margin-top: 0; }

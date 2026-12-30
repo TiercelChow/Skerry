@@ -602,8 +602,12 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.wiki-settings {
+  max-width: var(--page-max-width);
+  margin: 0 auto;
+}
 .wiki-settings :deep(.knowledge-content) {
-  max-width: 1200px;
+  max-width: 100%;
 }
 
 .settings-hero-cta {
@@ -949,7 +953,6 @@ onMounted(() => {
   max-height: 540px;
   overflow-y: auto;
   padding-right: 4px;
-  scrollbar-width: thin;
 }
 .skill-list-item {
   position: relative;
@@ -1158,7 +1161,6 @@ onMounted(() => {
   padding: 14px 16px;
   border-radius: 14px !important;
   background: var(--surface-subtle) !important;
-  scrollbar-width: thin;
 }
 
 .editor-footer {

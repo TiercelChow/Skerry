@@ -1164,7 +1164,7 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.tasks-page { min-height: 100%; max-width: 100%; color: var(--text-primary); }
+.tasks-page { min-height: 100%; width: 100%; max-width: var(--page-workspace-max-width); margin: 0 auto; color: var(--text-primary); }
 /* Task view locks the page: only the list/detail/drawer panes scroll (Reader.vue pattern). */
 .tasks-page.view-tasks { display: flex; flex-direction: column; height: calc(100vh - 64px); height: calc(100dvh - 64px); overflow: hidden; }
 .tasks-page.view-tasks > :not(.task-workspace-stage) { flex-shrink: 0; }
@@ -1244,6 +1244,13 @@ onMounted(async () => {
   --task-detail-gutter: 24px;
   --task-detail-divider: 1px;
   min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: 22px; overflow: hidden;
+}
+@media (min-width: 1680px) {
+  .task-workspace { grid-template-columns: minmax(340px, 400px) minmax(0, 1fr); gap: 18px; }
+  .task-detail-zone {
+    --task-detail-tracks: minmax(0, 1.15fr) minmax(360px, .85fr);
+    --task-detail-gutter: 28px;
+  }
 }
 .mobile-detail-scroll { display: contents; }
 .task-list-panel { border-radius: 22px; min-height: 0; overflow: auto; }

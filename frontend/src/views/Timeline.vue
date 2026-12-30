@@ -1549,7 +1549,9 @@ onMounted(() => { applyHomepageContext(); if (route.query.storage === '1') stora
   display: flex;
   flex-direction: column;
   position: relative;
-  max-width: 100%;
+  width: 100%;
+  max-width: var(--page-workspace-max-width);
+  margin: 0 auto;
   overflow: hidden;
 }
 .timeline-page > .page-header,
@@ -1849,8 +1851,6 @@ onMounted(() => { applyHomepageContext(); if (route.query.storage === '1') stora
   max-height: none;
   border-radius: 20px;
   padding: 16px 8px 16px 4px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-glass) transparent;
 }
 .month-group { margin-bottom: 18px; }
 .month-label {
@@ -1935,8 +1935,6 @@ onMounted(() => { applyHomepageContext(); if (route.query.storage === '1') stora
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
   padding-right: 4px;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(0, 0, 0, 0.06) transparent;
   contain: layout style;
 }
 .memo-list {
@@ -3028,6 +3026,10 @@ onMounted(() => { applyHomepageContext(); if (route.query.storage === '1') stora
 @media (min-width: 769px) {
   .memo-scroll { container: memo-feed / inline-size; min-width: 0; }
 }
+@media (min-width: 1680px) {
+  .main-content { gap: 24px; }
+  .time-nav { width: 184px; }
+}
 @container memo-feed (min-width: 780px) {
   .memo-list {
     --day-columns: 2;
@@ -3126,6 +3128,9 @@ onMounted(() => { applyHomepageContext(); if (route.query.storage === '1') stora
   .memo-images-wrap { width: min(38%, 200px); height: auto; aspect-ratio: 1; }
   .memo-tags { margin-top: 8px; }
   .memo-tag { max-width: 100%; overflow-wrap: anywhere; }
+}
+@container memo-feed (min-width: 1320px) {
+  .memo-list { max-width: 1440px; }
 }
 
 /* ── Desktop Timeline Enhancements: 3 views, inline composer, tag bar, hover actions ── */

@@ -20,7 +20,7 @@
         v-if="!isMobile"
         class="app-aside"
         :class="{ 'is-immersive-hidden': appStore.desktopImmersive }"
-        :style="{ width: appStore.desktopImmersive ? '0px' : (isCollapsed ? '72px' : '232px') }"
+        :style="{ width: appStore.desktopImmersive ? '0px' : (isCollapsed ? 'var(--sidebar-collapsed-width)' : 'var(--sidebar-width)') }"
       >
         <Sidebar />
       </aside>
@@ -210,6 +210,13 @@ html, body, #app {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Preserve DirectWrite ClearType stroke weight on Windows instead of thinning glyphs */
+html[data-os="windows"],
+html[data-os="windows"] body,
+html[data-os="windows"] #app {
+  -webkit-font-smoothing: auto;
+}
+
 html.reader-mobile-immersive .mobile-global-header {
   display: none !important;
 }
@@ -242,6 +249,19 @@ code, pre, .code-block { font-family: var(--font-mono); }
   color: var(--text-muted);
   font-size: 13.5px;
   letter-spacing: var(--tracking-normal);
+}
+html[data-os="windows"] .page-title {
+  letter-spacing: -0.01em;
+}
+html[data-os="windows"] .page-subtitle {
+  font-size: 14px;
+}
+@media (min-width: 1680px) {
+  .page-title { font-size: 26px; }
+  .page-subtitle { font-size: 14px; }
+}
+@media (min-width: 2160px) {
+  .page-title { font-size: 28px; }
 }
 .header-actions {
   display: flex;
@@ -296,6 +316,19 @@ code, pre, .code-block { font-family: var(--font-mono); }
 ::-webkit-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--text-primary) 24%, transparent);
 }
+html[data-os="windows"] ::-webkit-scrollbar { width: 10px; height: 10px; }
+html[data-os="windows"] ::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text-primary) 18%, transparent);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  border-radius: 999px;
+}
+html[data-os="windows"] ::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--text-primary) 32%, transparent);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+html[data-os="windows"] ::-webkit-scrollbar-corner { background: transparent; }
 
 /* Mobile scroll planes: a desktop track must not consume one side of the page
    or disappear when a sheet locks its background. Local tables/code keep rails. */
@@ -393,6 +426,10 @@ code, pre, .code-block { font-family: var(--font-mono); }
   font-size: 13.5px !important;
   font-weight: 550 !important;
   color: var(--text-primary) !important;
+}
+html[data-os="windows"] .el-message .el-message__content {
+  font-size: 14px !important;
+  font-weight: 500 !important;
 }
 
 /* ── Mobile: a single app title with one page action in the right slot. ── */

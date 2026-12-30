@@ -98,6 +98,9 @@ onBeforeUnmount(() => { clearTimeout(timer) })
 
 <style scoped>
 .workbench-markdown { min-width: 0; color: var(--text-secondary); font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
+@media (min-width: 1680px) {
+  .workbench-markdown { font-size: 15px; line-height: 1.75; }
+}
 .workbench-markdown :deep(p),.workbench-markdown :deep(ul),.workbench-markdown :deep(ol),.workbench-markdown :deep(blockquote),.workbench-markdown :deep(pre),.workbench-markdown :deep(.table-scroll) { margin: .55em 0; }
 .workbench-markdown :deep(h1),.workbench-markdown :deep(h2),.workbench-markdown :deep(h3),.workbench-markdown :deep(h4) { margin: .9em 0 .4em; line-height: 1.45; color: var(--text-primary); }
 .workbench-markdown :deep(h1) { font-size: 1.5em; }.workbench-markdown :deep(h2) { font-size: 1.35em; }.workbench-markdown :deep(h3) { font-size: 1.15em; }

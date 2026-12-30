@@ -166,6 +166,15 @@
 .workbench-reference-options .el-checkbox:hover { background:var(--bg-hover); }
 .workbench-reference-options .el-checkbox.is-checked { background:var(--accent-light); }
 .workbench-reference-options .el-checkbox__label { min-width:0; white-space:normal; font-size:13px; line-height:1.6; overflow-wrap:anywhere; }
+@media (min-width:1680px) {
+  .workbench-rail { flex:0 0 clamp(256px, 18vw, 312px); }
+  .workbench-transcript,.workbench-composer,.workbench-queue,.workbench-composer-hint { max-width:920px; }
+  .is-empty .workbench-composer { max-width:820px; }
+}
+@media (min-width:2160px) {
+  .workbench-transcript,.workbench-composer,.workbench-queue,.workbench-composer-hint { max-width:980px; }
+  .is-empty .workbench-composer { max-width:860px; }
+}
 @media (max-width:1050px) {
   .workbench-header { gap:12px; }
   .workbench-session-title { max-width:28vw; }

@@ -26,9 +26,10 @@
   --glass-scrim-filter: blur(8px) saturate(110%);
 
   /* Restrained Satin-Glass Edge Depth — crisp perimeter, zero broken corner slivers */
+  --glass-hairline: 0.5px;
   --glass-inner-edge:
     inset 0 1px 0 var(--glass-rim-light),
-    inset 0 -0.5px 0 var(--glass-rim-bottom);
+    inset 0 calc(var(--glass-hairline) * -1) 0 var(--glass-rim-bottom);
   --glass-content-shadow:
     var(--glass-inner-edge),
     0 0 0 1px var(--glass-outer-edge),
@@ -41,7 +42,7 @@
     0 2px 6px var(--glass-contact-shadow);
   --glass-panel-inner-edge:
     inset 0 1px 0 var(--glass-rim-light),
-    inset 0 -0.5px 0 var(--glass-rim-bottom);
+    inset 0 calc(var(--glass-hairline) * -1) 0 var(--glass-rim-bottom);
   --glass-panel-shadow:
     var(--glass-panel-inner-edge),
     0 0 0 1px var(--glass-outer-edge),
@@ -80,9 +81,9 @@
   --glass-selection-edge: var(--glass-edge);
   --glass-selection-shadow:
     inset 0 1px 0 var(--glass-rim-light),
-    inset 0 -0.5px 0 var(--glass-rim-bottom),
+    inset 0 calc(var(--glass-hairline) * -1) 0 var(--glass-rim-bottom),
     0 2px 8px -2px var(--glass-shadow),
-    0 0 0 0.5px var(--glass-outer-edge);
+    0 0 0 var(--glass-hairline) var(--glass-outer-edge);
   --glass-control-surface-fill: var(--glass-control-fill);
   --glass-control-surface-edge: var(--glass-edge-soft);
   --glass-menu-fill: var(--glass-panel-fill);
@@ -292,7 +293,7 @@
   --material-fill: var(--glass-control-fill);
   --material-sheen: var(--glass-sheen);
   --material-filter: var(--glass-floating-filter);
-  --material-shadow: var(--glass-inner-edge), 0 0 0 0.5px var(--glass-outer-edge), var(--shadow-xs);
+  --material-shadow: var(--glass-inner-edge), 0 0 0 var(--glass-hairline) var(--glass-outer-edge), var(--shadow-xs);
   --material-border: var(--glass-edge);
   background: var(--material-sheen), var(--material-fill);
   border-color: var(--material-border);
@@ -457,7 +458,7 @@
   background: var(--glass-control-fill);
   color: var(--text-primary);
   border: 1px solid var(--glass-edge);
-  box-shadow: var(--glass-control-inner-edge), 0 0 0 0.5px var(--glass-outer-edge), var(--shadow-xs);
+  box-shadow: var(--glass-control-inner-edge), 0 0 0 var(--glass-hairline) var(--glass-outer-edge), var(--shadow-xs);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
@@ -649,6 +650,59 @@
   -webkit-backdrop-filter: none !important;
 }
 .reader-page.is-fs-transitioning .glass-optics { display: none; }
+
+/* Windows & low-DPI desktop calibration:
+   - Keep floating chrome, dialogs, popovers and sidebar translucent.
+   - Disable backdrop-filter on primary reading/content cards so Windows Chromium
+     retains native ClearType LCD subpixel antialiasing and smooth 2K/4K scrolling.
+   - Snap hairlines to 1px and sharpen card borders for standard sRGB monitors. */
+@media (max-resolution: 1.49dppx) {
+  :root[data-theme] {
+    --glass-hairline: 1px;
+    --glass-content-filter: none;
+  }
+}
+
+:root[data-os="windows"][data-theme] {
+  --glass-hairline: 1px;
+  --glass-content-filter: none;
+  --glass-structural-filter: blur(10px) saturate(140%);
+  --glass-floating-filter: blur(10px) saturate(150%);
+}
+:root[data-os="windows"][data-theme="light"] {
+  --glass-content-fill: rgba(255, 255, 255, 0.96);
+  --glass-structural-fill: rgba(247, 248, 250, 0.94);
+  --glass-floating-fill: rgba(255, 255, 255, 0.94);
+  --glass-panel-fill: rgba(255, 255, 255, 0.96);
+  --glass-control-fill: rgba(255, 255, 255, 0.92);
+  --glass-edge: rgba(17, 24, 39, 0.12);
+  --glass-edge-soft: rgba(17, 24, 39, 0.10);
+  --glass-panel-edge: rgba(17, 24, 39, 0.14);
+  --glass-outer-edge: rgba(17, 24, 39, 0.09);
+  --glass-shadow: rgba(17, 24, 39, 0.11);
+  --glass-contact-shadow: rgba(17, 24, 39, 0.055);
+}
+:root[data-os="windows"][data-theme="dark"] {
+  --glass-content-fill: rgba(28, 28, 30, 0.94);
+  --glass-structural-fill: rgba(18, 18, 20, 0.94);
+  --glass-floating-fill: rgba(34, 34, 38, 0.92);
+  --glass-panel-fill: rgba(28, 28, 30, 0.96);
+  --glass-edge: rgba(255, 255, 255, 0.14);
+  --glass-edge-soft: rgba(255, 255, 255, 0.11);
+  --glass-panel-edge: rgba(255, 255, 255, 0.16);
+  --glass-outer-edge: rgba(255, 255, 255, 0.11);
+}
+:root[data-os="windows"][data-theme="eye-care"] {
+  --glass-content-fill: rgba(241, 246, 233, 0.96);
+  --glass-structural-fill: rgba(222, 231, 214, 0.94);
+  --glass-floating-fill: rgba(243, 249, 235, 0.94);
+  --glass-panel-fill: rgba(235, 242, 226, 0.96);
+  --glass-control-fill: rgba(247, 252, 240, 0.90);
+  --glass-edge: rgba(54, 83, 40, 0.18);
+  --glass-edge-soft: rgba(54, 83, 40, 0.15);
+  --glass-panel-edge: rgba(54, 83, 40, 0.20);
+  --glass-outer-edge: rgba(54, 83, 40, 0.14);
+}
 
 /* Mobile: keep cards lighter on phone GPUs while retaining floating dock & sheet glass */
 @media (max-width: 768px) {

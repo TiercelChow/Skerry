@@ -616,7 +616,7 @@ onUnmounted(() => {
 .agenda-header strong { color: var(--text-primary); font-size: 15px; }
 .agenda-header span { color: var(--text-faint); font-size: 12px; }
 .agenda-header button { min-height: 38px; padding: 0 12px; border: 1px solid var(--border-subtle); border-radius: 11px; background: var(--bg-glass); color: var(--accent); font-weight: 600; cursor: pointer; }
-.agenda-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; scrollbar-width: thin; }
+.agenda-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
 .agenda-list { display: grid; grid-template-columns: 1fr; gap: 8px; }
 .agenda-card { display: grid; grid-template-columns: 4px minmax(0, 1fr) auto 34px; align-items: center; gap: 10px; min-height: 58px; padding: 8px 7px 8px 0; border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--bg-glass); color: var(--text-primary); text-align: left; transition: transform var(--motion-instant) ease, background var(--motion-fast) ease; overflow: hidden; }
 .agenda-card.subtask { margin-left: min(calc(var(--agenda-depth) * 18px), 54px); background: color-mix(in srgb, var(--bg-glass) 72%, transparent); }

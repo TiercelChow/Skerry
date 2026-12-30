@@ -18,18 +18,20 @@ test('all search families share one material and geometry, with no separate Read
   assert.match(controls, /\[data-glass="search"\]\s*\{[^}]*border-radius:\s*var\(--radius-control\)/)
 })
 
-test('main content cards use luminous satin liquid glass while all page headers stay flush-left', async () => {
-  const [css, home, repo, knowledge] = await Promise.all([
+test('main content cards use luminous satin liquid glass while page containers share unified desktop widths', async () => {
+  const [css, home, repo, knowledge, settings] = await Promise.all([
     source('styles/materials.css'),
     source('views/Home.vue'),
     source('views/CodeRepo.vue'),
     source('styles/knowledge.css'),
+    source('views/knowledge/WikiSettings.vue'),
   ])
   assert.match(css, /\[data-glass="card"\][\s\S]*?--material-fill:\s*var\(--glass-content-fill\)/)
   assert.match(css, /\[data-glass="card"\][\s\S]*?--material-filter:\s*var\(--glass-content-filter\)/)
-  assert.doesNotMatch(home, /\.home-page\s*\{[^}]*margin-inline:\s*auto/)
-  assert.doesNotMatch(repo, /\.code-repo-page\s*\{[^}]*margin-inline:\s*auto/)
-  assert.doesNotMatch(knowledge, /\.knowledge-page\s*\{[^}]*margin-inline:\s*auto/)
+  assert.match(home, /\.home-page\s*\{[^}]*max-width:\s*var\(--page-max-width\)/)
+  assert.match(repo, /\.code-repo-page\s*\{[^}]*max-width:\s*var\(--page-wide-max-width\)/)
+  assert.match(knowledge, /\.knowledge-page\s*\{[^}]*max-width:\s*var\(--page-wide-max-width\)/)
+  assert.match(settings, /\.wiki-settings\s*\{[^}]*max-width:\s*var\(--page-max-width\)/)
 })
 
 test('each product page explicitly marks its principal content surfaces', async () => {

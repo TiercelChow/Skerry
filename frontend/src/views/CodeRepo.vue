@@ -370,7 +370,8 @@ onUnmounted(() => window.removeEventListener('resize', onResize))
 <style scoped>
 .code-repo-page {
   width: 100%;
-  max-width: 100%;
+  max-width: var(--page-wide-max-width);
+  margin: 0 auto;
   min-height: 100%;
 }
 .code-repo-page .repo-card {
@@ -480,6 +481,10 @@ onUnmounted(() => window.removeEventListener('resize', onResize))
 .contributors-toggle:hover { background: var(--accent-light); border-color: var(--accent-border); }
 .language-tags { display: flex; gap: 6px; flex-wrap: wrap; }
 .language-tags :deep(.el-tag) { max-width: 100%; height: auto; min-height: 24px; white-space: normal; overflow-wrap: anywhere; }
+
+@media (min-width: 1680px) {
+  .repo-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 350px), 1fr)); gap: 20px; }
+}
 
 @media (max-width: 768px) {
   :global(:root[data-theme] .repo-detail-dialog) { height: min(720px, calc(var(--visual-viewport-height, 100dvh) - var(--safe-top, 0px) - 24px)); }

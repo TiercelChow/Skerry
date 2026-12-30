@@ -218,7 +218,7 @@ function updatePalette(doc: Document) {
     doc.documentElement.style.setProperty('--epub-line-height', String(t.lineHeight))
     doc.documentElement.style.setProperty('--epub-measure', `${t.measure}px`)
     if (t.serif) {
-      doc.documentElement.style.setProperty('--epub-font', '"Songti SC", "Noto Serif SC", Georgia, serif')
+      doc.documentElement.style.setProperty('--epub-font', '"Songti SC", "Noto Serif SC", "Source Han Serif SC", "STSong", "NSimSun", Georgia, serif')
     }
   }
 }

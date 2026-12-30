@@ -46,6 +46,9 @@ withDefaults(defineProps<{ visible?: boolean }>(), { visible: true })
 .skerry-backdrop.is-hidden {
   opacity: 0 !important;
 }
+:root[data-os="windows"][data-theme="light"] .skerry-backdrop {
+  opacity: .14;
+}
 :root[data-theme="dark"] .skerry-backdrop {
   color: #8eb2dc;
   --swell: #3fa2b8;

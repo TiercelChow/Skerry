@@ -199,7 +199,8 @@ fn build_tray_icon() -> Icon {
 #[cfg(not(target_os = "macos"))]
 fn build_tray_icon() -> Icon {
     use image::imageops::FilterType;
-    let target_size: u32 = 32;
+    // 64x64 downscales crisply across 100%-200% Windows HiDPI taskbars instead of upscaling 32px.
+    let target_size: u32 = 64;
     let img = image::load_from_memory(ICON_PNG_BYTES)
         .expect("embedded skerry icon PNG must decode")
         .resize_exact(target_size, target_size, FilterType::Lanczos3)
@@ -209,7 +210,7 @@ fn build_tray_icon() -> Icon {
     let mut rgba = img.into_raw();
     let s = target_size as f32;
     let radius = s * 0.22;
-    let inset = 1.0_f32;
+    let inset = (s / 32.0).max(1.0);
     let min_c = inset;
     let max_c = s - inset;
 

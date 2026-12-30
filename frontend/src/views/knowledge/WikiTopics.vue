@@ -200,6 +200,11 @@ onBeforeUnmount(() => { ++generation; ++pageGeneration })
   .wiki-topics:not(:has(.topic-import)) { display:flex; flex-direction:column; height:100%; }
   .topic-layout { min-height:0; flex:1; }
   .topic-directory,.topic-content { min-height:0; overflow:auto; }
+  .topic-content > * { width:100%; max-width:900px; margin-inline:auto; }
+}
+@media(min-width:1680px) {
+  .topic-layout { grid-template-columns:288px minmax(0, 1fr); gap:22px; }
+  .topic-content { padding:28px 36px; }
 }
 @media(max-width:900px) { .topic-layout { grid-template-columns:minmax(0, 1fr); }.topic-directory { max-height:360px; overflow:auto; } }
 @media(max-width:768px) { .topic-content,.topic-directory,.topic-import { padding:14px; }.topic-toolbar .el-select { width:100%; }.topic-text-link,.directory-group summary { min-height:44px; } }

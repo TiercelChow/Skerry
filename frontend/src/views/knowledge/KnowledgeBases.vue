@@ -505,6 +505,10 @@ onMounted(() => { void loadCards() })
 .delete-zone p { color: var(--text-muted); font-size: 11px; line-height: 1.55; }
 .delete-zone .el-button { width: fit-content; margin: 0; }
 @keyframes knowledge-card-in { from { opacity: 0; transform: translateY(12px) scale(.985); } to { opacity: 1; transform: none; } }
+@media (min-width: 1680px) {
+  .overview-strip { padding: 20px 26px; }
+  .book-wiki-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); gap: 20px; }
+}
 @media (min-width: 769px) { .book-wiki-card { grid-template-rows: minmax(0, 1fr) auto; } }
 @media (max-width: 1050px) { .book-wiki-grid { grid-template-columns: 1fr; } }
 @media (max-width: 768px) {

@@ -9,7 +9,9 @@
   /* Shell & Mobile Geometry */
   --sidebar-width: 232px;
   --sidebar-collapsed-width: 72px;
-  --page-max-width: 1200px;
+  --page-max-width: 1240px;
+  --page-wide-max-width: 1440px;
+  --page-workspace-max-width: 1760px;
   --page-gutter: clamp(20px, 3vw, 36px);
   --mobile-header-height: 54px;
   --mobile-dock-height: 60px;
@@ -33,9 +35,9 @@
 
   /* Typography (Apple Design §15: optical sizing, size-specific tracking & leading) */
   --font-ui: 14.5px;
-  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Segoe UI', 'Microsoft YaHei', sans-serif;
-  --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Segoe UI', sans-serif;
-  --font-mono: 'SF Mono', ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'SF Mono', ui-monospace, 'Cascadia Mono', 'Cascadia Code', 'JetBrains Mono', Menlo, Consolas, 'Microsoft YaHei UI', monospace;
   --tracking-tight: -0.022em;
   --tracking-normal: -0.004em;
   --tracking-wide: 0.012em;
@@ -206,8 +208,75 @@
   --el-overlay-color: var(--glass-scrim-fill);
 }
 
-@media (max-width: 768px) {
+@media (min-width: 1680px) {
   :root {
+    --sidebar-width: 248px;
+    --page-max-width: 1360px;
+    --page-wide-max-width: 1560px;
+    --page-workspace-max-width: 1840px;
+    --page-gutter: clamp(32px, 3.5vw, 56px);
+    --font-ui: 15px;
+    --control-height: 40px;
+  }
+}
+
+@media (min-width: 2160px) {
+  :root {
+    --sidebar-width: 260px;
+    --page-max-width: 1440px;
+    --page-wide-max-width: 1680px;
+    --page-workspace-max-width: 1960px;
+    --page-gutter: clamp(44px, 4vw, 72px);
+    --font-ui: 16px;
+    --control-height: 40px;
+  }
+}
+
+/* Windows DirectWrite & standard sRGB display calibration:
+   - Integer base font sizes prevent vertical hinting shimmer at 100%/125% scaling.
+   - Relaxed tracking avoids crowding Microsoft YaHei UI glyphs.
+   - Slightly firmer border/divider tokens keep cards crisp on sRGB monitors. */
+:root[data-os="windows"] {
+  --font-ui: 14px;
+  --tracking-tight: -0.006em;
+  --tracking-normal: 0;
+  --tracking-wide: 0.01em;
+}
+@media (min-width: 1680px) {
+  :root[data-os="windows"] {
+    --font-ui: 15px;
+  }
+}
+@media (min-width: 2160px) {
+  :root[data-os="windows"] {
+    --font-ui: 16px;
+  }
+}
+:root[data-os="windows"][data-theme="light"] {
+  --surface-card: rgba(255, 255, 255, 0.96);
+  --border-faint: rgba(17, 24, 39, 0.09);
+  --border-subtle: rgba(17, 24, 39, 0.14);
+  --border-strong: rgba(17, 24, 39, 0.22);
+  --shadow-xs: 0 1px 2px rgba(17, 24, 39, 0.055);
+  --shadow-sm: 0 2px 6px rgba(17, 24, 39, 0.065), 0 1px 2px rgba(17, 24, 39, 0.04);
+  --shadow-md: 0 8px 24px -6px rgba(17, 24, 39, 0.10), 0 2px 6px -1px rgba(17, 24, 39, 0.05);
+}
+:root[data-os="windows"][data-theme="dark"] {
+  --surface-card: rgba(28, 28, 30, 0.94);
+  --border-faint: rgba(255, 255, 255, 0.11);
+  --border-subtle: rgba(255, 255, 255, 0.16);
+  --border-strong: rgba(255, 255, 255, 0.25);
+}
+:root[data-os="windows"][data-theme="eye-care"] {
+  --surface-card: rgba(241, 246, 233, 0.96);
+  --border-faint: rgba(54, 83, 40, 0.14);
+  --border-subtle: rgba(54, 83, 40, 0.20);
+  --border-strong: rgba(54, 83, 40, 0.30);
+}
+
+@media (max-width: 768px) {
+  :root,
+  :root[data-os="windows"] {
     --font-ui: 15.5px;
     --control-height: 44px;
     --page-gutter: 14px;

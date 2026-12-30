@@ -435,6 +435,29 @@ function isActive(path: string) {
   }
 }
 
+@media (min-width: 1680px) {
+  .logo-name { font-size: 17px; }
+  .logo-slogan { font-size: 11px; }
+  .cmd-trigger { min-height: 38px; font-size: 13.5px; }
+  .nav-item { min-height: 40px; font-size: 14px; }
+}
+
+:global(html[data-os="windows"]) .logo-name {
+  font-weight: 700;
+  letter-spacing: -0.008em;
+}
+:global(html[data-os="windows"]) .logo-slogan,
+:global(html[data-os="windows"]) .cmd-kbd {
+  font-size: 11px;
+}
+:global(html[data-os="windows"]) .nav-item {
+  font-size: 14px;
+  font-weight: 400;
+}
+:global(html[data-os="windows"]) .nav-item.active {
+  font-weight: 600;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .logo-brand, .logo-name, .nav-label, .nav-group-label, .nav-active-indicator { transition: none; }
 }

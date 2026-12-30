@@ -491,7 +491,7 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.home-page { min-height:100%; width:100%; max-width:1240px; margin:0 auto; color:var(--text-primary); }
+.home-page { min-height:100%; width:100%; max-width:var(--page-max-width); margin:0 auto; color:var(--text-primary); }
 .home-header { margin-bottom:18px; }
 .home-cmd-pill {
   display:inline-flex; align-items:center; gap:8px; height:36px; padding:0 12px;
@@ -691,6 +691,13 @@ onBeforeUnmount(() => {
 .system-meta-link.is-accent { margin-left:auto; color:var(--accent); font-weight:560; }
 .home-brand-slogan { margin:18px 0 4px; text-align:center; font-size:11.5px; letter-spacing:0.02em; color:var(--text-faint); opacity:0.82; }
 
+@media (min-width: 1680px) {
+  .now-focus { padding:24px 26px; gap:24px; }
+  .hero-book-cover { width:104px; height:138px; }
+  .now-focus-title { font-size:22px; }
+  .workbench-grid { gap:22px; }
+  .workbench-main,.workbench-side { gap:22px; }
+}
 @media(max-width:1080px) {
   .onboarding-steps { grid-template-columns:1fr; }
   .now-focus { grid-template-columns:1fr; }
